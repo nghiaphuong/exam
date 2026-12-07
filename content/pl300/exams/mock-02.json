@@ -278,7 +278,7 @@
           "optionNotes": {
             "A": "Correct: referencing queries start from the output of StgShipments, so new cleaning steps flow through. Disabling load keeps it out of the model.",
             "B": "A duplicate copies all steps at the time of duplication. Later changes to StgShipments are not reflected, which increases maintenance.",
-            "C": "Clearing Include in report refresh would stop refreshing the source of the derived queries. StgShipments would also still load as a table.",
+            "C": "Include in report refresh only controls whether the query is refreshed when you select Refresh. It doesn't stop StgShipments from loading as a table in the model, which the requirement forbids.",
             "D": "Duplicates do not pick up later changes, and a hidden table is still loaded into the model and uses memory."
           },
           "explanation": "**Answer: A.**\n\nA **reference** query has a single step, `Source = StgShipments`. It always starts from the current output of the referenced query, so a cleaning step added to StgShipments later automatically affects Customer and Shipments. A **duplicate** is an independent copy of every step. After you duplicate, the two queries drift apart and you must maintain the steps twice.\n\nTo keep a staging query out of the model, clear **Enable load**. The query is still evaluated as an input for the queries that reference it, but no table is created.\n\n- **B / D** use duplicates, which break the first and third requirements. Hiding a table (D) still loads its data and uses memory.\n- **C** – *Include in report refresh* controls whether the query refreshes. It doesn't stop the table loading, and clearing it on a staging query is the wrong lever.\n\n**Remember:** Reference = shared upstream logic. Duplicate = independent copy. Staging queries: disable load.",
@@ -958,10 +958,10 @@
           "optionNotes": {
             "A": "Gradient needs a numeric field and builds a color scale from min to max. It can't use a measure that returns color codes.",
             "B": "Correct: Field value applies the color returned by a text measure (hex code or color name) directly.",
-            "C": "Rules compare a numeric value with ranges. A text measure that returns hex codes can't be evaluated as numeric rules.",
+            "C": "Rules map value ranges (or specific values) to colors that you pick in the dialog. They don't apply the color code that the measure returns, so the thresholds and colors would have to be re-created in the rule.",
             "D": "Data bars draw bars proportional to a numeric value. They don't use color codes from a measure."
           },
-          "explanation": "**Answer: B.**\n\nConditional formatting has three format styles for colors:\n\n- **Gradient** – a color scale based on a numeric field.\n- **Rules** – numeric ranges (or text values) mapped to colors you choose in the dialog.\n- **Field value** – the color comes *from the data itself*: a column or measure that returns a valid color (hex code such as `#C0392B` or a CSS color name).\n\nBecause Scrap Color already contains the business logic and returns hex codes, choose **Field value** and select the Scrap Color measure. This keeps the thresholds in one place in DAX and lets you reuse the measure across visuals (for example, for background color or titles).\n\n- **A / C** need numeric input.\n- **D** – Data bars show magnitude, not colors from a measure.\n\n**Remember:** \"Measure returns a color\" → Format style **Field value**.",
+          "explanation": "**Answer: B.**\n\nConditional formatting has three format styles for colors:\n\n- **Gradient** – a color scale based on a numeric field.\n- **Rules** – numeric ranges (or text values) mapped to colors you choose in the dialog.\n- **Field value** – the color comes *from the data itself*: a column or measure that returns a valid color (hex code such as `#C0392B` or a CSS color name).\n\nBecause Scrap Color already contains the business logic and returns hex codes, choose **Field value** and select the Scrap Color measure. This keeps the thresholds in one place in DAX and lets you reuse the measure across visuals (for example, for background color or titles).\n\n- **A** – Gradient needs numeric input. **C** – Rules use colors you pick in the dialog, not the color codes the measure returns.\n- **D** – Data bars show magnitude, not colors from a measure.\n\n**Remember:** \"Measure returns a color\" → Format style **Field value**.",
           "refs": [
             {
               "title": "Apply conditional table formatting in Power BI",
@@ -1207,11 +1207,11 @@
           ],
           "optionNotes": {
             "A": "The summary doesn't need a model refresh. It can be regenerated on demand for the current filters.",
-            "B": "Automatic page refresh is for DirectQuery data that changes at the source. It doesn't regenerate Copilot summaries.",
+            "B": "Automatic page refresh re-queries DirectQuery-type sources on an interval. Microsoft documents that users must refresh the narrative themselves after they filter a page, so page refresh settings aren't the fix.",
             "C": "The narrative can reflect the current slicer and filter context when it is refreshed, so separate visuals aren't needed.",
             "D": "Correct: report consumers select refresh on the narrative visual to get a new summary that matches the applied slicers and filters."
           },
-          "explanation": "**Answer: D.**\n\nThe narrative visual with Copilot summarizes the visuals (or pages) the author selected. When readers slice and filter, the narrative **doesn't refresh automatically**. The visual has a **refresh** button that asks Copilot for a new summary based on the current slicer and filter selections. The prompt the author chose is stored with the report, so the regenerated summary keeps the same focus and tone.\n\n- **A** – A model refresh is unrelated. The summary can be regenerated at any time.\n- **B** – Automatic page refresh re-queries DirectQuery sources on a schedule. It isn't designed to regenerate the narrative.\n- **C** – One narrative visual can reflect any filter selection after a refresh.\n\nAlso remember that authors need write permission on the report, and in the service the workspace needs a paid Fabric capacity, to create the visual. Users can't edit the generated text directly, but authors can refine it with prompts.",
+          "explanation": "**Answer: D.**\n\nThe narrative visual with Copilot summarizes the visuals (or pages) the author selected. When readers slice and filter, the narrative **doesn't refresh automatically**. The visual has a **refresh** button that asks Copilot for a new summary based on the current slicer and filter selections. The prompt the author chose is stored with the report, so the regenerated summary keeps the same focus and tone.\n\n- **A** – A model refresh is unrelated. The summary can be regenerated at any time.\n- **B** – Automatic page refresh re-queries DirectQuery-type sources on an interval. The documented way to update the summary after filtering is the refresh button on the narrative visual.\n- **C** – One narrative visual can reflect any filter selection after a refresh.\n\nAlso remember that authors need write permission on the report, and in the service the workspace needs a paid Fabric capacity, to create the visual. Users can't edit the generated text directly, but authors can refine it with prompts.",
           "refs": [
             {
               "title": "Create a narrative visual with Copilot for Power BI",
@@ -1587,7 +1587,7 @@
           "refs": [
             {
               "title": "Manage your data source - SQL Server",
-              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/service-gateway-sql"
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/service-gateway-enterprise-manage-sql"
             },
             {
               "title": "Use a personal gateway in Power BI",
@@ -1660,13 +1660,13 @@
             "A": "RLS restricts which rows a user sees in Power BI. It doesn't protect files after export.",
             "B": "Turning off export protects the data but violates the requirement that users can export.",
             "C": "Workspace roles control access inside Power BI only. Exported files leave that boundary.",
-            "D": "Correct: when users export to supported formats (Excel, PDF, PowerPoint), the label and its protection settings are applied to the exported file."
+            "D": "Correct: when users export through supported paths (Excel, PDF, PowerPoint as image), the label and its protection settings are applied to the exported file."
           },
-          "explanation": "**Answer: D.**\n\nSensitivity labels from Microsoft Purview Information Protection classify Power BI items, and they **travel with the data when it leaves Power BI** through supported export paths: **Export to Excel**, **PDF**, **PowerPoint** and *Analyze in Excel* connections. If the label applies encryption, the exported file is encrypted, so only authorized users can open it, even when it's forwarded outside the organization.\n\n- **A** – RLS is enforced only while data is queried in Power BI.\n- **B** – This would remove the export capability the business requires.\n- **C** – Workspace roles don't follow the data into files.\n\nRelated points: labels can be applied in Power BI Desktop or the service, new reports created from a labeled semantic model can inherit its label (downstream inheritance), and admins can make labeling mandatory.\n\n**Remember:** Protect data *after export* → sensitivity labels with protection. Protect data *in Power BI* → RLS, item permissions and workspace roles.",
+          "explanation": "**Answer: D.**\n\nSensitivity labels from Microsoft Purview Information Protection classify Power BI items, and they **travel with the data when it leaves Power BI** through supported export paths: **Export to Excel**, **PDF**, **PowerPoint** (only with *Export as image*) and *Analyze in Excel* / live-connected PivotTables. Export to **.csv** isn't a supported path, so CSV files get no label or encryption. If the label applies encryption, the exported file is encrypted, so only authorized users can open it, even when it's forwarded outside the organization.\n\n- **A** – RLS is enforced only while data is queried in Power BI.\n- **B** – This would remove the export capability the business requires.\n- **C** – Workspace roles don't follow the data into files.\n\nRelated points: labels can be applied in Power BI Desktop or the service, new reports created in the service from a labeled semantic model automatically inherit its label (inheritance upon creation of new content), and admins can make labeling mandatory.\n\n**Remember:** Protect data *after export* → sensitivity labels with protection. Protect data *in Power BI* → RLS, item permissions and workspace roles.",
           "refs": [
             {
               "title": "Sensitivity labels in Power BI",
-              "url": "https://learn.microsoft.com/en-us/fabric/governance/service-security-sensitivity-label-overview"
+              "url": "https://learn.microsoft.com/en-us/fabric/enterprise/powerbi/service-security-sensitivity-label-overview"
             }
           ]
         },
@@ -1712,7 +1712,7 @@
             },
             {
               "title": "Sensitivity labels in Power BI",
-              "url": "https://learn.microsoft.com/en-us/fabric/governance/service-security-sensitivity-label-overview"
+              "url": "https://learn.microsoft.com/en-us/fabric/enterprise/powerbi/service-security-sensitivity-label-overview"
             }
           ]
         },
@@ -1796,7 +1796,7 @@
           "optionNotes": {
             "A": "Viewers can only view and interact with content. They can't publish or edit.",
             "B": "Members can add users with lower roles and publish/update the app, which the requirements forbid.",
-            "C": "Correct: Contributors can create, edit, delete and publish content and schedule refreshes, but can't manage workspace access or (by default) publish the app.",
+            "C": "Correct: Contributors can create, edit, delete and publish content and schedule refreshes, but can't manage workspace access or publish the app. They can update the app only if a workspace Admin explicitly allows it.",
             "D": "Admins have full control, including adding and removing users and deleting the workspace."
           },
           "explanation": "**Answer: C – Contributor.**\n\nWorkspace roles from least to most privilege:\n\n| Role | Key capabilities |\n|---|---|\n| Viewer | View and interact with content. RLS applies. |\n| Contributor | + create, edit, delete, publish content, schedule refresh, use gateway connections |\n| Member | + add users as Member/Contributor/Viewer, share items, publish and update the app |\n| Admin | + manage all access, update and delete the workspace |\n\nThe developer needs to *publish and maintain content*, but not to *manage people* or *the app*. That is exactly the Contributor role. (Admins can optionally allow Contributors to update the app, but that's off by default and not wanted here.)\n\n- **A** is too restrictive. **B** and **D** grant user-management and app rights.\n\n**Remember:** Content builders → Contributor. Content distributors (app, sharing) → Member. Workspace owners → Admin.",
@@ -2266,7 +2266,7 @@
             "D": "Correct: exports to Excel from a semantic model labeled Confidential carry the label and its encryption, so files can't be opened outside Fabrikam.",
             "E": "An unfiltered RLS role grants access to all rows. It doesn't provide build rights or protect exports."
           },
-          "explanation": "**Answers: A and D.**\n\n**Self-service (requirement 5).** **Build permission** on a semantic model allows a user to create reports on it in Power BI Desktop (live connection), build reports in the service, and use **Analyze in Excel**, without being able to edit the model or other workspace items. Grant it directly on the semantic model (*Manage permissions*) or through an app audience. Avoid workspace roles of Contributor or higher, because they include edit and delete rights.\n\n**Protection (requirement 6).** A **sensitivity label** with encryption, applied to the semantic model, flows to files created by **Export to Excel** and *Analyze in Excel* connections. The files stay encrypted for Fabrikam employees only.\n\n- **B** gives edit/delete rights.\n- **C** prevents the business use case instead of protecting it.\n- **E** affects row visibility, not permissions or export protection.\n\n**Remember:** Build = create content on top of a model. Workspace roles = manage the workspace's content. Labels = protection that follows the data.",
+          "explanation": "**Answers: A and D.**\n\n**Self-service (requirement 5).** **Build permission** on a semantic model allows a user to create reports on it in Power BI Desktop (live connection), build reports in the service, and use **Analyze in Excel**, without being able to edit the model or other workspace items. Grant it directly on the semantic model (*Manage permissions*) or through an app audience. Avoid workspace roles of Contributor or higher, because they include edit and delete rights.\n\n**Protection (requirement 6).** A **sensitivity label** with encryption, applied to the semantic model, flows to files created by **Export to Excel** and to Excel files that connect live to the model (*Analyze in Excel* or a PivotTable connected from Excel). Reports that the engineers create in the service on the labeled model automatically inherit the label, so data exported from those reports is protected too. The files stay encrypted for Fabrikam employees only. (Export to .csv isn't a supported labeling path.)\n\n- **B** gives edit/delete rights.\n- **C** prevents the business use case instead of protecting it.\n- **E** affects row visibility, not permissions or export protection.\n\n**Remember:** Build = create content on top of a model. Workspace roles = manage the workspace's content. Labels = protection that follows the data.",
           "refs": [
             {
               "title": "Build permission for shared semantic models",
@@ -2274,7 +2274,7 @@
             },
             {
               "title": "Sensitivity labels in Power BI",
-              "url": "https://learn.microsoft.com/en-us/fabric/governance/service-security-sensitivity-label-overview"
+              "url": "https://learn.microsoft.com/en-us/fabric/enterprise/powerbi/service-security-sensitivity-label-overview"
             }
           ]
         }
