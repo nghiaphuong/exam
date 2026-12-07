@@ -379,7 +379,7 @@
       nameRule: { re: /^[a-z0-9][a-z0-9-]{0,58}[a-z0-9]$/i, msg: 'App names: 2–60 characters, letters, numbers and hyphens.', globalUnique: true },
       fields: [
         { k: 'plan', label: 'App Service plan', kind: 'ref', ref: 'appServicePlan', tab: 'Basics' },
-        { k: 'runtime', label: 'Runtime stack', kind: 'select', options: ['.NET 8 (LTS)', '.NET 9 (STS)', 'Node 22 LTS', 'Python 3.12', 'Java 21', 'PHP 8.3'], def: '.NET 8 (LTS)', tab: 'Basics', edit: true },
+        { k: 'runtime', label: 'Runtime stack', kind: 'select', options: ['.NET 10 (LTS)', '.NET 8 (LTS)', '.NET 9 (STS)', 'Node 22 LTS', 'Python 3.12', 'Java 21', 'PHP 8.3'], def: '.NET 10 (LTS)', tab: 'Basics', edit: true },
         { k: 'httpsOnly', label: 'HTTPS Only', ...yes, def: true, tab: 'Configuration', edit: true },
         { k: 'alwaysOn', label: 'Always on', ...yes, def: false, tab: 'Configuration', edit: true },
         { k: 'minTlsVersion', label: 'Minimum inbound TLS version', kind: 'select', options: ['1.2', '1.3'], def: '1.2', tab: 'Configuration', edit: true },
@@ -2245,8 +2245,10 @@
   }
   function mapRuntime(r) {
     const s = lc(r);
+    if (s.includes('dotnet') && s.includes('10')) return '.NET 10 (LTS)';
     if (s.includes('dotnet') && s.includes('9')) return '.NET 9 (STS)';
-    if (s.includes('dotnet')) return '.NET 8 (LTS)';
+    if (s.includes('dotnet') && s.includes('8')) return '.NET 8 (LTS)';
+    if (s.includes('dotnet')) return '.NET 10 (LTS)';
     if (s.includes('node')) return 'Node 22 LTS';
     if (s.includes('python')) return 'Python 3.12';
     if (s.includes('java')) return 'Java 21';

@@ -1517,7 +1517,7 @@
             "C": "PPU content can only be viewed by users with a PPU license (or Pro/PPU trials), so 600 licenses would be needed.",
             "D": "Capacities smaller than F64 still require a Pro or PPU license for each viewer."
           },
-          "explanation": "How content is licensed depends on the **workspace license mode** and the **capacity size**:\n\n- **Pro**: creators *and* consumers need Power BI Pro (or PPU).\n- **Premium per-user (PPU)**: every user who works with the content needs a PPU license.\n- **Fabric capacity F2–F32**: the capacity runs the workloads, but viewers still need **Pro or PPU** to view Power BI content.\n- **Fabric capacity F64 or larger** (and the legacy P1+): users with a **free** license can view apps and shared content with the Viewer role. The report and its semantic model must both be hosted on that capacity.\n\nCreators still need **Pro** (or PPU) to publish, share, and edit content on any capacity. Free users can only have the Viewer role.\n\nKey point: the F64 line decides when free users can view content.",
+          "explanation": "How content is licensed depends on the **workspace license mode** and the **capacity size**:\n\n- **Pro**: creators *and* consumers need Power BI Pro (or PPU).\n- **Premium per-user (PPU)**: every user who works with the content needs a PPU license.\n- **Fabric capacity F2–F32**: the capacity runs the workloads, but viewers still need **Pro or PPU** to view Power BI content.\n- **Fabric capacity F64 or larger** (and the legacy P1+): users with a **free** license can view apps and shared content with the Viewer role. The report and its semantic model must both be hosted on that capacity.\n\nCreators still need **Pro** (or PPU) to publish, share, and edit Power BI content on any capacity. Free users can view Power BI content on F64+ only through the Viewer role, apps, or sharing.\n\nKey point: the F64 line decides when free users can view content.",
           "refs": [
             {
               "title": "Power BI service per-user and capacity-based licenses",
@@ -2100,7 +2100,7 @@
               "answer": false
             }
           ],
-          "explanation": "**Statement 1 is Yes.** Content in a workspace on an **F64 or larger** Fabric capacity (or legacy P1+) can be viewed by users with a **free** license, through apps and sharing, with Viewer permissions. The reports and their semantic model are both in Fleet Data on F64, so requirement 10 is met with no extra licenses.\n\n**Statement 2 is No.** Free users can only have the **Viewer** role. **Publishing, sharing, and editing** content needs a **Power BI Pro** (or PPU) license on every capacity size, F64 included. That is why the 14 creators have Pro.\n\n**Statement 3 is No.** On capacities **smaller than F64** (F2–F32), the capacity still runs the workloads, but users need a **Pro or PPU license to view** Power BI content. Moving to F32 would add license costs for all 350 viewers, which breaks requirement 10.\n\nKey point: when licensing questions mention free viewers, check for F64.",
+          "explanation": "**Statement 1 is Yes.** Content in a workspace on an **F64 or larger** Fabric capacity (or legacy P1+) can be viewed by users with a **free** license, through apps and sharing, with Viewer permissions. The reports and their semantic model are both in Fleet Data on F64, so requirement 10 is met with no extra licenses.\n\n**Statement 2 is No.** A free license lets a user view Power BI content on F64+ (Viewer role, apps, sharing), but **publishing, sharing, and editing** Power BI content needs a **Power BI Pro** (or PPU) license on every capacity size, F64 included. That is why the 14 creators have Pro.\n\n**Statement 3 is No.** On capacities **smaller than F64** (F2–F32), the capacity still runs the workloads, but users need a **Pro or PPU license to view** Power BI content. Moving to F32 would add license costs for all 350 viewers, which breaks requirement 10.\n\nKey point: when licensing questions mention free viewers, check for F64.",
           "refs": [
             {
               "title": "Power BI service per-user and capacity-based licenses",
@@ -2246,7 +2246,7 @@
             },
             {
               "id": "B",
-              "text": "In the Analytics pane of the line chart, turn on Find anomalies, and add fields such as Depot, Weather, and Vehicle type to Explain by."
+              "text": "In the Analytics pane of the line chart, turn on Anomalies, and add fields such as Depot, Weather, and Vehicle type to Explain by."
             },
             {
               "id": "C",
@@ -2266,7 +2266,7 @@
             "C": "Error bars show uncertainty ranges that you set up. They don't detect anomalies automatically or offer explanations.",
             "D": "Clustering groups similar points in a scatter chart. It doesn't look for spikes over time."
           },
-          "explanation": "**Anomaly detection** (Analytics pane > **Find anomalies**) works on **line charts** that have a **time series** on the X-axis. It builds an expected range from the data. Points outside the range are marked as **anomalies**, and you can adjust the **sensitivity**. When a user selects an anomaly, Power BI analyzes the fields you added to **Explain by**, such as depot, weather, or vehicle type, and shows ranked **possible explanations**. This meets requirement 9: unusual spikes are flagged visually and come with explanations.\n\n- **Forecasting** looks forward. It doesn't analyze past spikes.\n- **Error bars** show uncertainty ranges that you define. They don't detect anything.\n- **Clustering** finds groups of similar items in scatter charts or tables, not unusual points over time.\n\nKey point: the outline bullet *Detect outliers and anomalies* maps to anomaly detection for time series and to scatter charts or clustering for outliers in a category.",
+          "explanation": "**Anomaly detection** (Analytics pane > **Anomalies**) works on **line charts** that have a **time series** on the X-axis. It builds an expected range from the data. Points outside the range are marked as **anomalies**, and you can adjust the **sensitivity**. When a user selects an anomaly, Power BI analyzes the fields you added to **Explain by**, such as depot, weather, or vehicle type, and shows ranked **possible explanations**. This meets requirement 9: unusual spikes are flagged visually and come with explanations.\n\n- **Forecasting** looks forward. It doesn't analyze past spikes.\n- **Error bars** show uncertainty ranges that you define. They don't detect anything.\n- **Clustering** finds groups of similar items in scatter charts or tables, not unusual points over time.\n\nKey point: the outline bullet *Detect outliers and anomalies* maps to anomaly detection for time series and to scatter charts or clustering for outliers in a category.",
           "refs": [
             {
               "title": "Anomaly detection",
