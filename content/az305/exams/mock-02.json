@@ -145,7 +145,7 @@
           "refs": [
             {
               "title": "Diagnostic settings in Azure Monitor",
-              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/platform/diagnostic-settings"
+              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/data-collection/diagnostic-settings"
             }
           ]
         },
@@ -199,8 +199,8 @@
               "url": "https://learn.microsoft.com/en-us/azure/managed-grafana/overview"
             },
             {
-              "title": "Overview of Container insights in Azure Monitor",
-              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/containers/container-insights-overview"
+              "title": "Kubernetes monitoring in Azure Monitor",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/containers/kubernetes-monitoring-overview"
             }
           ]
         },
@@ -733,8 +733,8 @@
               "url": "https://learn.microsoft.com/en-us/azure/storage/tables/table-storage-overview"
             },
             {
-              "title": "Introduction to Azure Cosmos DB for Table",
-              "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/table/introduction"
+              "title": "Azure Cosmos DB for Table overview",
+              "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/table/overview"
             }
           ]
         },
@@ -906,7 +906,7 @@
             "C": "An immutability policy blocks overwrites and deletes, which would stop applications from writing normally, and it isn't a restore feature.",
             "D": "A nightly copy gives up to 24 hours of data loss, can't restore to an arbitrary point in time, and adds operational overhead."
           },
-          "explanation": "**Point-in-time restore for block blobs** returns one or more containers, or specific blob prefix ranges, to their state at a chosen moment. It relies on three features that you enable together:\n\n* **Blob soft delete** (retention longer than the restore window)\n* **Blob versioning**\n* **Change feed**\n\nYou set a **restore window** (here 14 days). After an incident like a faulty batch job, you start a restore for the affected containers or prefixes, and Azure Storage replays the change feed and versions to undo the changes. Applications can keep writing outside the restore operation.\n\nWhy not the others:\n\n* **Account failover** (A) protects against a regional outage, not logical corruption. Replication faithfully copies deletes and overwrites.\n* **Immutability** (C) prevents changes. It protects compliance data but would break normal application writes.\n* **AzCopy** (D) is manual, coarse-grained (daily) and costly to operate.\n\nKey concept: redundancy (LRS/ZRS/GRS) protects against hardware and site failure, while soft delete, versioning and point-in-time restore protect against accidental or malicious changes.",
+          "explanation": "**Point-in-time restore for block blobs** returns one or more containers, or specific blob prefix ranges, to their state at a chosen moment. It relies on three features that you enable together:\n\n* **Blob soft delete** (retention longer than the restore window)\n* **Blob versioning**\n* **Change feed**\n\nYou set a **restore window** (here 14 days). After an incident like a faulty batch job, you start a restore for the affected containers or prefixes, and Azure Storage replays the change feed and versions to undo the changes. Applications keep reading and writing normally in day-to-day operation. Only while a restore is running does Azure Storage block reads, writes and deletes on the blob ranges being restored (reads from the secondary region of a geo-replicated account can continue). Point-in-time restore covers blobs in the hot and cool tiers.\n\nWhy not the others:\n\n* **Account failover** (A) protects against a regional outage, not logical corruption. Replication faithfully copies deletes and overwrites.\n* **Immutability** (C) prevents changes. It protects compliance data but would break normal application writes.\n* **AzCopy** (D) is manual, coarse-grained (daily) and costly to operate.\n\nKey concept: redundancy (LRS/ZRS/GRS) protects against hardware and site failure, while soft delete, versioning and point-in-time restore protect against accidental or malicious changes.",
           "refs": [
             {
               "title": "Point-in-time restore for block blobs",
@@ -1055,7 +1055,7 @@
           "domain": "continuity",
           "skill": "Design solutions for backup and disaster recovery",
           "difficulty": 2,
-          "stem": "Proseware runs 60 Azure virtual machines with Premium SSD v2 and Ultra Disk managed disks. The VMs host a line-of-business application that writes data continuously.\n\nRequirements:\n\n* A recovery point objective (RPO) of four hours for restoring a VM after accidental deletion or data corruption\n* Recovery points retained for 30 days\n* Use a managed Azure service and minimize custom scripting\n\nYou need to recommend a backup solution for the VMs.\n\nWhat should you recommend?",
+          "stem": "Proseware runs 60 Azure virtual machines with Premium SSD v2 and Ultra Disk managed disks. The VMs host a line-of-business application that writes data continuously.\n\nRequirements:\n\n* A recovery point objective (RPO) of four hours for restoring a VM after accidental deletion or data corruption\n* At least one recovery point per day retained for 30 days\n* Use a managed Azure service and minimize custom scripting\n\nYou need to recommend a backup solution for the VMs.\n\nWhat should you recommend?",
           "options": [
             {
               "id": "A",
@@ -1083,7 +1083,7 @@
             "C": "Runbooks that manage snapshots, retention and restores add custom scripting and operational overhead.",
             "D": "Correct: the Enhanced policy supports multiple backups per day (hourly schedules down to every 4 hours), supports Premium SSD v2 and Ultra disks, and offers configurable retention."
           },
-          "explanation": "**Azure Backup with an Enhanced policy** meets the requirements.\n\n* Enhanced policy supports **hourly schedules** with backups every 4, 6, 8, 12 or 24 hours, which meets the 4-hour RPO.\n* It supports **Trusted Launch VMs** and newer disk types such as **Premium SSD v2 and Ultra Disk**, which the Standard policy doesn't.\n* Instant restore snapshots plus vault-tier recovery points cover 30-day retention (and longer) with no scripting.\n\nWhy not the others:\n\n* **Standard policy** (A): one backup per day and no Premium SSD v2 or Ultra Disk support.\n* **Azure Site Recovery** (B): built for regional DR, with short recovery point retention. Backup and DR complement each other, and Site Recovery doesn't replace backup.\n* **Snapshot runbooks** (C): technically possible, but you'd build and maintain retention, consistency and restore logic yourself.\n\nKey concept: use Azure Backup (Enhanced policy for a sub-daily RPO) for operational recovery, and Site Recovery for regional failover.",
+          "explanation": "**Azure Backup with an Enhanced policy** meets the requirements.\n\n* Enhanced policy supports **hourly schedules** with backups every 4, 6, 8, 12 or 24 hours, which meets the 4-hour RPO.\n* It supports **Trusted Launch VMs** and newer disk types such as **Premium SSD v2 and Ultra Disk**, which the Standard policy doesn't.\n* With an hourly schedule, the snapshots stay in the instant restore (operational) tier for fast restores (up to 17 days at a 4-hour frequency), and the last backup of each day is transferred to the vault tier, where daily retention of 30 days (or much longer) is a policy setting. No scripting is needed.\n\nWhy not the others:\n\n* **Standard policy** (A): one backup per day and no Premium SSD v2 or Ultra Disk support.\n* **Azure Site Recovery** (B): built for regional DR, with short recovery point retention. Backup and DR complement each other, and Site Recovery doesn't replace backup.\n* **Snapshot runbooks** (C): technically possible, but you'd build and maintain retention, consistency and restore logic yourself.\n\nKey concept: use Azure Backup (Enhanced policy for a sub-daily RPO) for operational recovery, and Site Recovery for regional failover.",
           "refs": [
             {
               "title": "Back up an Azure VM using Enhanced policy",
@@ -1139,8 +1139,8 @@
               "url": "https://learn.microsoft.com/en-us/azure/virtual-machine-scale-sets/virtual-machine-scale-sets-use-availability-zones"
             },
             {
-              "title": "Load Balancer and Availability Zones",
-              "url": "https://learn.microsoft.com/en-us/azure/load-balancer/load-balancer-standard-availability-zones"
+              "title": "Reliability in Azure Load Balancer",
+              "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-load-balancer"
             }
           ]
         },
@@ -1724,8 +1724,8 @@
               "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-multi-master"
             },
             {
-              "title": "High availability (Reliability) in Azure Cosmos DB for NoSQL",
-              "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-cosmos-db-nosql"
+              "title": "Reliability in Azure Cosmos DB",
+              "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-cosmos-db"
             },
             {
               "title": "Distribute data globally with Azure Cosmos DB",
@@ -1772,8 +1772,8 @@
               "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-redundancy"
             },
             {
-              "title": "Introduction to Azure Cosmos DB for Table",
-              "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/table/introduction"
+              "title": "Azure Cosmos DB for Table overview",
+              "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/table/overview"
             }
           ]
         },
@@ -2191,7 +2191,7 @@
             "C": "DirectQuery against 2,000 operational databases puts analytical load on OLTP, can't easily combine data across tenants, and isn't done in Fabric.",
             "D": "Nightly BACPAC exports are a day out of date, heavy on the source, and need custom loading code."
           },
-          "explanation": "**Mirroring in Microsoft Fabric** is a managed, low-latency way to bring operational data into OneLake:\n\n* It continuously replicates **Azure SQL Database** tables (also SQL Managed Instance, Cosmos DB, PostgreSQL, Snowflake and others) into **OneLake** in **Delta** format, typically within seconds to minutes.\n* It needs **no ETL pipelines**. You choose the database or tables, and Fabric keeps them in sync.\n* Each mirrored database gets a **SQL analytics endpoint**, so analysts can write cross-database T-SQL queries over all tenants, or use Spark and Power BI Direct Lake.\n* The background replication compute is free and doesn't consume capacity units, and mirroring storage is free up to a limit based on capacity size. Querying is billed normally.\n* Changes are read from the source with minimal impact on OLTP performance.\n\nWhy the others fail:\n\n* Faster **ADF** runs (A) are still ETL to maintain, with hourly staleness.\n* **DirectQuery** (C) hits production databases and gives no consolidated cross-tenant model.\n* **BACPAC exports** (D) are batch, slow and stale.",
+          "explanation": "**Mirroring in Microsoft Fabric** is a managed, low-latency way to bring operational data into OneLake:\n\n* It continuously replicates **Azure SQL Database** tables (also SQL Managed Instance, Cosmos DB, PostgreSQL, Snowflake and others) into **OneLake** in **Delta** format, typically within seconds to minutes.\n* The source can be a single database or a **database in an elastic pool**, and all vCore service tiers (including Hyperscale) are supported, so both the small and the enterprise tenant databases can be mirrored.\n* It needs **no ETL pipelines**. You choose the database or tables, and Fabric keeps them in sync.\n* Each mirrored database gets a **SQL analytics endpoint**, so analysts can write cross-database T-SQL queries over all tenants, or use Spark and Power BI Direct Lake.\n* The background replication compute is free and doesn't consume capacity units, and mirroring storage is free up to a limit based on capacity size. Querying is billed normally.\n* Changes are read from the source with minimal impact on OLTP performance.\n\nWhy the others fail:\n\n* Faster **ADF** runs (A) are still ETL to maintain, with hourly staleness.\n* **DirectQuery** (C) hits production databases and gives no consolidated cross-tenant model.\n* **BACPAC exports** (D) are batch, slow and stale.",
           "refs": [
             {
               "title": "Mirroring - Microsoft Fabric",

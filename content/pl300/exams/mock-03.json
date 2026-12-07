@@ -65,8 +65,8 @@
           "explanation": "A **live connection** to a shared semantic model reuses the published model, but you cannot add other data while the connection stays live. If you select **Make changes to this model** (or add a second source), Power BI Desktop turns the report into a **composite model**. The shared model is then reached through **DirectQuery for Power BI semantic models**, and the new Excel table is stored locally in Import mode.\n\nThis needs Build permission on the source model and the tenant setting that allows DirectQuery connections to Power BI semantic models. The stem gives you both. Measures and changes made by the model owners keep flowing to your report because the remote model is queried, not copied.\n\n- Downloading the .pbix or importing through XMLA creates an independent copy that drifts away from the certified model.\n- Analyze in Excel produces an Excel workbook, not a Power BI report that extends the model.\n\n**Remember:** live connection + extra source = composite model (DirectQuery to the Power BI semantic model). It requires Build permission.",
           "refs": [
             {
-              "title": "Use DirectQuery for Power BI semantic models and Analysis Services",
-              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/desktop-directquery-datasets-azure-analysis-services"
+              "title": "Use composite models in Power BI Desktop",
+              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-composite-models"
             },
             {
               "title": "Connect to semantic models in the Power BI service from Power BI Desktop",
@@ -98,8 +98,8 @@
           "explanation": "**Privacy levels** control which data the Power Query *data privacy firewall* lets flow between sources when queries are combined.\n\n- **Statement 1 – No.** Organizational data can be combined with other Organizational sources, but it is isolated from Public sources. The firewall stops values from the SQL Server source from being sent to the public API. For example, it won't fold customer values into the API's URL.\n- **Statement 2 – Yes.** Ignoring privacy levels removes the firewall checks. This can speed up evaluation and allow more folding, but sensitive data may then be sent to another source. Use it only when every source is trusted.\n- **Statement 3 – Yes.** Credentials stay on the machine where Power BI Desktop runs. After publishing, you configure them in the semantic model settings in the service: data source credentials for cloud sources, or a gateway connection for on-premises sources such as this SQL Server.\n\n**Remember:** Private > Organizational > Public. Data never flows from a more restrictive level to a less restrictive one.",
           "refs": [
             {
-              "title": "Power BI Desktop privacy levels",
-              "url": "https://learn.microsoft.com/en-us/power-bi/enterprise/desktop-privacy-levels"
+              "title": "Privacy levels in Power Query",
+              "url": "https://learn.microsoft.com/en-us/power-query/privacy-levels"
             },
             {
               "title": "Behind the scenes of the Data Privacy Firewall",
@@ -249,7 +249,7 @@
           "domain": "prepare",
           "skill": "Profile and clean the data",
           "difficulty": 2,
-          "stem": "A CSV file has a Discount column. Most rows contain numbers, but some contain the text **N/A**. After you change the column type to Decimal Number, Power Query shows *Error* in those cells. When you load the data, Power BI Desktop reports that some rows failed to load.\n\nYou need to load **all** rows, keep Discount as a numeric column, and show no value for the N/A rows.\n\nWhat should you do after the Changed Type step?",
+          "stem": "A CSV file has a Discount column. Most rows contain numbers, but some contain the text **N/A**. After you change the column type to Decimal Number, Power Query shows *Error* in those cells. When you load the data, Power BI Desktop reports errors for some rows.\n\nYou need to resolve the errors so that **all** rows load without errors, Discount stays a numeric column, and the N/A rows show no value.\n\nWhat should you do after the Changed Type step?",
           "options": [
             {
               "id": "A",
@@ -277,7 +277,7 @@
             "C": "Keep Errors keeps only the failed rows, which is the opposite of what you need.",
             "D": "Correct: Replace Errors swaps each cell-level error for null. Every row loads, and the column stays numeric."
           },
-          "explanation": "When a type conversion fails, Power Query produces a **cell-level error**. During load, such rows cause *errors* that are reported in the load dialog. You have three common ways to handle them:\n\n| Action | Effect |\n|---|---|\n| Remove Errors | Deletes the rows that contain the error |\n| Keep Errors | Keeps only the rows with errors (useful for investigation) |\n| **Replace Errors** | Replaces each error with a value you choose, for example null |\n\nThe requirement is to keep every row, keep the numeric type, and show no value for N/A. **Replace Errors with null** does exactly that. A blank Discount is then ignored by aggregations such as AVERAGE.\n\nYou could also replace the text `N/A` with null **before** the type change (Replace Values). The result is the same, but that option isn't offered here.\n\n**Remember:** use Remove Errors only when dropping the rows is acceptable. Use Replace Errors to keep the rows.",
+          "explanation": "When a type conversion fails, Power Query produces a **cell-level error**. During load, Power BI Desktop reports these cells as errors in the load dialog (the cells arrive in the model as blanks). You have three common ways to handle them:\n\n| Action | Effect |\n|---|---|\n| Remove Errors | Deletes the rows that contain the error |\n| Keep Errors | Keeps only the rows with errors (useful for investigation) |\n| **Replace Errors** | Replaces each error with a value you choose, for example null |\n\nThe requirement is to keep every row, keep the numeric type, and show no value for N/A. **Replace Errors with null** does exactly that. A blank Discount is then ignored by aggregations such as AVERAGE.\n\nYou could also replace the text `N/A` with null **before** the type change (Replace Values). The result is the same, but that option isn't offered here.\n\n**Remember:** use Remove Errors only when dropping the rows is acceptable. Use Replace Errors to keep the rows.",
           "refs": [
             {
               "title": "Dealing with errors in Power Query",
@@ -351,7 +351,7 @@
           "refs": [
             {
               "title": "Data types in Power BI Desktop",
-              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/desktop-data-types"
+              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-data-types"
             },
             {
               "title": "Data reduction techniques for Import modeling",
@@ -1177,11 +1177,11 @@
             "d",
             "e"
           ],
-          "explanation": "**Performance analyzer** records how long each visual takes, split into *DAX query*, *Visual display* and *Other* (time spent waiting for other operations).\n\n1. **Open the Performance analyzer pane** (Optimize ribbon, also on the View ribbon).\n2. **Start recording.** Only actions taken after this point are captured.\n3. **Refresh visuals.** This re-runs every visual on the page from a clean state, so you get comparable timings instead of cached results.\n4. **Copy query** from the slow visual. A high *DAX query* duration points at the measure or the model, not at rendering.\n5. **DAX query view.** Paste and run the query in Power BI Desktop. You can change the measure definition inside a `DEFINE MEASURE` block, compare timings, and then apply the improved measure to the model. Copilot in DAX query view can also explain the query.\n\nManage roles (RLS testing) and lineage view (dependency analysis in the service) don't help you time a visual query.\n\n**Remember:** use Performance analyzer to find the slow visual, then DAX query view to test and fix its query.",
+          "explanation": "**Performance analyzer** records how long each visual takes, split into *DAX query*, *Visual display* and *Other* (time spent waiting for other operations).\n\n1. **Open the Performance analyzer pane** (Optimize ribbon in Power BI Desktop).\n2. **Start recording.** Only actions taken after this point are captured.\n3. **Refresh visuals.** This re-runs every visual on the page from a clean state, so you get comparable timings instead of cached results.\n4. **Copy query** from the slow visual. A high *DAX query* duration points at the measure or the model, not at rendering.\n5. **DAX query view.** Paste and run the query in Power BI Desktop. You can change the measure definition inside a `DEFINE MEASURE` block, compare timings, and then apply the improved measure to the model. Copilot in DAX query view can also explain the query. (Performance analyzer also offers **Run in DAX query view**, which combines steps 4 and 5.)\n\nManage roles (RLS testing) and lineage view (dependency analysis in the service) don't help you time a visual query.\n\n**Remember:** use Performance analyzer to find the slow visual, then DAX query view to test and fix its query.",
           "refs": [
             {
-              "title": "Use Performance Analyzer to examine report element performance",
-              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-performance-analyzer"
+              "title": "Use Performance Analyzer to examine report performance",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/performance-analyzer"
             },
             {
               "title": "Work with DAX query view",
@@ -1263,8 +1263,8 @@
               "url": "https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-waterfall-charts"
             },
             {
-              "title": "Visualization types in Power BI",
-              "url": "https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-types-for-reports-and-q-and-a"
+              "title": "Overview of visualizations in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualizations-overview"
             }
           ]
         },
@@ -1333,7 +1333,7 @@
             },
             {
               "id": "v4",
-              "text": "Find clusters on a scatter chart"
+              "text": "Automatically find clusters on a scatter chart"
             },
             {
               "id": "v5",
@@ -1368,7 +1368,7 @@
             "t3": "v3",
             "t4": "v4"
           },
-          "explanation": "- **Key influencers** analyzes a target field (here *Rating = Low*). It ranks the factors that most change the likelihood of that outcome, for example \"customers with tenure < 1 year are 2.3x more likely to rate Low\".\n- **Decomposition tree** breaks a measure down across dimensions in any order the user chooses. **AI splits** (High value / Low value) let Power BI pick the dimension that leads to the highest or lowest next value. This is ad hoc root-cause analysis.\n- **Anomaly detection** (Analytics pane of a line chart with a time-series axis) marks points outside the expected range. When you select an anomaly, it explains it with the fields in *Explain by*.\n- **Find clusters** on a scatter chart groups data points with similar values on the chosen measures, creating a cluster field you can reuse.\n\n**Forecast** projects future values, and the **narrative visual** summarizes the report in text. Neither meets these requirements.\n\n**Remember:** key influencers answers *why*, the decomposition tree answers *where*, anomaly detection answers *when it's unusual*, and clustering answers *which groups*.",
+          "explanation": "- **Key influencers** analyzes a target field (here *Rating = Low*). It ranks the factors that most change the likelihood of that outcome, for example \"customers with tenure < 1 year are 2.3x more likely to rate Low\".\n- **Decomposition tree** breaks a measure down across dimensions in any order the user chooses. **AI splits** (High value / Low value) let Power BI pick the dimension that leads to the highest or lowest next value. This is ad hoc root-cause analysis.\n- **Anomaly detection** (Analytics pane of a line chart with a time-series axis) marks points outside the expected range. When you select an anomaly, it explains it with the fields in *Explain by*.\n- **Automatically find clusters** (from the *More options* menu of a scatter chart) groups data points with similar values on the chosen measures, creating a cluster field you can reuse.\n\n**Forecast** projects future values, and the **narrative visual** summarizes the report in text. Neither meets these requirements.\n\n**Remember:** key influencers answers *why*, the decomposition tree answers *where*, anomaly detection answers *when it's unusual*, and clustering answers *which groups*.",
           "refs": [
             {
               "title": "Create key influencers visualizations",
@@ -1381,6 +1381,10 @@
             {
               "title": "Anomaly detection",
               "url": "https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-anomaly-detection"
+            },
+            {
+              "title": "Apply clustering techniques",
+              "url": "https://learn.microsoft.com/en-us/training/modules/perform-analytics-power-bi/5-clustering-techniques"
             }
           ]
         },
@@ -1422,10 +1426,10 @@
             "A": "Correct: forecasting needs a continuous date (time-series) axis. A text month field gives a categorical axis.",
             "B": "A trend line isn't a prerequisite for forecasting. They are independent options.",
             "C": "Forecast is available on line charts, not on column charts.",
-            "D": "Correct: forecasting isn't available when the line chart has a legend (several series) or more than one value.",
+            "D": "Correct: with Region in the Legend the chart has several series, and the Forecast option isn't available for a line chart with a legend.",
             "E": "Anomaly detection is a separate feature, and Forecast doesn't work together with anomaly detection."
           },
-          "explanation": "The **Forecast** option in the Analytics pane of a **line chart** needs:\n\n1. A **time-series X-axis**: a date (or date hierarchy level used continuously) with the axis type set to **Continuous**. A text field such as *Jan 2025* is categorical, so Power BI can't extrapolate it.\n2. A **single series**: one measure and **no Legend** field. With Region in the legend there are several lines to forecast, and the option is disabled.\n\nAfter these changes, you can set the forecast length (6 months), the confidence interval and the seasonality.\n\n- A trend line is independent of the forecast.\n- Column charts don't support Forecast.\n- Anomaly detection and Forecast can't be combined on the same visual.\n\nIf you need a forecast per region, create one line chart per region or let users pick a region with a slicer.\n\n**Remember:** Forecast needs a line chart, a continuous date axis, one measure and no legend.",
+          "explanation": "The **Forecast** option in the Analytics pane of a **line chart** needs:\n\n1. A **time-series X-axis**: a date (or date hierarchy level used continuously) with the axis type set to **Continuous**. A text field such as *Jan 2025* is categorical, so Power BI can't extrapolate it.\n2. A **single series** with **no Legend** field. With Region in the legend there are several lines to forecast, and the option is disabled.\n\nAfter these changes, you can set the forecast length (6 months), the confidence interval and the seasonality.\n\n- A trend line is independent of the forecast.\n- Column charts don't support Forecast.\n- Anomaly detection and Forecast can't be combined on the same visual.\n\nIf you need a forecast per region, create one line chart per region or let users pick a region with a slicer.\n\n**Remember:** Forecast needs a line chart, a continuous date axis and no legend.",
           "refs": [
             {
               "title": "Use the Analytics pane in Power BI Desktop",
@@ -1730,8 +1734,8 @@
           "explanation": "Power BI offers several ways to move down a hierarchy:\n\n| Option | Result |\n|---|---|\n| **Go to the next level** | Shows the next level only. Parent context is dropped, so identical child values are aggregated together. |\n| **Expand all down one level** | Shows the next level **together with** the parent. Labels are concatenated (Norway North) and values stay separate. |\n| **Drill down** (on a data point) | Filters to one parent and shows its children. |\n\nBecause *North* exists in several countries, *Go to the next level* would combine them into one *North* column. **Expand all down one level** keeps each Country–Region combination separate.\n\nHierarchies are defined in the model (Data pane, Create hierarchy) or created implicitly when you add several fields to an axis. Inline hierarchy labels can be turned off in the axis formatting options.\n\n**Remember:** Expand keeps the parent, Go to next level drops it.",
           "refs": [
             {
-              "title": "Drill mode in a visual in Power BI",
-              "url": "https://learn.microsoft.com/en-us/power-bi/consumer/end-user-drill"
+              "title": "Use drill mode to explore visuals in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/explore-reports/end-user-drill"
             }
           ]
         },
@@ -2274,7 +2278,7 @@
             },
             {
               "id": "C",
-              "text": "A scatter chart of patients with Find clusters turned on"
+              "text": "A scatter chart of patients with Automatically find clusters applied"
             },
             {
               "id": "D",

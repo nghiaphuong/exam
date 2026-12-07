@@ -133,7 +133,7 @@
             },
             {
               "id": "t2",
-              "text": "View running processes and network dependencies between servers on a map"
+              "text": "View prebuilt performance charts that compare CPU, memory and disk utilization trends across all servers"
             },
             {
               "id": "t3",
@@ -150,7 +150,7 @@
             "t3": "v3",
             "t4": "v4"
           },
-          "explanation": "Azure Arc gives on-premises servers an Azure resource identity, so you can use the same Azure management services you use for Azure VMs.\n\n- **Azure Monitor Agent (AMA) + data collection rule (DCR)**: AMA runs as an Arc extension. The DCR defines what to collect (Windows event logs, syslog, performance counters) and where to send it. The legacy Log Analytics agent (MMA) is retired.\n- **VM insights**: builds on AMA. Its **Map** feature shows processes and connections between servers.\n- **Azure Machine Configuration** (formerly guest configuration): Azure Policy definitions that audit or configure settings *inside* the OS, such as password policy, against a baseline.\n- **Defender for Servers**: Defender for Cloud plan that adds vulnerability assessment and EDR (Defender for Endpoint integration) for Azure and Arc-enabled servers.\n\nApplication Insights monitors application code and telemetry, not OS logs or configuration. Connection monitor tests network reachability and latency between endpoints, but does not map processes on a server.",
+          "explanation": "Azure Arc gives on-premises servers an Azure resource identity, so you can use the same Azure management services you use for Azure VMs.\n\n- **Azure Monitor Agent (AMA) + data collection rule (DCR)**: AMA runs as an Arc extension. The DCR defines what to collect (Windows event logs, syslog, performance counters) and where to send it. The legacy Log Analytics agent (MMA) is retired.\n- **VM insights**: builds on AMA and adds prebuilt **performance** views and workbooks (CPU, memory, disk, network) across Azure and Arc-enabled servers. Its older **Map** feature and the Dependency agent are deprecated (retiring 30 June 2028) and should not be used for new deployments.\n- **Azure Machine Configuration** (formerly guest configuration): Azure Policy definitions that audit or configure settings *inside* the OS, such as password policy, against a baseline.\n- **Defender for Servers**: Defender for Cloud plan that adds vulnerability assessment and EDR (Defender for Endpoint integration) for Azure and Arc-enabled servers.\n\nApplication Insights monitors application code and telemetry, not OS logs or configuration. Connection monitor tests network reachability and latency between endpoints. It does not show guest OS performance trends.",
           "refs": [
             {
               "title": "Azure Monitor Agent overview",
@@ -163,6 +163,10 @@
             {
               "title": "Overview of Defender for Servers",
               "url": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-servers-overview"
+            },
+            {
+              "title": "VM Insights Map and Dependency Agent retirement guidance",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/vm/vminsights-maps-retirement"
             }
           ]
         },
@@ -398,7 +402,7 @@
           "domain": "identity",
           "skill": "Design governance",
           "difficulty": 2,
-          "stem": "Lamna Healthcare stores protected health information (PHI) in 12 Azure subscriptions. The compliance officer requests the following:\n\n- A continuously updated view that shows which Azure resources pass or fail the controls of the HIPAA HITRUST standard\n- Remediation guidance for each failing control\n- Minimal administrative effort to set up and maintain\n\nWhat should you recommend?",
+          "stem": "Lamna Healthcare stores protected health information (PHI) in 12 Azure subscriptions. The compliance officer requests the following:\n\n- A continuously updated view that shows which Azure resources pass or fail the controls of the HIPAA standard\n- Remediation guidance for each failing control\n- Minimal administrative effort to set up and maintain\n\nWhat should you recommend?",
           "options": [
             {
               "id": "A",
@@ -410,7 +414,7 @@
             },
             {
               "id": "C",
-              "text": "The regulatory compliance dashboard in Microsoft Defender for Cloud with the HIPAA HITRUST standard added"
+              "text": "The regulatory compliance dashboard in Microsoft Defender for Cloud with the HIPAA standard added"
             },
             {
               "id": "D",
@@ -423,10 +427,10 @@
           "optionNotes": {
             "A": "Wrong: Service Trust Portal reports show Microsoft's own compliance as a cloud provider, not whether your resources are compliant.",
             "B": "Wrong: Advisor gives best-practice recommendations. It does not map resources to regulatory controls.",
-            "C": "Correct: the dashboard continuously assesses resources against standards such as HIPAA HITRUST and maps each control to recommendations and remediation steps.",
+            "C": "Correct: the dashboard continuously assesses resources against standards such as HIPAA and maps each control to recommendations and remediation steps.",
             "D": "Wrong: activity log queries show who changed what. They do not assess controls, and building the workbook takes effort."
           },
-          "explanation": "The **regulatory compliance dashboard** in Microsoft Defender for Cloud shows how your resources line up with industry standards. You add standards (for example **HIPAA HITRUST**, PCI DSS, ISO 27001 or NIST SP 800-53) to the subscriptions or management groups in scope. Defender for Cloud then:\n\n- maps each control to Azure Policy-based assessments,\n- shows passing, failing and skipped resources per control,\n- links failing assessments to recommendations with remediation steps (some with a **Fix** button),\n- produces downloadable compliance reports.\n\nThe **Service Trust Portal** holds Microsoft's own audit reports (Azure as a platform). It says nothing about how *your* resources are configured. **Azure Advisor** has no regulatory mapping. A custom **workbook** over the activity log would track changes, not controls, and would take a lot of effort.\n\n**Key concept:** \"show compliance against a regulatory standard\" = Defender for Cloud regulatory compliance (built on Azure Policy initiatives). To *enforce* settings, add Azure Policy deny or deployIfNotExists assignments.",
+          "explanation": "The **regulatory compliance dashboard** in Microsoft Defender for Cloud shows how your resources line up with industry standards. You add standards (for example **HIPAA**, HITRUST CSF, PCI DSS v4.0.1, ISO/IEC 27001:2022 or NIST SP 800-53 R5) to the subscriptions or management groups in scope. Adding standards other than the default Microsoft cloud security benchmark needs at least one paid Defender for Cloud plan on the scope. Defender for Cloud then:\n\n- maps each control to Azure Policy-based assessments,\n- shows passing, failing and skipped resources per control,\n- links failing assessments to recommendations with remediation steps,\n- produces downloadable compliance reports.\n\nThe **Service Trust Portal** holds Microsoft's own audit reports (Azure as a platform). It says nothing about how *your* resources are configured. **Azure Advisor** has no regulatory mapping. A custom **workbook** over the activity log would track changes, not controls, and would take a lot of effort.\n\n**Key concept:** \"show compliance against a regulatory standard\" = Defender for Cloud regulatory compliance (built on Azure Policy initiatives). To *enforce* settings, add Azure Policy deny or deployIfNotExists assignments.",
           "refs": [
             {
               "title": "Regulatory compliance in Defender for Cloud",
@@ -1529,7 +1533,7 @@
             "e",
             "f"
           ],
-          "explanation": "The Azure Migrate flow for **agentless VMware** migration:\n\n1. **Create an Azure Migrate project**, the central place for discovery, assessment and migration tools.\n2. **Deploy the Azure Migrate appliance** (OVA) in vCenter, register it with the project, and **start discovery**. The appliance collects configuration and performance data (and can run agentless dependency analysis).\n3. **Create an assessment** (Azure VM) that uses performance-based sizing, for right-sized VM SKUs, readiness and cost estimates. Allow enough collection time for an accurate performance history.\n4. **Replicate** the VMs. Agentless replication uses vSphere snapshots and the same appliance, so nothing is installed in the guests.\n5. **Test migrate** into an isolated VNet to validate each VM without affecting the source.\n6. **Migrate** (cutover): perform a final sync, optionally shut down the source VMs, and create the Azure VMs.\n\nThe **Mobility service** is only needed for *agent-based* migration. A **Recovery Services vault** is created for you by Azure Migrate when needed and is not a manual step in this flow. (Azure Migrate was renamed Azure Catalyst in November 2026; the steps are unchanged.)",
+          "explanation": "The Azure Migrate flow for **agentless VMware** migration:\n\n1. **Create an Azure Migrate project**, the central place for discovery, assessment and migration tools.\n2. **Deploy the Azure Migrate appliance** (OVA) in vCenter, register it with the project, and **start discovery**. The appliance collects configuration and performance data (and can run agentless dependency analysis).\n3. **Create an assessment** (Azure VM) that uses performance-based sizing, for right-sized VM SKUs, readiness and cost estimates. Allow enough collection time for an accurate performance history.\n4. **Replicate** the VMs. Agentless replication uses vSphere snapshots and the same appliance, so nothing is installed in the guests.\n5. **Test migrate** into an isolated VNet to validate each VM without affecting the source.\n6. **Migrate** (cutover): perform a final sync, optionally shut down the source VMs, and create the Azure VMs.\n\nThe **Mobility service** is only needed for *agent-based* migration. A **Recovery Services vault** for Site Recovery is not part of this flow: Azure Migrate provisions the replication resources it needs automatically when you start replication. (Azure Migrate was renamed Azure Catalyst in November 2026; the steps are unchanged.)",
           "refs": [
             {
               "title": "Tutorial: Migrate VMware VMs to Azure (agentless)",
@@ -1868,7 +1872,7 @@
           "stem": "Note: This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution.\n\nAfter you answer a question in this section, you will NOT be able to return to it. As a result, these questions will not appear in the review screen.\n\nContoso, Ltd. has 220 Windows and Linux virtual machines that run on VMware vSphere 7 and are managed by vCenter Server. Contoso plans to migrate the VMs to Azure by following the Cloud Adoption Framework.\n\nBefore planning migration waves, Contoso must evaluate the environment. The evaluation must meet the following requirements:\n\n- Identify network dependencies between the servers so that interdependent servers can be grouped into the same migration wave.\n- Provide right-sized Azure VM recommendations based on actual CPU and memory utilization, together with estimated monthly costs.\n- No software agents may be installed on the VMs.\n\nYou need to recommend an evaluation solution.",
           "solution": "Solution: You run the Azure Site Recovery Deployment Planner against vCenter Server and use its report to plan the migration waves and Azure VM sizes.",
           "answer": false,
-          "explanation": "**The solution does not meet the goal.**\n\nThe **Site Recovery Deployment Planner** is a capacity-planning tool for **disaster recovery** replication. It profiles VMs (data churn, required bandwidth, target storage, compatibility) to estimate replication needs and DR costs. It does **not**:\n\n- discover **network dependencies** between servers, so it cannot help group servers into migration waves,\n- produce performance-based **right-sizing** recommendations for target Azure VM SKUs like an Azure Migrate assessment does.\n\nMigration evaluation is the job of **Azure Migrate**: the appliance for agentless discovery, agentless dependency analysis, and Azure VM assessments with performance-based sizing and cost estimates.",
+          "explanation": "**The solution does not meet the goal.**\n\nThe **Site Recovery Deployment Planner** is a capacity-planning tool for **disaster recovery** replication. It profiles VMs (data churn, required bandwidth, target storage, compatibility) to estimate replication needs and DR costs. It does **not**:\n\n- discover **network dependencies** between servers, so it cannot help group servers into migration waves,\n- produce performance-based **right-sizing** recommendations for target Azure VM SKUs like an Azure Migrate assessment does.\n\nMigration evaluation is the job of **Azure Migrate**: the appliance for agentless discovery, agentless dependency analysis, and Azure VM assessments with performance-based sizing and cost estimates.\n\n> Note: Azure Migrate was renamed **Azure Catalyst** in November 2026. The tooling and flow are the same.",
           "refs": [
             {
               "title": "About the Deployment Planner for VMware disaster recovery",
@@ -2033,7 +2037,7 @@
               "answer": "A failover group to a managed instance in West Central US, with apps using the read-write listener"
             }
           ],
-          "explanation": "**VMs – Azure Site Recovery with a recovery plan.** Site Recovery replicates Azure VMs continuously to the target region. Its RPO is minutes, well within the 15-minute target, and failover typically takes minutes to an hour, inside the four-hour RTO. A **recovery plan** orchestrates the multi-tier boot order (database dependency, then app, then web) and can run Automation runbooks. Cross Region Restore from backups has a 24-hour-scale RPO (daily backups) and slow manual restores. Zones are in-region HA, not regional DR. Azure Migrate replication is for one-time migration, not ongoing DR.\n\n**Databases – SQL MI failover group.** A failover group replicates **all user databases** on the instance to a secondary managed instance in West Central US, with an RPO of seconds. With a customer-managed failover policy, a failover completes well within one hour. Applications connect through the **read-write listener** (`<fog>.<zone_id>.database.windows.net`), so connection strings do not change. Geo-restore has an RPO of up to about an hour and an RTO of hours. Zone redundancy does not cover a regional outage. Log shipping to a VM breaks the PaaS requirement and changes endpoints.",
+          "explanation": "**VMs – Azure Site Recovery with a recovery plan.** Site Recovery replicates Azure VMs continuously to the target region. Its RPO is minutes, well within the 15-minute target, and failover typically takes minutes to an hour, inside the four-hour RTO. A **recovery plan** orchestrates the multi-tier boot order (database dependency, then app, then web) and can run Automation runbooks. Cross Region Restore from backups has a 24-hour-scale RPO (daily backups) and slow manual restores. Zones are in-region HA, not regional DR. Azure Migrate (renamed Azure Catalyst in November 2026) replication is for one-time migration, not ongoing DR.\n\n**Databases – SQL MI failover group.** A failover group replicates **all user databases** on the instance to a secondary managed instance in West Central US, with an RPO of seconds. With a customer-managed failover policy, a failover completes well within one hour. Applications connect through the **read-write listener** (`<fog>.<zone_id>.database.windows.net`), so connection strings do not change. Geo-restore has an RPO of up to about an hour and an RTO of hours. Zone redundancy does not cover a regional outage. Log shipping to a VM breaks the PaaS requirement and changes endpoints.",
           "refs": [
             {
               "title": "About Site Recovery",
@@ -2165,7 +2169,7 @@
               "options": [
                 "Azure IoT Hub",
                 "Azure Event Hubs",
-                "Azure Event Grid",
+                "Azure Notification Hubs",
                 "Azure Service Bus"
               ],
               "answer": "Azure IoT Hub"
@@ -2191,7 +2195,7 @@
               "answer": "Azure Data Lake Storage with lifecycle tiering"
             }
           ],
-          "explanation": "**Ingestion – IoT Hub.** The requirements are a **per-device identity** that can be revoked individually and **cloud-to-device commands** to specific gateways. IoT Hub provides a device registry with per-device keys or X.509 certificates, device-to-cloud telemetry, cloud-to-device messages, direct methods and device twins. **Event Hubs** ingests high volumes but has no per-device registry or C2D messaging. Event Grid and Service Bus are not built for device telemetry ingestion.\n\n**Processing – Stream Analytics.** Stream Analytics reads from IoT Hub and runs SQL-like queries with **sliding, hopping and tumbling windows** (and built-in anomaly detection functions), producing results within seconds to raise alerts. Data Factory and Batch work in batches, and Logic Apps is workflow orchestration.\n\n**Retention – Data Lake Storage.** Raw telemetry kept for ML training is best stored as files (for example Parquet) in ADLS. Lifecycle management moves older data to cooler tiers for the lowest cost, and analytics or ML tools can read it directly. Database options cost much more per GB for three years of raw data. You can route raw data from IoT Hub straight to storage with message routing.",
+          "explanation": "**Ingestion – IoT Hub.** The requirements are a **per-device identity** that can be revoked individually and **cloud-to-device commands** to specific gateways. IoT Hub provides a device registry with per-device keys or X.509 certificates, device-to-cloud telemetry, cloud-to-device messages, direct methods and device twins. **Event Hubs** ingests high volumes but has no per-device registry or C2D messaging. Notification Hubs sends push notifications to mobile apps, and Service Bus is an enterprise message broker. Neither ingests device telemetry with a per-device registry.\n\n**Processing – Stream Analytics.** Stream Analytics reads from IoT Hub and runs SQL-like queries with **sliding, hopping and tumbling windows** (and built-in anomaly detection functions), producing results within seconds to raise alerts. Data Factory and Batch work in batches, and Logic Apps is workflow orchestration.\n\n**Retention – Data Lake Storage.** Raw telemetry kept for ML training is best stored as files (for example Parquet) in ADLS. Lifecycle management moves older data to cooler tiers for the lowest cost, and analytics or ML tools can read it directly. Database options cost much more per GB for three years of raw data. You can route raw data from IoT Hub straight to storage with message routing.",
           "refs": [
             {
               "title": "Compare Azure IoT Hub and Azure Event Hubs",
@@ -2320,7 +2324,7 @@
             "C": "Wrong: a geo-replica is read-only. Swiss gates would have to write across the Atlantic, which misses the latency target.",
             "D": "Wrong: the RA-GRS secondary is read-only, it is the paired region (not Switzerland North), and writes would go to West US 3 only."
           },
-          "explanation": "Requirements to match:\n\n1. **Low-latency reads *and writes*** from gates in West US 3 **and** Switzerland North.\n2. **No custom replication code**.\n3. Throughput varies **20x** between seasons, with **cost minimization**.\n\n**Cosmos DB for NoSQL with multi-region writes** handles 1 and 2. Both regions accept writes locally with single-digit millisecond latency, and Cosmos DB replicates and resolves conflicts natively. The profiles are already JSON documents, so they map naturally to Cosmos DB items.\n\n**Autoscale provisioned throughput** handles 3. You set a maximum RU/s, and Cosmos DB scales automatically between 10% and 100% of that maximum, billing for the highest RU/s reached each hour. Throughput can drop in summer and climb on powder days with no manual action.\n\n**Serverless** would suit spiky, low traffic but is limited to **one region**. **SQL geo-replicas** and **RA-GRS** secondaries are **read-only**, so writes from Switzerland would go to the US. RA-GRS also replicates only to the fixed paired region.",
+          "explanation": "Requirements to match:\n\n1. **Low-latency reads *and writes*** from gates in West US 3 **and** Switzerland North.\n2. **No custom replication code**.\n3. Throughput varies **20x** between seasons, with **cost minimization**.\n\n**Cosmos DB for NoSQL with multi-region writes** handles 1 and 2. Both regions accept writes locally with single-digit millisecond latency, and Cosmos DB replicates and resolves conflicts natively. The profiles are already JSON documents, so they map naturally to Cosmos DB items.\n\n**Autoscale provisioned throughput** handles 3. You set a maximum RU/s, and Cosmos DB scales automatically between 10% and 100% of that maximum, billing for the highest RU/s reached each hour. Throughput can drop in summer and climb on powder days with no manual action. Because the autoscale range is 10x and demand varies 20x, you can also lower the maximum RU/s for the summer season to cut cost further.\n\n**Serverless** would suit spiky, low traffic but is limited to **one region**. **SQL geo-replicas** and **RA-GRS** secondaries are **read-only**, so writes from Switzerland would go to the US. RA-GRS also replicates only to the fixed paired region.",
           "refs": [
             {
               "title": "Provision autoscale throughput in Azure Cosmos DB",

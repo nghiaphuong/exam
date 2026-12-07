@@ -542,11 +542,19 @@
               "answer": "Table"
             }
           ],
-          "explanation": "Microsoft's guidance is to choose **Azure Cosmos DB for NoSQL** for new apps unless you have an existing ecosystem to keep or a data model that another API serves better.\n\n* **Catalog → MongoDB.** Azure Cosmos DB for MongoDB is wire-protocol compatible, so existing MongoDB drivers, tools and queries keep working with minimal changes.\n* **Fraud → Apache Gremlin.** Multi-hop traversals across connected entities (accounts → devices → payments) are a graph problem. The Gremlin API stores vertices and edges and supports graph traversal queries.\n* **Telemetry → Table.** Azure Cosmos DB for Table is a drop-in replacement for Azure Table storage. Apps that use the Azure Tables SDK only need a new connection string, and they gain global distribution, automatic indexing and single-digit-millisecond latency.\n\n**Cassandra** suits apps that already use CQL, which none of these do. **NoSQL** would mean rewriting the MongoDB and Table apps, and it is not designed for graph traversal.",
+          "explanation": "Microsoft's guidance is to choose **Azure Cosmos DB for NoSQL** for new apps unless you have an existing ecosystem to keep or a data model that another API serves better.\n\n* **Catalog → MongoDB.** Azure Cosmos DB for MongoDB is wire-protocol compatible, so existing MongoDB drivers, tools and queries keep working with minimal changes.\n* **Fraud → Apache Gremlin.** Multi-hop traversals across connected entities (accounts → devices → payments) are a graph problem. The Gremlin API stores vertices and edges and supports graph traversal queries.\n* **Telemetry → Table.** Azure Cosmos DB for Table is a drop-in replacement for Azure Table storage. Apps that use the Azure Tables SDK only need a new connection string, and they gain global distribution, automatic indexing and single-digit-millisecond latency.\n\nOutside Azure Cosmos DB, Microsoft also offers **Azure DocumentDB** (formerly Azure Cosmos DB for MongoDB vCore) for MongoDB workloads that need rich MQL features, but the scenario requires consolidating onto Azure Cosmos DB.\n\n**Cassandra** suits apps that already use CQL, which none of these do. **NoSQL** would mean rewriting the MongoDB and Table apps, and it is not designed for graph traversal.",
           "refs": [
             {
-              "title": "Choose an API in Azure Cosmos DB",
-              "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/choose-api"
+              "title": "Azure Cosmos DB for MongoDB overview",
+              "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/mongodb/overview"
+            },
+            {
+              "title": "Azure Cosmos DB for Apache Gremlin overview",
+              "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/gremlin/overview"
+            },
+            {
+              "title": "Azure Cosmos DB for Table overview",
+              "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/table/overview"
             }
           ]
         },
@@ -824,7 +832,7 @@
             "t3": "v2",
             "t4": "v2"
           },
-          "explanation": "Azure Backup uses two vault types:\n\n* **Recovery Services vault** protects the classic workloads: **Azure VMs**, **SQL Server and SAP HANA in Azure VMs**, Azure Files, and on-premises machines through the MARS agent, MABS or DPM.\n* **Backup vault** is the newer vault type used by **Azure Backup's newer workloads**: **Azure Database for PostgreSQL (including flexible server)**, **Azure Blobs** (operational and vaulted backup), Azure Disks, Azure Kubernetes Service and others.\n\nA **Site Recovery replication policy** controls disaster recovery replication (recovery-point retention and app-consistent snapshot frequency). It is not a backup vault and does not provide long-term backup retention, so it is used for none of these workloads.\n\nKey concept: VMs, SQL in VMs, Azure Files and MARS go to a Recovery Services vault. Disks, blobs, PostgreSQL and AKS go to a Backup vault. Use Backup center (Business Continuity Center) to manage both types in one place.",
+          "explanation": "Azure Backup uses two vault types:\n\n* **Recovery Services vault** protects the classic workloads: **Azure VMs**, **SQL Server and SAP HANA in Azure VMs**, Azure Files, and on-premises machines through the MARS agent, MABS or DPM.\n* **Backup vault** is the newer vault type used by **Azure Backup's newer workloads**: **Azure Database for PostgreSQL (including flexible server)**, **Azure Blobs** (operational and vaulted backup), Azure Disks, Azure Kubernetes Service and others.\n\nA **Site Recovery replication policy** controls disaster recovery replication (recovery-point retention and app-consistent snapshot frequency). It is not a backup vault and does not provide long-term backup retention, so it is used for none of these workloads.\n\nKey concept: VMs, SQL in VMs, Azure Files and MARS go to a Recovery Services vault. Disks, blobs, PostgreSQL and AKS go to a Backup vault. Use **Resiliency** in the Azure portal (formerly Azure Business Continuity Center, which replaced Backup center) to manage both vault types in one place.",
           "refs": [
             {
               "title": "Backup vaults overview",
@@ -1019,8 +1027,8 @@
               "url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview"
             },
             {
-              "title": "Load Balancer and availability zones",
-              "url": "https://learn.microsoft.com/en-us/azure/load-balancer/load-balancer-standard-availability-zones"
+              "title": "Reliability in Azure Load Balancer",
+              "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-load-balancer"
             }
           ]
         },
@@ -1065,8 +1073,8 @@
               "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/consistency-levels"
             },
             {
-              "title": "Reliability in Azure Cosmos DB for NoSQL",
-              "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-cosmos-db-nosql"
+              "title": "Reliability in Azure Cosmos DB",
+              "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-cosmos-db"
             }
           ]
         },
@@ -1626,15 +1634,15 @@
             "C": "Wrong: Azure File Sync syncs to Azure Files over the network, so it has the same bandwidth limit and targets file shares rather than Blob Storage archives.",
             "D": "Wrong: Storage Mover is an online migration service, so it is still limited by the 200-Mbps link."
           },
-          "explanation": "First, do the bandwidth calculation: 200 Mbps ≈ 25 MB/s ≈ 2.1 TB/day **at full utilization**. Three weeks ≈ 45 TB, which is about 10% of the data, and the link is also busy during business hours. Any **online** method (AzCopy, Storage Mover, File Sync, Data Factory) is therefore ruled out.\n\n**Azure Data Box** is Microsoft's **offline** transfer family (Data Box Disk, Data Box and Data Box Heavy, sized for different data volumes). You order the devices, copy data locally over SMB/NFS at LAN speed, ship them back, and Microsoft ingests the data into your storage account. Data is encrypted with AES-256, and the devices are wiped after upload.\n\nKey concept: when the amount of data is too large for the available bandwidth and time window, use Data Box. For continuous or incremental online migrations, use Storage Mover or AzCopy.",
+          "explanation": "First, do the bandwidth calculation: 200 Mbps ≈ 25 MB/s ≈ 2.1 TB/day **at full utilization**. Three weeks ≈ 45 TB, which is about 10% of the data, and the link is also busy during business hours. Any **online** method (AzCopy, Storage Mover, File Sync, Data Factory) is therefore ruled out.\n\n**Azure Data Box** is Microsoft's **offline** transfer family (Data Box Disk and the next-generation Data Box devices with 120 TB or 525 TB of usable capacity; Data Box Heavy has been retired). You order the devices, copy data locally over SMB/NFS at LAN speed, ship them back, and Microsoft ingests the data into your storage account. Data is encrypted with AES-256, and the devices are wiped after upload.\n\nKey concept: when the amount of data is too large for the available bandwidth and time window, use Data Box. For continuous or incremental online migrations, use Storage Mover or AzCopy.",
           "refs": [
             {
               "title": "What is Azure Data Box?",
               "url": "https://learn.microsoft.com/en-us/azure/databox/data-box-overview"
             },
             {
-              "title": "Choose an Azure solution for data transfer",
-              "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-choose-data-transfer-solution"
+              "title": "Azure Storage migration overview",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-migration-overview"
             }
           ]
         },
@@ -1842,11 +1850,11 @@
           "stem": "**Note:** This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution.\n\nAfter you answer a question in this section, you will NOT be able to return to it. As a result, these questions will not appear in the review screen.\n\nLitware, Inc. has a management group hierarchy with four child management groups under the tenant root group, which together contain 60 subscriptions. New subscriptions are created every month.\n\nThe compliance team requires that **resource logs** (for example, Key Vault AuditEvent logs and Azure SQL Database audit and diagnostic logs) from all current and future Azure resources that support diagnostic settings are sent to a central Log Analytics workspace. Administrative effort must be minimized, and noncompliant resources must be reported.\n\nYou need to recommend a solution.",
           "solution": "Solution: At the tenant root management group, you assign the built-in policy initiative that enables allLogs category group resource logging to a Log Analytics workspace (deployIfNotExists policies), with a managed identity, and you create remediation tasks for existing resources.",
           "answer": true,
-          "explanation": "**Yes, this solution meets the goal.**\n\n* **Azure Policy with the deployIfNotExists (DINE) effect** automatically creates a diagnostic setting on every new or updated resource that lacks one. Microsoft provides built-in policies and initiatives that send the *allLogs* (or *audit*) category group of supported resource types to a Log Analytics workspace.\n* Assigning the initiative at the **tenant root management group** (or the top management group) means every current subscription, and every subscription created later, inherits it automatically.\n* The assignment's **managed identity** has the permissions needed to deploy the diagnostic settings. **Remediation tasks** apply the settings to resources that existed before the assignment.\n* The **compliance dashboard** reports resources without the required diagnostic setting.\n\nThis is the documented way to configure diagnostic settings at scale.",
+          "explanation": "**Yes, this solution meets the goal.**\n\n* **Azure Policy with the deployIfNotExists (DINE) effect** automatically creates a diagnostic setting on every new or updated resource that lacks one. Microsoft provides built-in policies and initiatives that send the *allLogs* (or *audit*) category group of supported resource types to a Log Analytics workspace.\n* Assigning the initiative at the **tenant root management group** (or the top management group) means every current subscription, and every subscription created later, inherits it automatically.\n* The assignment's **managed identity** has the permissions needed to deploy the diagnostic settings. **Remediation tasks** apply the settings to resources that existed before the assignment.\n* The **compliance dashboard** reports resources without the required diagnostic setting.\n\nThe built-in initiatives cover the resource types that have built-in diagnostic-settings policies, which include Key Vault and Azure SQL Database. For a resource type without a built-in policy, you add a custom deployIfNotExists policy to the same initiative.\n\nThis is the documented way to configure diagnostic settings at scale.",
           "refs": [
             {
-              "title": "Create diagnostic settings at scale by using Azure Policy",
-              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings-policy"
+              "title": "Enable diagnostic settings by category group using built-in policies",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/data-collection/diagnostic-settings-policy-built-in"
             },
             {
               "title": "Remediate non-compliant resources with Azure Policy",
@@ -1868,11 +1876,11 @@
           "refs": [
             {
               "title": "Azure Monitor activity log",
-              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log"
+              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/fundamentals/activity-log"
             },
             {
               "title": "Resource logs in Azure Monitor",
-              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/resource-logs"
+              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/resource-logs"
             }
           ]
         },
@@ -1894,7 +1902,7 @@
             },
             {
               "title": "Diagnostic settings in Azure Monitor",
-              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings"
+              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/data-collection/diagnostic-settings"
             }
           ]
         }
@@ -2159,7 +2167,7 @@
               "answer": true
             }
           ],
-          "explanation": "* **No.** ExpressRoute is a **private** connection that doesn't traverse the internet, but it is **not encrypted by default**. Private does not mean encrypted, so regulated organizations must add encryption.\n* **Yes.** Microsoft supports **IPsec VPN over ExpressRoute private peering** (an S2S VPN through a VPN gateway that uses private IP addresses), which encrypts traffic end to end between the on-premises VPN device and Azure. Woodgrove's circuit goes through a connectivity provider, so **MACsec**, which is available only on ExpressRoute Direct ports, isn't an option here, but IPsec is.\n* **Yes.** A **private endpoint** gives the service a private IP address in a VNet. On-premises clients reach it over ExpressRoute private peering if name resolution returns the private IP, typically through an Azure DNS Private Resolver inbound endpoint and conditional forwarders for zones such as `privatelink.blob.core.windows.net`. Public network access can then be disabled, which meets the PaaS requirement.",
+          "explanation": "* **No.** ExpressRoute is a **private** connection that doesn't traverse the internet, but it is **not encrypted by default**. Private does not mean encrypted, so regulated organizations must add encryption.\n* **Yes.** Microsoft supports **IPsec VPN over ExpressRoute private peering** (an S2S VPN through a VPN gateway that uses private IP addresses), which encrypts traffic end to end between the on-premises VPN device and Azure. **MACsec** encrypts only the physical links between your routers and Microsoft's edge routers and is available only on **ExpressRoute Direct** ports, whereas IPsec over private peering works with any ExpressRoute circuit.\n* **Yes.** A **private endpoint** gives the service a private IP address in a VNet. On-premises clients reach it over ExpressRoute private peering if name resolution returns the private IP, typically through an Azure DNS Private Resolver inbound endpoint and conditional forwarders for zones such as `privatelink.blob.core.windows.net`. Public network access can then be disabled, which meets the PaaS requirement.",
           "refs": [
             {
               "title": "Configure a site-to-site VPN connection over ExpressRoute private peering",
