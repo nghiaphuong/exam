@@ -1,0 +1,510 @@
+{
+  "id": "az305-lab-06",
+  "cert": "az305",
+  "title": "Design an event-driven order processing solution",
+  "level": "Advanced",
+  "durationMin": 60,
+  "tenant": "tailwindtraders.onmicrosoft.com",
+  "tenantName": "Tailwind Traders",
+  "subscriptionName": "Tailwind Orders Production",
+  "description": "**Tailwind Traders** is replacing a nightly batch with an event-driven order pipeline in **Sweden Central**. As the solution architect, you will design and implement the messaging, compute, API and caching tiers.\n\n**Current state** (resource group `rg-orders-swc`)\n- `vnet-orders-swc` (10.60.0.0/16) with subnets `snet-pe` (10.60.1.0/24), `snet-func` (10.60.2.0/24) and `snet-apim` (10.60.3.0/27, NSG `nsg-apim` already attached).\n- Storage account `sttwfuncorders01` (reserved for the Functions host) and `sttwinvoices01`, which has the containers `invoices` and `deadletters`. Suppliers upload PDF invoices to `invoices`.\n\n**Requirements**\n1. Orders flow through an enterprise message broker that is reachable only from the private network, with predictable performance and resource isolation.\n2. Orders for the same customer are processed in order, duplicates sent by retrying clients are dropped, and poison messages are set aside.\n3. Order events fan out to billing (all events) and shipping (EU orders only).\n4. Processing code is serverless with fast scale-out, VNet access and no secrets. Pay per execution when idle.\n5. Each new PDF invoice triggers processing within seconds. Undeliverable events are kept.\n6. Partners call the order API through an API gateway that is reachable only from inside the network, with zone redundancy, and can later expand to other regions.\n7. The product catalog is cached with low latency, high availability and full-text/vector search, on the current Redis service.\n\nYou can work in the portal or in Cloud Shell (`help` lists the supported az commands).",
+  "scenario": "**Tailwind Traders** is replacing a nightly batch with an event-driven order pipeline in **Sweden Central**. As the solution architect, you will design and implement the messaging, compute, API and caching tiers.\n\n**Current state** (resource group `rg-orders-swc`)\n- `vnet-orders-swc` (10.60.0.0/16) with subnets `snet-pe` (10.60.1.0/24), `snet-func` (10.60.2.0/24) and `snet-apim` (10.60.3.0/27, NSG `nsg-apim` already attached).\n- Storage account `sttwfuncorders01` (reserved for the Functions host) and `sttwinvoices01`, which has the containers `invoices` and `deadletters`. Suppliers upload PDF invoices to `invoices`.\n\n**Requirements**\n1. Orders flow through an enterprise message broker that is reachable only from the private network, with predictable performance and resource isolation.\n2. Orders for the same customer are processed in order, duplicates sent by retrying clients are dropped, and poison messages are set aside.\n3. Order events fan out to billing (all events) and shipping (EU orders only).\n4. Processing code is serverless with fast scale-out, VNet access and no secrets. Pay per execution when idle.\n5. Each new PDF invoice triggers processing within seconds. Undeliverable events are kept.\n6. Partners call the order API through an API gateway that is reachable only from inside the network, with zone redundancy, and can later expand to other regions.\n7. The product catalog is cached with low latency, high availability and full-text/vector search, on the current Redis service.\n\nYou can work in the portal or in Cloud Shell (`help` lists the supported az commands).",
+  "initialState": {
+    "resourceGroups": [
+      {
+        "name": "rg-orders-swc",
+        "location": "swedencentral",
+        "tags": {
+          "Owner": "orders-team"
+        }
+      }
+    ],
+    "resources": [
+      {
+        "type": "nsg",
+        "name": "nsg-apim",
+        "resourceGroup": "rg-orders-swc",
+        "location": "swedencentral",
+        "props": {
+          "rules": [
+            {
+              "name": "AllowApimManagement",
+              "priority": 100,
+              "direction": "Inbound",
+              "access": "Allow",
+              "protocol": "TCP",
+              "source": "ApiManagement",
+              "sourcePorts": "*",
+              "destination": "VirtualNetwork",
+              "destinationPorts": "3443"
+            },
+            {
+              "name": "AllowAzureLoadBalancer",
+              "priority": 110,
+              "direction": "Inbound",
+              "access": "Allow",
+              "protocol": "TCP",
+              "source": "AzureLoadBalancer",
+              "sourcePorts": "*",
+              "destination": "VirtualNetwork",
+              "destinationPorts": "6390"
+            }
+          ]
+        }
+      },
+      {
+        "type": "vnet",
+        "name": "vnet-orders-swc",
+        "resourceGroup": "rg-orders-swc",
+        "location": "swedencentral",
+        "props": {
+          "addressSpace": [
+            "10.60.0.0/16"
+          ],
+          "subnets": [
+            {
+              "name": "snet-pe",
+              "prefix": "10.60.1.0/24",
+              "privateSubnet": true,
+              "nsg": "",
+              "routeTable": "",
+              "natGateway": "",
+              "serviceEndpoints": [],
+              "delegation": "None"
+            },
+            {
+              "name": "snet-func",
+              "prefix": "10.60.2.0/24",
+              "privateSubnet": true,
+              "nsg": "",
+              "routeTable": "",
+              "natGateway": "",
+              "serviceEndpoints": [],
+              "delegation": "None"
+            },
+            {
+              "name": "snet-apim",
+              "prefix": "10.60.3.0/27",
+              "privateSubnet": true,
+              "nsg": "nsg-apim",
+              "routeTable": "",
+              "natGateway": "",
+              "serviceEndpoints": [],
+              "delegation": "None"
+            }
+          ],
+          "peerings": []
+        }
+      },
+      {
+        "type": "storageAccount",
+        "name": "sttwfuncorders01",
+        "resourceGroup": "rg-orders-swc",
+        "location": "swedencentral",
+        "props": {
+          "sku": "Standard_ZRS",
+          "kind": "StorageV2",
+          "allowSharedKeyAccess": false
+        }
+      },
+      {
+        "type": "storageAccount",
+        "name": "sttwinvoices01",
+        "resourceGroup": "rg-orders-swc",
+        "location": "swedencentral",
+        "props": {
+          "sku": "Standard_ZRS",
+          "kind": "StorageV2",
+          "allowSharedKeyAccess": false,
+          "containers": [
+            {
+              "name": "invoices",
+              "publicAccess": "None"
+            },
+            {
+              "name": "deadletters",
+              "publicAccess": "None"
+            }
+          ]
+        }
+      }
+    ],
+    "users": [],
+    "groups": [],
+    "roleAssignments": [],
+    "locks": [],
+    "policyAssignments": []
+  },
+  "tasks": [
+    {
+      "id": "t1",
+      "title": "Deploy a private Service Bus namespace",
+      "text": "Create the Service Bus namespace `sb-tailwind-orders` in `rg-orders-swc` (Sweden Central):\n\n- Predictable latency and throughput with **dedicated resources** (no noisy neighbours), messages up to **1 MB** and **1 messaging unit** for now.\n- **No public network access.** Producers and consumers connect through the private endpoint `pe-sb-orders` in `snet-pe`, which is registered in the matching private DNS zone (linked to the VNet).",
+      "body": "Create the Service Bus namespace `sb-tailwind-orders` in `rg-orders-swc` (Sweden Central):\n\n- Predictable latency and throughput with **dedicated resources** (no noisy neighbours), messages up to **1 MB** and **1 messaging unit** for now.\n- **No public network access.** Producers and consumers connect through the private endpoint `pe-sb-orders` in `snet-pe`, which is registered in the matching private DNS zone (linked to the VNet).",
+      "checks": [
+        {
+          "resource": "serviceBusNamespace",
+          "label": "sb-tailwind-orders: Premium tier, 1 messaging unit",
+          "where": {
+            "name": "sb-tailwind-orders",
+            "props.sku": "Premium",
+            "props.capacity": "1"
+          }
+        },
+        {
+          "resource": "serviceBusNamespace",
+          "label": "Public network access disabled",
+          "where": {
+            "name": "sb-tailwind-orders",
+            "props.publicNetworkAccess": "Disabled"
+          }
+        },
+        {
+          "resource": "privateEndpoint",
+          "label": "pe-sb-orders → namespace sub-resource with privatelink.servicebus DNS",
+          "where": {
+            "name": "pe-sb-orders",
+            "props.target": "sb-tailwind-orders",
+            "props.groupId": "namespace",
+            "props.subnet": "snet-pe",
+            "props.privateDnsZone": "privatelink.servicebus.windows.net"
+          }
+        }
+      ],
+      "solution": "**Why:**\n- **Premium** is the only Service Bus tier with **dedicated messaging units**, so performance is predictable. It is also the only tier with **private endpoints** and messages larger than 256 KB (up to 100 MB). In regions with availability zones, it is zone-redundant automatically.\n- **Standard** runs on shared capacity and cannot use private endpoints, so it fails two requirements. **Basic** has no topics or sessions.\n- With public access disabled, use the private endpoint's zone `privatelink.servicebus.windows.net`. Clients keep using `<namespace>.servicebus.windows.net`.\n\n**Portal:** *Service Bus* → **Create**: `sb-tailwind-orders`, Sweden Central, *Pricing tier* **Premium**, *Messaging units* **1**. On the *Networking* tab, select **Private access** and add the private endpoint `pe-sb-orders` (`vnet-orders-swc` / `snet-pe`, DNS integration **Yes**). In the simulator, create the namespace with *Public network access* **Disabled**, then create the private endpoint (*Private endpoints* → **Create**, sub-resource **namespace**).\n\n**Azure CLI:**\n```bash\naz servicebus namespace create -g rg-orders-swc -n sb-tailwind-orders -l swedencentral --sku Premium --capacity 1 --public-network-access Disabled\naz network private-dns zone create -g rg-orders-swc -n privatelink.servicebus.windows.net\naz network private-dns link vnet create -g rg-orders-swc -z privatelink.servicebus.windows.net -n link-vnet-orders -v vnet-orders-swc -e false\naz network private-endpoint create -g rg-orders-swc -n pe-sb-orders -l swedencentral --vnet-name vnet-orders-swc --subnet snet-pe --private-connection-resource-id /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-orders-swc/providers/Microsoft.ServiceBus/namespaces/sb-tailwind-orders --group-id namespace --connection-name sb-orders\naz network private-endpoint dns-zone-group create -g rg-orders-swc --endpoint-name pe-sb-orders -n default --private-dns-zone privatelink.servicebus.windows.net --zone-name servicebus\n```",
+      "cli": [
+        "az servicebus namespace create -g rg-orders-swc -n sb-tailwind-orders -l swedencentral --sku Premium --capacity 1 --public-network-access Disabled",
+        "az network private-dns zone create -g rg-orders-swc -n privatelink.servicebus.windows.net",
+        "az network private-dns link vnet create -g rg-orders-swc -z privatelink.servicebus.windows.net -n link-vnet-orders -v vnet-orders-swc -e false",
+        "az network private-endpoint create -g rg-orders-swc -n pe-sb-orders -l swedencentral --vnet-name vnet-orders-swc --subnet snet-pe --private-connection-resource-id /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-orders-swc/providers/Microsoft.ServiceBus/namespaces/sb-tailwind-orders --group-id namespace --connection-name sb-orders",
+        "az network private-endpoint dns-zone-group create -g rg-orders-swc --endpoint-name pe-sb-orders -n default --private-dns-zone privatelink.servicebus.windows.net --zone-name servicebus"
+      ]
+    },
+    {
+      "id": "t2",
+      "title": "Design the orders queue",
+      "text": "Create the queue `orders` in `sb-tailwind-orders`:\n\n- Messages for the **same customer** must be processed **in order** by one consumer at a time. Producers set the customer ID on each message.\n- Clients retry on time-outs. A message sent again within **10 minutes** with the same `MessageId` must be **discarded**.\n- A message that fails processing **5 times** must be moved aside automatically for investigation.\n- **Expired** messages must be kept for investigation, not dropped.\n\nThese features can only be chosen when the queue is **created**.",
+      "body": "Create the queue `orders` in `sb-tailwind-orders`:\n\n- Messages for the **same customer** must be processed **in order** by one consumer at a time. Producers set the customer ID on each message.\n- Clients retry on time-outs. A message sent again within **10 minutes** with the same `MessageId` must be **discarded**.\n- A message that fails processing **5 times** must be moved aside automatically for investigation.\n- **Expired** messages must be kept for investigation, not dropped.\n\nThese features can only be chosen when the queue is **created**.",
+      "checks": [
+        {
+          "resource": "serviceBusNamespace",
+          "label": "orders queue requires sessions",
+          "where": {
+            "name": "sb-tailwind-orders",
+            "props.queues": {
+              "$some": {
+                "name": "orders",
+                "requiresSession": true
+              }
+            }
+          }
+        },
+        {
+          "resource": "serviceBusNamespace",
+          "label": "Duplicate detection with a 10-minute window",
+          "where": {
+            "name": "sb-tailwind-orders",
+            "props.queues": {
+              "$some": {
+                "name": "orders",
+                "duplicateDetection": true,
+                "duplicateDetectionWindow": "PT10M"
+              }
+            }
+          }
+        },
+        {
+          "resource": "serviceBusNamespace",
+          "label": "Max delivery count 5 and dead-lettering on expiration",
+          "where": {
+            "name": "sb-tailwind-orders",
+            "props.queues": {
+              "$some": {
+                "name": "orders",
+                "maxDeliveryCount": 5,
+                "deadLetterOnExpiration": true
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Why:**\n- **Sessions** give FIFO and exclusive processing per `SessionId` (here the customer ID). Ordering holds per customer, and different customers are still processed in parallel.\n- **Duplicate detection** drops messages whose `MessageId` was already seen within the history window (20 seconds to 7 days). This makes client retries safe.\n- After **MaxDeliveryCount** failed attempts, a message moves to the **dead-letter queue** (`orders/$deadletterqueue`). Dead-lettering on expiration keeps expired messages there too.\n- Sessions and duplicate detection **cannot be changed after the queue is created**. Getting them wrong means creating a new queue and migrating.\n\n**Portal:** Open `sb-tailwind-orders` → *Queues* → **+ Queue**: name `orders`, *Max delivery count* **5**, tick **Enable dead lettering on message expiration**, **Enable duplicate detection** (window 10 minutes) and **Enable sessions**. **Create**.\n\n**Azure CLI:**\n```bash\naz servicebus queue create -g rg-orders-swc --namespace-name sb-tailwind-orders -n orders --enable-session true --enable-duplicate-detection true --duplicate-detection-history-time-window PT10M --max-delivery-count 5 --enable-dead-lettering-on-message-expiration true\n```",
+      "cli": [
+        "az servicebus queue create -g rg-orders-swc --namespace-name sb-tailwind-orders -n orders --enable-session true --enable-duplicate-detection true --duplicate-detection-history-time-window PT10M --max-delivery-count 5 --enable-dead-lettering-on-message-expiration true"
+      ]
+    },
+    {
+      "id": "t3",
+      "title": "Fan out order events with a topic",
+      "text": "Order status changes are published once and consumed by several teams:\n\n- Create the topic `order-events` in `sb-tailwind-orders`.\n- Subscription `billing` receives **every** event.\n- Subscription `shipping-eu` receives only events whose application property `region` is `'EU'`. Use a **SQL filter** on the subscription. Do not filter in code.\n\n*Acceptance:* both subscriptions exist on `order-events`, and `shipping-eu` has the filter `region = 'EU'`.",
+      "body": "Order status changes are published once and consumed by several teams:\n\n- Create the topic `order-events` in `sb-tailwind-orders`.\n- Subscription `billing` receives **every** event.\n- Subscription `shipping-eu` receives only events whose application property `region` is `'EU'`. Use a **SQL filter** on the subscription. Do not filter in code.\n\n*Acceptance:* both subscriptions exist on `order-events`, and `shipping-eu` has the filter `region = 'EU'`.",
+      "checks": [
+        {
+          "resource": "serviceBusNamespace",
+          "label": "Topic order-events exists",
+          "where": {
+            "name": "sb-tailwind-orders",
+            "props.topics": {
+              "$some": {
+                "name": "order-events"
+              }
+            }
+          }
+        },
+        {
+          "resource": "serviceBusNamespace",
+          "label": "Subscription billing receives all events",
+          "where": {
+            "name": "sb-tailwind-orders",
+            "props.subscriptions": {
+              "$some": {
+                "name": "billing",
+                "topic": "order-events",
+                "filterSql": ""
+              }
+            }
+          }
+        },
+        {
+          "resource": "serviceBusNamespace",
+          "label": "Subscription shipping-eu filters region = 'EU'",
+          "where": {
+            "name": "sb-tailwind-orders",
+            "props.subscriptions": {
+              "$some": {
+                "name": "shipping-eu",
+                "topic": "order-events",
+                "filterSql": {
+                  "$regex": "^\\s*region\\s*=\\s*'EU'\\s*$"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Why:**\n- **Topics and subscriptions** implement publish/subscribe. Each subscription gets its own copy of every matching message, and consumers scale and fail independently. A queue gives each message to one competing consumer only.\n- **SQL filters** run in the broker on message properties, so shipping never receives (or pays to process) non-EU events. Correlation filters are cheaper when you only need equality on a few properties.\n- A new subscription has a `$Default` rule (TrueFilter) that matches everything. Replace it with your filter, or messages will still match.\n\n**Portal:** Open `sb-tailwind-orders` → *Topics* → **+ Topic** `order-events`. In the topic → *Subscriptions* → **+ Subscription** `billing` (no filter), then `shipping-eu`. Open `shipping-eu` → *Filters* → change `$Default` to a **SQL Filter** `region = 'EU'`. In the simulator, the subscription dialog has a *SQL filter* field.\n\n**Azure CLI:**\n```bash\naz servicebus topic create -g rg-orders-swc --namespace-name sb-tailwind-orders -n order-events\naz servicebus topic subscription create -g rg-orders-swc --namespace-name sb-tailwind-orders --topic-name order-events -n billing\naz servicebus topic subscription create -g rg-orders-swc --namespace-name sb-tailwind-orders --topic-name order-events -n shipping-eu\naz servicebus topic subscription rule create -g rg-orders-swc --namespace-name sb-tailwind-orders --topic-name order-events --subscription-name shipping-eu -n eu-only --filter-sql-expression \"region = 'EU'\"\n# real Azure: also remove the catch-all default rule\n# az servicebus topic subscription rule delete -g rg-orders-swc --namespace-name sb-tailwind-orders --topic-name order-events --subscription-name shipping-eu -n '$Default'\n```",
+      "cli": [
+        "az servicebus topic create -g rg-orders-swc --namespace-name sb-tailwind-orders -n order-events",
+        "az servicebus topic subscription create -g rg-orders-swc --namespace-name sb-tailwind-orders --topic-name order-events -n billing",
+        "az servicebus topic subscription create -g rg-orders-swc --namespace-name sb-tailwind-orders --topic-name order-events -n shipping-eu",
+        "az servicebus topic subscription rule create -g rg-orders-swc --namespace-name sb-tailwind-orders --topic-name order-events --subscription-name shipping-eu -n eu-only --filter-sql-expression \"region = 'EU'\""
+      ]
+    },
+    {
+      "id": "t4",
+      "title": "Host the processors on Azure Functions Flex Consumption",
+      "text": "Create the function app `func-tw-orders` (.NET 10 isolated worker) that processes the `orders` queue:\n\n- Serverless: **pay per execution**, scale to zero, fast scale-out, **and** outbound access to the private Service Bus through `snet-func` (**VNet integration**). Choose the hosting plan. The Consumption (Y1) plan cannot be integrated with a VNet.\n- Use `sttwfuncorders01` as the host storage account.\n- **No connection strings:** the app authenticates with a **system-assigned managed identity**, which only needs to **receive** messages from `sb-tailwind-orders`.\n- Configure the Service Bus trigger connection `ServiceBusConnection` as identity-based. Set the app setting `ServiceBusConnection__fullyQualifiedNamespace` = `sb-tailwind-orders.servicebus.windows.net`.",
+      "body": "Create the function app `func-tw-orders` (.NET 10 isolated worker) that processes the `orders` queue:\n\n- Serverless: **pay per execution**, scale to zero, fast scale-out, **and** outbound access to the private Service Bus through `snet-func` (**VNet integration**). Choose the hosting plan. The Consumption (Y1) plan cannot be integrated with a VNet.\n- Use `sttwfuncorders01` as the host storage account.\n- **No connection strings:** the app authenticates with a **system-assigned managed identity**, which only needs to **receive** messages from `sb-tailwind-orders`.\n- Configure the Service Bus trigger connection `ServiceBusConnection` as identity-based. Set the app setting `ServiceBusConnection__fullyQualifiedNamespace` = `sb-tailwind-orders.servicebus.windows.net`.",
+      "checks": [
+        {
+          "resource": "functionApp",
+          "label": "func-tw-orders: Flex Consumption, .NET 10 isolated",
+          "where": {
+            "name": "func-tw-orders",
+            "props.hostingPlan": "Flex Consumption",
+            "props.runtime": "dotnet-isolated 10.0",
+            "props.storageAccount": "sttwfuncorders01"
+          }
+        },
+        {
+          "resource": "functionApp",
+          "label": "System-assigned identity and VNet integration into snet-func",
+          "where": {
+            "name": "func-tw-orders",
+            "props.systemAssignedIdentity": true,
+            "props.vnetIntegrationSubnet": "vnet-orders-swc/snet-func"
+          }
+        },
+        {
+          "resource": "vnet",
+          "label": "snet-func is delegated to Microsoft.App/environments",
+          "where": {
+            "name": "vnet-orders-swc",
+            "props.subnets": {
+              "$some": {
+                "name": "snet-func",
+                "delegation": "Microsoft.App/environments"
+              }
+            }
+          }
+        },
+        {
+          "collection": "roleAssignments",
+          "label": "Azure Service Bus Data Receiver on sb-tailwind-orders",
+          "where": {
+            "principal": "func-tw-orders",
+            "role": "Azure Service Bus Data Receiver",
+            "scope": "res:serviceBusNamespace:rg-orders-swc:sb-tailwind-orders"
+          }
+        },
+        {
+          "resource": "functionApp",
+          "label": "Identity-based Service Bus connection setting",
+          "where": {
+            "name": "func-tw-orders",
+            "props.appSettings": {
+              "$some": {
+                "name": "ServiceBusConnection__fullyQualifiedNamespace",
+                "value": "sb-tailwind-orders.servicebus.windows.net"
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Why:**\n- **Flex Consumption** is the recommended serverless plan. It offers per-execution billing, scale to zero, fast per-function scaling, optional always-ready instances **and VNet integration**.\n- The legacy **Consumption** plan has no VNet integration. **Functions Premium** has VNet integration but always bills at least one instance.\n- Flex Consumption runs on Linux and supports the **.NET isolated worker** model only (not in-process).\n- Flex VNet integration needs a subnet delegated to **Microsoft.App/environments**. Dedicated and Premium plans use `Microsoft.Web/serverFarms`.\n- **Identity-based connections** (`<Connection>__fullyQualifiedNamespace`) plus **Azure Service Bus Data Receiver** at namespace (or queue) scope remove secrets and give least privilege. The function only reads messages.\n\n**Portal:** *Function App* → **Create** → **Flex Consumption**: `func-tw-orders`, Sweden Central, runtime **.NET 10 Isolated**, storage `sttwfuncorders01`. On the *Networking* tab, enable *virtual network integration* with `vnet-orders-swc` / `snet-func` (the subnet must be delegated to *Microsoft.App/environments*: in the simulator, edit the subnet first). *Identity* → *System assigned* **On**. On `sb-tailwind-orders`, open *Access control (IAM)* → **Azure Service Bus Data Receiver** → `func-tw-orders`. On the app, open *Environment variables* → add `ServiceBusConnection__fullyQualifiedNamespace`.\n\n**Azure CLI:**\n```bash\naz functionapp create -g rg-orders-swc -n func-tw-orders -s sttwfuncorders01 --flexconsumption-location swedencentral --runtime dotnet-isolated --runtime-version 10.0\naz functionapp identity assign -g rg-orders-swc -n func-tw-orders\naz network vnet subnet update -g rg-orders-swc --vnet-name vnet-orders-swc -n snet-func --delegations Microsoft.App/environments\naz functionapp vnet-integration add -g rg-orders-swc -n func-tw-orders --vnet vnet-orders-swc --subnet snet-func\naz role assignment create --assignee func-tw-orders --role \"Azure Service Bus Data Receiver\" --scope /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-orders-swc/providers/Microsoft.ServiceBus/namespaces/sb-tailwind-orders\naz functionapp config appsettings set -g rg-orders-swc -n func-tw-orders --settings ServiceBusConnection__fullyQualifiedNamespace=sb-tailwind-orders.servicebus.windows.net\n# real Azure: --assignee takes the principal ID from 'az functionapp identity show -g rg-orders-swc -n func-tw-orders --query principalId -o tsv'\n```",
+      "cli": [
+        "az functionapp create -g rg-orders-swc -n func-tw-orders -s sttwfuncorders01 --flexconsumption-location swedencentral --runtime dotnet-isolated --runtime-version 10.0",
+        "az functionapp identity assign -g rg-orders-swc -n func-tw-orders",
+        "az network vnet subnet update -g rg-orders-swc --vnet-name vnet-orders-swc -n snet-func --delegations Microsoft.App/environments",
+        "az functionapp vnet-integration add -g rg-orders-swc -n func-tw-orders --vnet vnet-orders-swc --subnet snet-func",
+        "az role assignment create --assignee func-tw-orders --role \"Azure Service Bus Data Receiver\" --scope /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-orders-swc/providers/Microsoft.ServiceBus/namespaces/sb-tailwind-orders",
+        "az functionapp config appsettings set -g rg-orders-swc -n func-tw-orders --settings ServiceBusConnection__fullyQualifiedNamespace=sb-tailwind-orders.servicebus.windows.net"
+      ]
+    },
+    {
+      "id": "t5",
+      "title": "Trigger invoice processing with Event Grid",
+      "text": "When a supplier uploads a **PDF** to the `invoices` container of `sttwinvoices01`, the function `ProcessInvoice` in `func-tw-orders` must run within seconds. Polling the container is not allowed.\n\n- Create the Event Grid **system topic** `egst-invoices` for `sttwinvoices01`.\n- Create the event subscription `evs-invoice-pdf` that delivers to the **Azure Function** `ProcessInvoice`.\n- Deliver only **blob-created** events for blobs in `invoices` whose name ends in `.pdf`.\n- Events that cannot be delivered after **10** attempts go to the `deadletters` container of `sttwinvoices01`.",
+      "body": "When a supplier uploads a **PDF** to the `invoices` container of `sttwinvoices01`, the function `ProcessInvoice` in `func-tw-orders` must run within seconds. Polling the container is not allowed.\n\n- Create the Event Grid **system topic** `egst-invoices` for `sttwinvoices01`.\n- Create the event subscription `evs-invoice-pdf` that delivers to the **Azure Function** `ProcessInvoice`.\n- Deliver only **blob-created** events for blobs in `invoices` whose name ends in `.pdf`.\n- Events that cannot be delivered after **10** attempts go to the `deadletters` container of `sttwinvoices01`.",
+      "checks": [
+        {
+          "resource": "eventGridSystemTopic",
+          "label": "egst-invoices: system topic for sttwinvoices01",
+          "where": {
+            "name": "egst-invoices",
+            "props.topicType": "Microsoft.Storage.StorageAccounts",
+            "props.source": "sttwinvoices01"
+          }
+        },
+        {
+          "resource": "eventGridSystemTopic",
+          "label": "evs-invoice-pdf delivers to func-tw-orders/ProcessInvoice",
+          "where": {
+            "name": "egst-invoices",
+            "props.eventSubscriptions": {
+              "$some": {
+                "name": "evs-invoice-pdf",
+                "endpointType": "azurefunction",
+                "endpoint": "func-tw-orders",
+                "functionName": "ProcessInvoice"
+              }
+            }
+          }
+        },
+        {
+          "resource": "eventGridSystemTopic",
+          "label": "Only BlobCreated for invoices/*.pdf",
+          "where": {
+            "name": "egst-invoices",
+            "props.eventSubscriptions": {
+              "$some": {
+                "name": "evs-invoice-pdf",
+                "includedEventTypes": {
+                  "$sameSet": [
+                    "Microsoft.Storage.BlobCreated"
+                  ]
+                },
+                "subjectBeginsWith": "/blobServices/default/containers/invoices/",
+                "subjectEndsWith": ".pdf"
+              }
+            }
+          }
+        },
+        {
+          "resource": "eventGridSystemTopic",
+          "label": "Dead-letter to sttwinvoices01/deadletters after 10 attempts",
+          "where": {
+            "name": "egst-invoices",
+            "props.eventSubscriptions": {
+              "$some": {
+                "name": "evs-invoice-pdf",
+                "deadletterContainer": "sttwinvoices01/deadletters",
+                "maxDeliveryAttempts": 10
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Why:**\n- **Event Grid** pushes Azure resource events (here `Microsoft.Storage.BlobCreated`) with sub-second latency and pay-per-event pricing. A **system topic** represents the events of one Azure resource.\n- **Subject filters** (`/blobServices/default/containers/invoices/` … `.pdf`) and **event-type filters** stop other blobs from triggering executions.\n- On Flex Consumption, the Blob Storage trigger must use the **Event Grid source** (`Source = BlobTriggerSource.EventGrid`). Polling blob triggers are not supported, and this design meets the \"within seconds\" requirement.\n- **Dead-lettering** keeps events that could not be delivered after the retry policy (max delivery attempts and event TTL), so nothing is lost silently.\n\n**Portal:** Open `sttwinvoices01` → *Events* → **+ Event Subscription**: name `evs-invoice-pdf`, *System Topic Name* `egst-invoices`, *Filter to Event Types* **Blob Created**, *Endpoint type* **Azure Function** → `func-tw-orders` / `ProcessInvoice`. *Filters* tab: **Enable subject filtering**, begins with `/blobServices/default/containers/invoices/`, ends with `.pdf`. *Additional features*: **Enable dead-lettering** → `sttwinvoices01` / `deadletters`, *Max event delivery attempts* 10. In the simulator, create the *Event Grid system topic*, then add the event subscription on its blade.\n\n**Azure CLI:**\n```bash\naz eventgrid system-topic create -g rg-orders-swc -n egst-invoices -l swedencentral --topic-type Microsoft.Storage.StorageAccounts --source /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-orders-swc/providers/Microsoft.Storage/storageAccounts/sttwinvoices01\naz eventgrid system-topic event-subscription create -g rg-orders-swc --system-topic-name egst-invoices -n evs-invoice-pdf --endpoint-type azurefunction --endpoint /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-orders-swc/providers/Microsoft.Web/sites/func-tw-orders/functions/ProcessInvoice --included-event-types Microsoft.Storage.BlobCreated --subject-begins-with /blobServices/default/containers/invoices/ --subject-ends-with .pdf --deadletter-endpoint /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-orders-swc/providers/Microsoft.Storage/storageAccounts/sttwinvoices01/blobServices/default/containers/deadletters --max-delivery-attempts 10\n```",
+      "cli": [
+        "az eventgrid system-topic create -g rg-orders-swc -n egst-invoices -l swedencentral --topic-type Microsoft.Storage.StorageAccounts --source /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-orders-swc/providers/Microsoft.Storage/storageAccounts/sttwinvoices01",
+        "az eventgrid system-topic event-subscription create -g rg-orders-swc --system-topic-name egst-invoices -n evs-invoice-pdf --endpoint-type azurefunction --endpoint /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-orders-swc/providers/Microsoft.Web/sites/func-tw-orders/functions/ProcessInvoice --included-event-types Microsoft.Storage.BlobCreated --subject-begins-with /blobServices/default/containers/invoices/ --subject-ends-with .pdf --deadletter-endpoint /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-orders-swc/providers/Microsoft.Storage/storageAccounts/sttwinvoices01/blobServices/default/containers/deadletters --max-delivery-attempts 10"
+      ]
+    },
+    {
+      "id": "t6",
+      "title": "Publish the order API through an internal API gateway",
+      "text": "Create the API Management instance `apim-tailwind` in `rg-orders-swc` (Sweden Central, publisher *Tailwind Traders*, `api@tailwindtraders.com`):\n\n- The gateway, developer portal and management endpoint must be reachable **only from inside the virtual network**. Deploy the instance **into** subnet `snet-apim` (VNet injection), not just behind a private endpoint.\n- It must survive a zone failure, so use **2 units**, which are spread across availability zones.\n- Next year, the business will add a gateway in **another region** with the same instance.\n\nChoose the tier and the VNet mode.",
+      "body": "Create the API Management instance `apim-tailwind` in `rg-orders-swc` (Sweden Central, publisher *Tailwind Traders*, `api@tailwindtraders.com`):\n\n- The gateway, developer portal and management endpoint must be reachable **only from inside the virtual network**. Deploy the instance **into** subnet `snet-apim` (VNet injection), not just behind a private endpoint.\n- It must survive a zone failure, so use **2 units**, which are spread across availability zones.\n- Next year, the business will add a gateway in **another region** with the same instance.\n\nChoose the tier and the VNet mode.",
+      "checks": [
+        {
+          "resource": "apiManagement",
+          "label": "apim-tailwind: Premium tier with 2 units",
+          "where": {
+            "name": "apim-tailwind",
+            "props.sku": "Premium",
+            "props.capacity": {
+              "$gte": 2
+            }
+          }
+        },
+        {
+          "resource": "apiManagement",
+          "label": "Internal VNet mode in vnet-orders-swc/snet-apim",
+          "where": {
+            "name": "apim-tailwind",
+            "props.vnetType": "Internal",
+            "props.vnet": "vnet-orders-swc",
+            "props.subnet": "snet-apim"
+          }
+        }
+      ],
+      "solution": "**Why:**\n- **VNet injection in internal mode** puts the gateway, portal and management endpoints on private IPs only. A private endpoint would cover only inbound gateway traffic, and the instance would keep its public management endpoints.\n- Among the classic tiers, only **Developer** (no SLA, one unit, test only) and **Premium** support VNet injection. Premium is also the only tier with **multi-region gateways** and **availability zones**, so it is the only fit.\n- The v2 tiers handle networking differently: Standard v2 supports outbound VNet integration, and Premium v2 supports VNet injection, but they do not offer the multi-region deployment this design needs.\n- Injection requires a dedicated subnet with an **NSG** (inbound 3443 from the `ApiManagement` service tag and the Azure Load Balancer probe). It also needs private DNS for the `azure-api.net` host names.\n\n**Portal:** *API Management services* → **Create** `apim-tailwind`, Sweden Central, *Pricing tier* **Premium**, *Units* **2**. Then open *Network* → *Virtual network* → **Internal**. Pick `vnet-orders-swc` / `snet-apim` and **Save** (the update takes up to 45 minutes in Azure). In the simulator, set the tier and units at creation, then set *VNet type*, *VNet* and *Subnet* on the *Configuration* blade.\n\n**Azure CLI:**\n```bash\naz apim create -g rg-orders-swc -n apim-tailwind -l swedencentral --publisher-name \"Tailwind Traders\" --publisher-email api@tailwindtraders.com --sku-name Premium --sku-capacity 2\naz apim update -g rg-orders-swc -n apim-tailwind --virtual-network Internal --set virtualNetworkConfiguration.subnetResourceId=/subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-orders-swc/providers/Microsoft.Network/virtualNetworks/vnet-orders-swc/subnets/snet-apim\n```",
+      "cli": [
+        "az apim create -g rg-orders-swc -n apim-tailwind -l swedencentral --publisher-name \"Tailwind Traders\" --publisher-email api@tailwindtraders.com --sku-name Premium --sku-capacity 2",
+        "az apim update -g rg-orders-swc -n apim-tailwind --virtual-network Internal --set virtualNetworkConfiguration.subnetResourceId=/subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-orders-swc/providers/Microsoft.Network/virtualNetworks/vnet-orders-swc/subnets/snet-apim"
+      ]
+    },
+    {
+      "id": "t7",
+      "title": "Cache the catalog with Azure Managed Redis",
+      "text": "Create the cache `amr-tailwind-catalog` in `rg-orders-swc` (Sweden Central) on the **current** Redis service. Azure Cache for Redis is being retired.\n\n- Balanced memory-to-vCPU ratio, about 6 GB of memory (**Balanced B5**).\n- **High availability** (a replica for every shard).\n- The catalog API uses **full-text and vector search** (the RediSearch module). Choose the clustering policy that the module requires.\n- **No public network access**. TLS 1.2 or later.",
+      "body": "Create the cache `amr-tailwind-catalog` in `rg-orders-swc` (Sweden Central) on the **current** Redis service. Azure Cache for Redis is being retired.\n\n- Balanced memory-to-vCPU ratio, about 6 GB of memory (**Balanced B5**).\n- **High availability** (a replica for every shard).\n- The catalog API uses **full-text and vector search** (the RediSearch module). Choose the clustering policy that the module requires.\n- **No public network access**. TLS 1.2 or later.",
+      "checks": [
+        {
+          "resource": "managedRedis",
+          "label": "amr-tailwind-catalog: Azure Managed Redis Balanced B5 with high availability",
+          "where": {
+            "name": "amr-tailwind-catalog",
+            "props.sku": "Balanced_B5",
+            "props.highAvailability": true
+          }
+        },
+        {
+          "resource": "managedRedis",
+          "label": "RediSearch module with the Enterprise clustering policy",
+          "where": {
+            "name": "amr-tailwind-catalog",
+            "props.modules": {
+              "$contains": "RediSearch"
+            },
+            "props.clusteringPolicy": "EnterpriseCluster"
+          }
+        },
+        {
+          "resource": "managedRedis",
+          "label": "Public network access disabled, TLS 1.2",
+          "where": {
+            "name": "amr-tailwind-catalog",
+            "props.publicNetworkAccess": "Disabled",
+            "props.minimumTls": "1.2"
+          }
+        }
+      ],
+      "solution": "**Why:**\n- **Azure Managed Redis** (resource type `Microsoft.Cache/redisEnterprise`) is the successor to Azure Cache for Redis. The Basic, Standard and Premium tiers retire on **30 September 2028**, and Enterprise and Enterprise Flash on **31 March 2027**. New designs should use Azure Managed Redis.\n- The SKU families trade memory for vCPUs: **Memory Optimized**, **Balanced** and **Compute Optimized**, plus **Flash Optimized** (NVMe), which supports only RedisJSON.\n- **High availability** adds replicas, which are needed for the SLA and zone resilience.\n- **RediSearch** (query engine with full-text and vector search) needs the **Enterprise** clustering policy. Modules can be chosen only at creation.\n\n**Portal:** *Azure Managed Redis* → **Create**: `amr-tailwind-catalog`, Sweden Central, *Performance* **Balanced**, *Cache size* **B5**. On *Networking*, select **Private endpoint** (public access disabled). On *Advanced*, add the **RediSearch** module, choose *Clustering policy* **Enterprise**, and keep high availability enabled and TLS 1.2.\n\n**Azure CLI:**\n```bash\naz redisenterprise create -g rg-orders-swc --cluster-name amr-tailwind-catalog -l swedencentral --sku Balanced_B5 --high-availability Enabled --public-network-access Disabled --minimum-tls-version 1.2 --clustering-policy EnterpriseCluster --modules name=RediSearch\n```",
+      "cli": [
+        "az redisenterprise create -g rg-orders-swc --cluster-name amr-tailwind-catalog -l swedencentral --sku Balanced_B5 --high-availability Enabled --public-network-access Disabled --minimum-tls-version 1.2 --clustering-policy EnterpriseCluster --modules name=RediSearch"
+      ]
+    }
+  ]
+}

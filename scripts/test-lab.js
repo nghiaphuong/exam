@@ -148,4 +148,100 @@ assert.deepStrictEqual(env.groups.find(x => x.name === 'Sales').members, ['bo@co
   run('az network nsg rule update -g rg --nsg-name nsg1 -n DenyWeb --access Allow');
   assert.strictEqual(E.gradeTask(env, chk).passed, true);
 }
+// ---- AZ-305 labs 4-6: private endpoints, SQL pools/Hyperscale, Cosmos DB, Service Bus, Functions, APIM, Redis, DINE policy ----
+{
+  const S = '/subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/RG5/providers';
+  const e5 = E.initialEnv({ initialState: { resourceGroups: [{ name: 'RG5', location: 'swedencentral' }] } });
+  const ok = l => { const r = E.cli(e5, l); if (r.err) throw new Error(l + ' -> ' + r.err); return r.out; };
+  const no = (l, re) => { const r = E.cli(e5, l); assert(r.err, 'expected error: ' + l); if (re) assert(re.test(r.err), `${l} -> ${r.err}`); return r.err; };
+  const get = (type, name) => e5.resources.find(r => r.type === type && r.name === name);
+  ok('az network vnet create -g RG5 -n v5 --address-prefixes 10.5.0.0/16 --subnet-name pe --subnet-prefixes 10.5.1.0/24');
+  ok('az network vnet subnet create -g RG5 --vnet-name v5 -n func --address-prefixes 10.5.2.0/24');
+  // repeated flags are kept in args._rep (cosmosdb --locations, action-group --action)
+  ok('az cosmosdb create -g RG5 -n cos5 --default-consistency-level Session --enable-multiple-write-locations true --locations regionName=swedencentral failoverPriority=0 isZoneRedundant=True --locations regionName=norwayeast failoverPriority=1 isZoneRedundant=False');
+  assert.strictEqual(get('cosmosAccount', 'cos5').location, 'swedencentral');
+  assert.strictEqual(get('cosmosAccount', 'cos5').props.availabilityZones, true);
+  assert.deepStrictEqual(get('cosmosAccount', 'cos5').props.regions.map(r => r.name), ['norwayeast']);
+  no('az cosmosdb update -g RG5 -n cos5 --default-consistency-level Strong', /Strong consistency/);
+  ok('az cosmosdb sql database create -g RG5 -a cos5 -n db');
+  no('az cosmosdb sql container create -g RG5 -a cos5 -d db -n c1 -p customerId --max-throughput 4000', /\//);
+  no('az cosmosdb sql container create -g RG5 -a cos5 -d db -n c1 -p /customerId --max-throughput 1500', /multiple of 1000/);
+  ok('az cosmosdb sql container create -g RG5 -a cos5 -d db -n c1 -p /customerId --max-throughput 4000');
+  ok('az monitor action-group create -g RG5 -n ag5 --short-name ag5 --action email m a@b.test --action sms s 47 91234567');
+  assert.deepStrictEqual(get('actionGroup', 'ag5').props.receivers.map(r => r.type), ['Email', 'SMS']);
+  // SQL elastic pool and Hyperscale design rules
+  ok('az sql server create -g RG5 -n sql5 -l swedencentral --enable-ad-only-auth');
+  no('az sql elastic-pool create -g RG5 -s sql5 -n p1 -e GeneralPurpose -f Gen5 -c 2 --db-max-capacity 4', /cannot exceed/);
+  ok('az sql elastic-pool create -g RG5 -s sql5 -n p1 -e GeneralPurpose -f Gen5 -c 4 --db-min-capacity 0 --db-max-capacity 2');
+  ok('az sql db create -g RG5 -s sql5 -n t1 --service-objective S0');
+  ok('az sql db update -g RG5 -s sql5 -n t1 --elastic-pool p1');
+  assert.strictEqual(get('sqlDatabase', 't1').props.elasticPoolName, 'p1');
+  no('az sql db create -g RG5 -s sql5 -n h0 -e GeneralPurpose -f Gen5 -c 2 --ha-replicas 1', /Hyperscale/);
+  no('az sql db create -g RG5 -s sql5 -n h0 -e Hyperscale -f Gen5 -c 2 --zone-redundant true --backup-storage-redundancy Zone', /replica/);
+  ok('az sql db create -g RG5 -s sql5 -n h1 -e Hyperscale -f Gen5 -c 4 --ha-replicas 1 --zone-redundant true --backup-storage-redundancy GeoZone');
+  assert.strictEqual(get('sqlDatabase', 'h1').props.backupRedundancy, 'Geo-zone-redundant');
+  // private endpoint + DNS zone group; dfs needs a hierarchical namespace; archive is rejected on GZRS
+  ok('az storage account create -g RG5 -n st5flat --sku Standard_ZRS');
+  no(`az network private-endpoint create -g RG5 -n pe0 --vnet-name v5 --subnet pe --private-connection-resource-id ${S}/Microsoft.Storage/storageAccounts/st5flat --group-id dfs --connection-name c`, /hierarchical/i);
+  ok('az storage account create -g RG5 -n st5lake --sku Standard_RAGZRS --enable-hierarchical-namespace true');
+  no(`az storage account management-policy create -g RG5 --account-name st5lake --policy '{"rules":[{"name":"a","definition":{"actions":{"baseBlob":{"tierToArchive":{"daysAfterModificationGreaterThan":90}}},"filters":{"blobTypes":["blockBlob"]}}}]}'`, /Archive/);
+  ok('az network private-dns zone create -g RG5 -n privatelink.dfs.core.windows.net');
+  ok(`az network private-endpoint create -g RG5 -n pe1 --vnet-name v5 --subnet pe --private-connection-resource-id ${S}/Microsoft.Storage/storageAccounts/st5lake --group-id dfs --connection-name c`);
+  assert.strictEqual(get('privateEndpoint', 'pe1').props.privateIp, '10.5.1.4');
+  ok('az network private-endpoint dns-zone-group create -g RG5 --endpoint-name pe1 -n default --private-dns-zone privatelink.dfs.core.windows.net --zone-name dfs');
+  assert.strictEqual(get('privateEndpoint', 'pe1').props.privateDnsZone, 'privatelink.dfs.core.windows.net');
+  assert(get('privateDnsZone', 'privatelink.dfs.core.windows.net').props.records.some(r => r.name === 'st5lake' && r.value === '10.5.1.4'));
+  // portal path: DNS integration creates and links the zone automatically
+  assert(E.createResource(e5, 'privateEndpoint', { name: 'pe2', resourceGroup: 'RG5', props: { targetType: 'storageAccount', target: 'st5lake', groupId: 'blob', vnet: 'v5', subnet: 'pe', integrateDns: true } }).ok);
+  assert(get('privateDnsZone', 'privatelink.blob.core.windows.net').props.vnetLinks.some(l => l.vnet === 'v5'));
+  // Service Bus: Standard cannot use private endpoints, Basic has no topics, sessions are immutable
+  ok('az servicebus namespace create -g RG5 -n sb5std --sku Standard');
+  no(`az network private-endpoint create -g RG5 -n pe3 --vnet-name v5 --subnet pe --private-connection-resource-id ${S}/Microsoft.ServiceBus/namespaces/sb5std --group-id namespace --connection-name c`, /Premium/);
+  no('az servicebus namespace update -g RG5 -n sb5std --public-network-access Disabled', /Premium/);
+  ok('az servicebus namespace create -g RG5 -n sb5basic --sku Basic');
+  no('az servicebus topic create -g RG5 --namespace-name sb5basic -n t', /Basic/);
+  ok('az servicebus queue create -g RG5 --namespace-name sb5std -n q --enable-session true --enable-duplicate-detection true --duplicate-detection-history-time-window PT10M --max-delivery-count 5');
+  assert.strictEqual(E.updateChild(e5, 'serviceBusNamespace', 'sb5std', 'RG5', 'queues', 'q', { requiresSession: false }).ok, false);
+  no('az servicebus queue create -g RG5 --namespace-name sb5std -n q2 --enable-duplicate-detection true --duplicate-detection-history-time-window PT10S', /window/i);
+  ok('az servicebus topic create -g RG5 --namespace-name sb5std -n ev');
+  ok('az servicebus topic subscription create -g RG5 --namespace-name sb5std --topic-name ev -n eu');
+  ok(`az servicebus topic subscription rule create -g RG5 --namespace-name sb5std --topic-name ev --subscription-name eu -n r --filter-sql-expression "region = 'EU'"`);
+  assert.strictEqual(get('serviceBusNamespace', 'sb5std').props.subscriptions[0].filterSql, "region = 'EU'");
+  // Functions: Flex needs a Microsoft.App/environments delegation; Consumption has no VNet integration
+  ok('az storage account create -g RG5 -n st5func --sku Standard_LRS');
+  ok('az functionapp create -g RG5 -n fn5 -s st5func --flexconsumption-location swedencentral --runtime dotnet-isolated --runtime-version 10.0');
+  no('az functionapp vnet-integration add -g RG5 -n fn5 --vnet v5 --subnet func', /Microsoft\.App\/environments/);
+  ok('az network vnet subnet update -g RG5 --vnet-name v5 -n func --delegations Microsoft.App/environments');
+  ok('az functionapp vnet-integration add -g RG5 -n fn5 --vnet v5 --subnet func');
+  ok('az functionapp create -g RG5 -n fn5c -s st5func --consumption-plan-location swedencentral --runtime node --runtime-version 22');
+  no('az functionapp vnet-integration add -g RG5 -n fn5c --vnet v5 --subnet func', /Consumption/);
+  // Event Grid: the function endpoint must exist
+  ok(`az eventgrid system-topic create -g RG5 -n eg5 --topic-type Microsoft.Storage.StorageAccounts --source ${S}/Microsoft.Storage/storageAccounts/st5lake`);
+  no(`az eventgrid system-topic event-subscription create -g RG5 --system-topic-name eg5 -n s0 --endpoint-type azurefunction --endpoint ${S}/Microsoft.Web/sites/nope/functions/F`);
+  ok(`az eventgrid system-topic event-subscription create -g RG5 --system-topic-name eg5 -n s1 --endpoint-type azurefunction --endpoint ${S}/Microsoft.Web/sites/fn5/functions/F --included-event-types Microsoft.Storage.BlobCreated --subject-ends-with .pdf`);
+  // API Management: VNet injection only on Developer/Premium/Premium v2; Redis: RediSearch needs EnterpriseCluster
+  ok('az apim create -g RG5 -n apim5 --publisher-name T --publisher-email a@b.test --sku-name Standard');
+  no(`az apim update -g RG5 -n apim5 --virtual-network Internal --set virtualNetworkConfiguration.subnetResourceId=${S}/Microsoft.Network/virtualNetworks/v5/subnets/pe`, /Premium/);
+  no('az redisenterprise create -g RG5 --cluster-name r5 --sku Balanced_B5 --clustering-policy OSSCluster --modules name=RediSearch', /Enterprise/);
+  no('az redisenterprise create -g RG5 --cluster-name r5 --sku Enterprise_E10', /Azure Managed Redis/);
+  ok('az redisenterprise create -g RG5 --cluster-name r5 --sku Balanced_B5 --clustering-policy EnterpriseCluster --modules name=RediSearch --public-network-access Disabled');
+  // Defender plan rules
+  ok('az security pricing create -n StorageAccounts --tier Standard --subplan DefenderForStorageV2 --extensions name=OnUploadMalwareScanning isEnabled=True');
+  assert.strictEqual(get('defenderPlan', 'StorageAccounts').props.malwareScanning, true);
+  no('az security pricing create -n VirtualMachines --tier Standard --subplan PerKeyVault');
+  // deployIfNotExists: identity required; remediation needs the role, then fixes existing vaults; new vaults are covered on creation
+  ok('az monitor log-analytics workspace create -g RG5 -n law5 --retention-time 90');
+  ok('az keyvault create -g RG5 -n kv5old');
+  const P = `--policy 6b359d8f-f88d-4052-aa7c-32015963ecc1 --params '{"logAnalytics":{"value":"law5"},"categoryGroup":{"value":"allLogs"}}'`;
+  no(`az policy assignment create -n pa0 -g RG5 ${P}`, /managed identity/);
+  ok(`az policy assignment create -n pa1 -g RG5 ${P} --mi-system-assigned --location swedencentral`);
+  no('az policy remediation create -n rem1 --policy-assignment pa1', /Log Analytics Contributor/);
+  ok(`az policy assignment create -n pa2 -g RG5 ${P} --mi-system-assigned --location swedencentral --role "Log Analytics Contributor"`);
+  ok('az policy remediation create -n rem2 --policy-assignment pa2');
+  assert(get('keyVault', 'kv5old').props.diagnosticSettings.some(d => d.workspace === 'law5' && d.logs === 'allLogs'));
+  ok('az keyvault create -g RG5 -n kv5new');
+  assert.strictEqual(get('keyVault', 'kv5new').props.diagnosticSettings.length, 1);
+  ok('az monitor log-analytics workspace table update -g RG5 --workspace-name law5 -n AzureActivity --retention-time 90 --total-retention-time 730');
+  no('az monitor log-analytics workspace table update -g RG5 --workspace-name law5 -n SigninLogs --retention-time 90 --total-retention-time 30', /retention/i);
+}
 console.log('lab engine: all tests passed');

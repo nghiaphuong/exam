@@ -1,0 +1,542 @@
+{
+  "id": "az305-lab-05",
+  "cert": "az305",
+  "title": "Design security, secrets management and monitoring",
+  "level": "Advanced",
+  "durationMin": 55,
+  "tenant": "woodgrovebank.onmicrosoft.com",
+  "tenantName": "Woodgrove Bank",
+  "subscriptionName": "Woodgrove Payments Production",
+  "description": "**Woodgrove Bank** runs its card-payments API in **Norway East**. An internal audit found secrets in vaults with public endpoints, no central security logging and no threat protection. You are the security architect. Design and implement the controls below.\n\n**Current state** (resource group `rg-sec-noe`)\n- `vnet-sec-noe` (10.50.0.0/16): `snet-app` (10.50.1.0/24, empty) and `snet-pe` (10.50.2.0/24, for private endpoints).\n- Key vault `kv-woodgrove-pay` holds the payment API secrets. It uses the *vault access policy* model, has purge protection **off** and is open to **all networks**.\n- Key vault `kv-woodgrove-ops` already uses Azure RBAC and purge protection.\n- Web app `app-payments` (.NET 10) on the Premium v3 plan `asp-payments`. It reads secrets with a client secret stored in its configuration.\n- Microsoft Defender for Cloud: every plan is **Off** (Free, foundational CSPM only).\n\n**Requirements**\n1. Central security logging with 90 days of interactive retention. Activity data is kept for 2 years for the auditors.\n2. Secrets are governed with Azure RBAC, cannot be permanently deleted before the retention period ends, and are reachable only over private networking.\n3. The payments app reads secrets **without any stored credential**, with least privilege.\n4. Every key vault in the subscription, existing and future, sends its logs to the central workspace automatically.\n5. The security operations team is notified by e-mail and SMS of Sev0 and Sev1 alerts in the resource group.\n6. Servers, key vaults and storage get threat protection, and uploaded files are scanned for malware. Attack-path analysis is required.\n\nYou can work in the portal or in Cloud Shell (`help` lists the supported az commands).",
+  "scenario": "**Woodgrove Bank** runs its card-payments API in **Norway East**. An internal audit found secrets in vaults with public endpoints, no central security logging and no threat protection. You are the security architect. Design and implement the controls below.\n\n**Current state** (resource group `rg-sec-noe`)\n- `vnet-sec-noe` (10.50.0.0/16): `snet-app` (10.50.1.0/24, empty) and `snet-pe` (10.50.2.0/24, for private endpoints).\n- Key vault `kv-woodgrove-pay` holds the payment API secrets. It uses the *vault access policy* model, has purge protection **off** and is open to **all networks**.\n- Key vault `kv-woodgrove-ops` already uses Azure RBAC and purge protection.\n- Web app `app-payments` (.NET 10) on the Premium v3 plan `asp-payments`. It reads secrets with a client secret stored in its configuration.\n- Microsoft Defender for Cloud: every plan is **Off** (Free, foundational CSPM only).\n\n**Requirements**\n1. Central security logging with 90 days of interactive retention. Activity data is kept for 2 years for the auditors.\n2. Secrets are governed with Azure RBAC, cannot be permanently deleted before the retention period ends, and are reachable only over private networking.\n3. The payments app reads secrets **without any stored credential**, with least privilege.\n4. Every key vault in the subscription, existing and future, sends its logs to the central workspace automatically.\n5. The security operations team is notified by e-mail and SMS of Sev0 and Sev1 alerts in the resource group.\n6. Servers, key vaults and storage get threat protection, and uploaded files are scanned for malware. Attack-path analysis is required.\n\nYou can work in the portal or in Cloud Shell (`help` lists the supported az commands).",
+  "initialState": {
+    "resourceGroups": [
+      {
+        "name": "rg-sec-noe",
+        "location": "norwayeast",
+        "tags": {
+          "Owner": "security",
+          "DataClass": "PCI"
+        }
+      }
+    ],
+    "resources": [
+      {
+        "type": "vnet",
+        "name": "vnet-sec-noe",
+        "resourceGroup": "rg-sec-noe",
+        "location": "norwayeast",
+        "props": {
+          "addressSpace": [
+            "10.50.0.0/16"
+          ],
+          "subnets": [
+            {
+              "name": "snet-app",
+              "prefix": "10.50.1.0/24",
+              "privateSubnet": true,
+              "nsg": "",
+              "routeTable": "",
+              "natGateway": "",
+              "serviceEndpoints": [],
+              "delegation": "None"
+            },
+            {
+              "name": "snet-pe",
+              "prefix": "10.50.2.0/24",
+              "privateSubnet": true,
+              "nsg": "",
+              "routeTable": "",
+              "natGateway": "",
+              "serviceEndpoints": [],
+              "delegation": "None"
+            }
+          ],
+          "peerings": []
+        }
+      },
+      {
+        "type": "keyVault",
+        "name": "kv-woodgrove-pay",
+        "resourceGroup": "rg-sec-noe",
+        "location": "norwayeast",
+        "props": {
+          "sku": "Premium",
+          "softDeleteDays": 90,
+          "purgeProtection": false,
+          "permissionModel": "Vault access policy",
+          "publicNetworkAccess": "All networks",
+          "secrets": [
+            {
+              "name": "payment-api-key",
+              "value": "••••••••",
+              "expires": ""
+            }
+          ]
+        }
+      },
+      {
+        "type": "keyVault",
+        "name": "kv-woodgrove-ops",
+        "resourceGroup": "rg-sec-noe",
+        "location": "norwayeast",
+        "props": {
+          "sku": "Standard",
+          "softDeleteDays": 90,
+          "purgeProtection": true,
+          "permissionModel": "Azure role-based access control",
+          "publicNetworkAccess": "All networks"
+        }
+      },
+      {
+        "type": "appServicePlan",
+        "name": "asp-payments",
+        "resourceGroup": "rg-sec-noe",
+        "location": "norwayeast",
+        "props": {
+          "os": "Linux",
+          "sku": "P1v3",
+          "instances": 2
+        }
+      },
+      {
+        "type": "webApp",
+        "name": "app-payments",
+        "resourceGroup": "rg-sec-noe",
+        "location": "norwayeast",
+        "props": {
+          "plan": "asp-payments",
+          "runtime": ".NET 10 (LTS)",
+          "httpsOnly": true,
+          "appSettings": [
+            {
+              "name": "KeyVaultClientId",
+              "value": "5b1f0c2e-7d1a-4e7b-9f2a-0d8c1e6b4a31",
+              "slotSetting": false
+            },
+            {
+              "name": "KeyVaultClientSecret",
+              "value": "••••••••",
+              "slotSetting": false
+            }
+          ]
+        }
+      },
+      {
+        "type": "defenderPlan",
+        "name": "VirtualMachines",
+        "resourceGroup": "",
+        "location": "global",
+        "props": {
+          "tier": "Free",
+          "subPlan": "",
+          "malwareScanning": false,
+          "sensitiveDataDiscovery": false
+        }
+      },
+      {
+        "type": "defenderPlan",
+        "name": "KeyVaults",
+        "resourceGroup": "",
+        "location": "global",
+        "props": {
+          "tier": "Free",
+          "subPlan": "",
+          "malwareScanning": false,
+          "sensitiveDataDiscovery": false
+        }
+      },
+      {
+        "type": "defenderPlan",
+        "name": "StorageAccounts",
+        "resourceGroup": "",
+        "location": "global",
+        "props": {
+          "tier": "Free",
+          "subPlan": "",
+          "malwareScanning": false,
+          "sensitiveDataDiscovery": false
+        }
+      },
+      {
+        "type": "defenderPlan",
+        "name": "CloudPosture",
+        "resourceGroup": "",
+        "location": "global",
+        "props": {
+          "tier": "Free",
+          "subPlan": "",
+          "malwareScanning": false,
+          "sensitiveDataDiscovery": false
+        }
+      }
+    ],
+    "users": [],
+    "groups": [],
+    "roleAssignments": [],
+    "locks": [],
+    "policyAssignments": []
+  },
+  "tasks": [
+    {
+      "id": "t1",
+      "title": "Design the central Log Analytics workspace",
+      "text": "Create the Log Analytics workspace `law-woodgrove-sec` in `rg-sec-noe` (Norway East):\n\n- **90 days** of interactive (analytics) retention for every table.\n- The auditors need the **AzureActivity** table for **2 years (730 days)**. Do not pay analytics retention for 730 days on every table. Keep the extra time as **long-term retention** on that one table only.\n\n*Acceptance:* the workspace has 90-day retention, and the `AzureActivity` table has 90 days of interactive retention and a total retention of at least 730 days.",
+      "body": "Create the Log Analytics workspace `law-woodgrove-sec` in `rg-sec-noe` (Norway East):\n\n- **90 days** of interactive (analytics) retention for every table.\n- The auditors need the **AzureActivity** table for **2 years (730 days)**. Do not pay analytics retention for 730 days on every table. Keep the extra time as **long-term retention** on that one table only.\n\n*Acceptance:* the workspace has 90-day retention, and the `AzureActivity` table has 90 days of interactive retention and a total retention of at least 730 days.",
+      "checks": [
+        {
+          "resource": "logAnalytics",
+          "label": "law-woodgrove-sec: 90-day interactive retention",
+          "where": {
+            "name": "law-woodgrove-sec",
+            "location": "norwayeast",
+            "props.retentionDays": 90
+          }
+        },
+        {
+          "resource": "logAnalytics",
+          "label": "AzureActivity: 90 days interactive, ≥ 730 days total",
+          "where": {
+            "name": "law-woodgrove-sec",
+            "props.tables": {
+              "$some": {
+                "name": "AzureActivity",
+                "retentionDays": 90,
+                "totalRetentionDays": {
+                  "$gte": 730
+                }
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Why:**\n- Use **one central workspace** per region for security data unless data-residency or access boundaries require more. Use **resource-context RBAC** to scope what each team can see.\n- **Interactive (analytics) retention** is what queries and alerts use. Up to 90 days is included for some tables (for example AzureActivity). Longer retention is billed.\n- **Long-term retention** (total retention up to 12 years) keeps data at a much lower price. You can query it with search jobs or restore it when needed, which fits audit requirements.\n- Setting total retention per table avoids paying analytics retention on high-volume tables nobody needs to keep.\n\n**Portal:** *Log Analytics workspaces* → **Create** `law-woodgrove-sec` (Norway East). Open *Usage and estimated costs* → *Data retention* (in the simulator, *Configuration*) → **90 days**. Then go to *Tables* → `AzureActivity` → **Manage table**: *Interactive retention* 90 days, *Total retention period* **2 years**.\n\n**Azure CLI:**\n```bash\naz monitor log-analytics workspace create -g rg-sec-noe -n law-woodgrove-sec -l norwayeast --retention-time 90\naz monitor log-analytics workspace table update -g rg-sec-noe --workspace-name law-woodgrove-sec -n AzureActivity --retention-time 90 --total-retention-time 730\n```",
+      "cli": [
+        "az monitor log-analytics workspace create -g rg-sec-noe -n law-woodgrove-sec -l norwayeast --retention-time 90",
+        "az monitor log-analytics workspace table update -g rg-sec-noe --workspace-name law-woodgrove-sec -n AzureActivity --retention-time 90 --total-retention-time 730"
+      ]
+    },
+    {
+      "id": "t2",
+      "title": "Harden the payments key vault",
+      "text": "Bring `kv-woodgrove-pay` in line with the bank's secret-management standard:\n\n- Data-plane access is governed by **Azure RBAC**, not vault access policies.\n- Deleted vaults and secrets **cannot be purged** before the soft-delete retention period ends, not even by an administrator.\n- The vault accepts **no traffic from public networks**. Private access follows in the next task.",
+      "body": "Bring `kv-woodgrove-pay` in line with the bank's secret-management standard:\n\n- Data-plane access is governed by **Azure RBAC**, not vault access policies.\n- Deleted vaults and secrets **cannot be purged** before the soft-delete retention period ends, not even by an administrator.\n- The vault accepts **no traffic from public networks**. Private access follows in the next task.",
+      "checks": [
+        {
+          "resource": "keyVault",
+          "label": "kv-woodgrove-pay uses the Azure RBAC permission model",
+          "where": {
+            "name": "kv-woodgrove-pay",
+            "props.permissionModel": "Azure role-based access control"
+          }
+        },
+        {
+          "resource": "keyVault",
+          "label": "Purge protection enabled",
+          "where": {
+            "name": "kv-woodgrove-pay",
+            "props.purgeProtection": true
+          }
+        },
+        {
+          "resource": "keyVault",
+          "label": "Public network access disabled",
+          "where": {
+            "name": "kv-woodgrove-pay",
+            "props.publicNetworkAccess": "Disabled"
+          }
+        }
+      ],
+      "solution": "**Why:**\n- **Azure RBAC** for Key Vault gives per-secret scoping, PIM eligibility, deny assignments and one audit trail with the rest of Azure. Access policies are vault-wide and are the legacy model.\n- Switching the model removes the effect of the old access policies, so first create the role assignments the apps need (next tasks).\n- **Purge protection** enforces the soft-delete retention (here 90 days). Once enabled, it **cannot be turned off**. It is required by services that use customer-managed keys.\n- **Disabling public network access** blocks every public endpoint, including trusted Microsoft services. Clients then need a private endpoint.\n\n**Portal:** Open `kv-woodgrove-pay` → *Access configuration* → *Permission model* **Azure role-based access control** → **Apply**. Then *Properties* → *Purge protection* **Enable**. On *Networking* → *Firewalls and virtual networks*, set **Disable public access**. In the simulator, all three settings are on the vault's *Configuration* blade.\n\n**Azure CLI:**\n```bash\naz keyvault update -g rg-sec-noe -n kv-woodgrove-pay --enable-rbac-authorization true --enable-purge-protection true --public-network-access Disabled\n```",
+      "cli": [
+        "az keyvault update -g rg-sec-noe -n kv-woodgrove-pay --enable-rbac-authorization true --enable-purge-protection true --public-network-access Disabled"
+      ]
+    },
+    {
+      "id": "t3",
+      "title": "Give the key vault a private endpoint",
+      "text": "Clients in `vnet-sec-noe` must reach `kv-woodgrove-pay` privately:\n\n- Create the private endpoint `pe-kv-pay` in `snet-pe` for the vault.\n- Register it in the matching private DNS zone, linked to `vnet-sec-noe`, so that `kv-woodgrove-pay.vault.azure.net` resolves to the private IP.",
+      "body": "Clients in `vnet-sec-noe` must reach `kv-woodgrove-pay` privately:\n\n- Create the private endpoint `pe-kv-pay` in `snet-pe` for the vault.\n- Register it in the matching private DNS zone, linked to `vnet-sec-noe`, so that `kv-woodgrove-pay.vault.azure.net` resolves to the private IP.",
+      "checks": [
+        {
+          "resource": "privateEndpoint",
+          "label": "pe-kv-pay → vault sub-resource in snet-pe",
+          "where": {
+            "name": "pe-kv-pay",
+            "props.target": "kv-woodgrove-pay",
+            "props.groupId": "vault",
+            "props.vnet": "vnet-sec-noe",
+            "props.subnet": "snet-pe"
+          }
+        },
+        {
+          "resource": "privateEndpoint",
+          "label": "Registered in privatelink.vaultcore.azure.net",
+          "where": {
+            "name": "pe-kv-pay",
+            "props.privateDnsZone": "privatelink.vaultcore.azure.net"
+          }
+        },
+        {
+          "resource": "privateDnsZone",
+          "label": "privatelink.vaultcore.azure.net linked to vnet-sec-noe",
+          "where": {
+            "name": "privatelink.vaultcore.azure.net",
+            "props.vnetLinks": {
+              "$some": {
+                "vnet": "vnet-sec-noe"
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Why:**\n- Key Vault exposes one private-link sub-resource, **vault**. Its zone is `privatelink.vaultcore.azure.net`, not `vault.azure.net`.\n- The public name gets a CNAME to the privatelink name. Linked VNets resolve that name to the private IP, so applications keep the normal vault URI.\n- A private endpoint is the recommended pattern for PaaS secrets. Service endpoints still use the public IP of the vault and cannot be used from on-premises.\n\n**Portal:** *Private endpoints* → **Create**: `pe-kv-pay`, Norway East. *Resource*: type *Microsoft.KeyVault/vaults*, `kv-woodgrove-pay`, sub-resource **vault**. *Virtual network*: `vnet-sec-noe` / `snet-pe`. *DNS*: **Integrate with private DNS zone: Yes**.\n\n**Azure CLI:**\n```bash\naz network private-dns zone create -g rg-sec-noe -n privatelink.vaultcore.azure.net\naz network private-dns link vnet create -g rg-sec-noe -z privatelink.vaultcore.azure.net -n link-vnet-sec-noe -v vnet-sec-noe -e false\naz network private-endpoint create -g rg-sec-noe -n pe-kv-pay -l norwayeast --vnet-name vnet-sec-noe --subnet snet-pe --private-connection-resource-id /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-sec-noe/providers/Microsoft.KeyVault/vaults/kv-woodgrove-pay --group-id vault --connection-name kv-pay\naz network private-endpoint dns-zone-group create -g rg-sec-noe --endpoint-name pe-kv-pay -n default --private-dns-zone privatelink.vaultcore.azure.net --zone-name vault\n```",
+      "cli": [
+        "az network private-dns zone create -g rg-sec-noe -n privatelink.vaultcore.azure.net",
+        "az network private-dns link vnet create -g rg-sec-noe -z privatelink.vaultcore.azure.net -n link-vnet-sec-noe -v vnet-sec-noe -e false",
+        "az network private-endpoint create -g rg-sec-noe -n pe-kv-pay -l norwayeast --vnet-name vnet-sec-noe --subnet snet-pe --private-connection-resource-id /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-sec-noe/providers/Microsoft.KeyVault/vaults/kv-woodgrove-pay --group-id vault --connection-name kv-pay",
+        "az network private-endpoint dns-zone-group create -g rg-sec-noe --endpoint-name pe-kv-pay -n default --private-dns-zone privatelink.vaultcore.azure.net --zone-name vault"
+      ]
+    },
+    {
+      "id": "t4",
+      "title": "Let the payments app read secrets without credentials",
+      "text": "Change `app-payments` so it no longer needs a stored credential:\n\n- Give the app a **system-assigned managed identity**.\n- Grant that identity the **least-privileged built-in role** that can **read secret values**, scoped to `kv-woodgrove-pay` only.\n- Add the app setting `PaymentApiKey` as a **Key Vault reference** to the secret `payment-api-key` in `kv-woodgrove-pay`.\n- The vault is private now, so the app must send outbound traffic through `vnet-sec-noe`: integrate it with subnet `snet-app`.",
+      "body": "Change `app-payments` so it no longer needs a stored credential:\n\n- Give the app a **system-assigned managed identity**.\n- Grant that identity the **least-privileged built-in role** that can **read secret values**, scoped to `kv-woodgrove-pay` only.\n- Add the app setting `PaymentApiKey` as a **Key Vault reference** to the secret `payment-api-key` in `kv-woodgrove-pay`.\n- The vault is private now, so the app must send outbound traffic through `vnet-sec-noe`: integrate it with subnet `snet-app`.",
+      "checks": [
+        {
+          "resource": "webApp",
+          "label": "app-payments has a system-assigned identity",
+          "where": {
+            "name": "app-payments",
+            "props.systemAssignedIdentity": true
+          }
+        },
+        {
+          "collection": "roleAssignments",
+          "label": "Key Vault Secrets User on kv-woodgrove-pay",
+          "where": {
+            "principal": "app-payments",
+            "role": "Key Vault Secrets User",
+            "scope": "res:keyVault:rg-sec-noe:kv-woodgrove-pay"
+          }
+        },
+        {
+          "collection": "roleAssignments",
+          "label": "No broader Key Vault role for the app",
+          "absent": true,
+          "where": {
+            "principal": "app-payments",
+            "role": {
+              "$in": [
+                "Key Vault Administrator",
+                "Key Vault Secrets Officer",
+                "Owner",
+                "Contributor"
+              ]
+            }
+          }
+        },
+        {
+          "resource": "webApp",
+          "label": "PaymentApiKey is a Key Vault reference",
+          "where": {
+            "name": "app-payments",
+            "props.appSettings": {
+              "$some": {
+                "name": "PaymentApiKey",
+                "value": {
+                  "$regex": "^@Microsoft\\.KeyVault\\(.*(kv-woodgrove-pay).*payment-api-key"
+                }
+              }
+            }
+          }
+        },
+        {
+          "resource": "webApp",
+          "label": "VNet integration into vnet-sec-noe/snet-app",
+          "where": {
+            "name": "app-payments",
+            "props.vnetIntegrationSubnet": "vnet-sec-noe/snet-app"
+          }
+        }
+      ],
+      "solution": "**Why:**\n- A **managed identity** removes the client secret: Microsoft Entra ID issues and rotates the token, and nothing is stored in configuration.\n- **Key Vault Secrets User** can read secret contents and nothing more. Secrets Officer can also write and delete, and Administrator can do everything, so both break least privilege. Scope the role to the vault (or even to a single secret), not to the resource group.\n- A **Key Vault reference** (`@Microsoft.KeyVault(VaultName=…;SecretName=…)` or `SecretUri=…`) lets App Service resolve the secret with the app's identity, so the code reads a normal setting.\n- With public access disabled, the reference resolves only if the app's outbound traffic goes through the VNet. **VNet integration** needs a subnet delegated to `Microsoft.Web/serverFarms`.\n\n**Portal:** On `app-payments`, open *Identity* → *System assigned* **On**. On `kv-woodgrove-pay`, open *Access control (IAM)* → **Add role assignment** → **Key Vault Secrets User** → *Managed identity* `app-payments`. On the app, open *Environment variables* (in the simulator, *App settings*) → **Add** `PaymentApiKey` = `@Microsoft.KeyVault(VaultName=kv-woodgrove-pay;SecretName=payment-api-key)`. Then *Networking* → *Virtual network integration* → **Add**: `vnet-sec-noe` / `snet-app` (the portal delegates the subnet). In the simulator, set *VNet integration subnet* on the *Configuration* blade.\n\n**Azure CLI:**\n```bash\naz webapp identity assign -g rg-sec-noe -n app-payments\naz role assignment create --assignee app-payments --role \"Key Vault Secrets User\" --scope /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-sec-noe/providers/Microsoft.KeyVault/vaults/kv-woodgrove-pay\naz webapp config appsettings set -g rg-sec-noe -n app-payments --settings \"PaymentApiKey=@Microsoft.KeyVault(VaultName=kv-woodgrove-pay;SecretName=payment-api-key)\"\naz webapp vnet-integration add -g rg-sec-noe -n app-payments --vnet vnet-sec-noe --subnet snet-app\n# real Azure: --assignee takes the identity's principal ID, for example $(az webapp identity show -g rg-sec-noe -n app-payments --query principalId -o tsv)\n```",
+      "cli": [
+        "az webapp identity assign -g rg-sec-noe -n app-payments",
+        "az role assignment create --assignee app-payments --role \"Key Vault Secrets User\" --scope /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-sec-noe/providers/Microsoft.KeyVault/vaults/kv-woodgrove-pay",
+        "az webapp config appsettings set -g rg-sec-noe -n app-payments --settings \"PaymentApiKey=@Microsoft.KeyVault(VaultName=kv-woodgrove-pay;SecretName=payment-api-key)\"",
+        "az webapp vnet-integration add -g rg-sec-noe -n app-payments --vnet vnet-sec-noe --subnet snet-app"
+      ]
+    },
+    {
+      "id": "t5",
+      "title": "Enforce key vault logging with Azure Policy",
+      "text": "Every key vault in the subscription, **existing and future**, must send **all** its resource logs to `law-woodgrove-sec`. Nobody should have to configure this by hand.\n\n- Assign the built-in policy **Enable logging by category group for Key vaults (microsoft.keyvault/vaults) to Log Analytics** at **subscription** scope, with assignment name `pa-kv-diagnostics`.\n- Parameters: workspace `law-woodgrove-sec`, category group **allLogs**.\n- The policy deploys resources, so the assignment needs a **managed identity** (location Norway East) with the role the policy requires.\n- Bring the **existing** vaults into compliance with a **remediation task**.\n\n*Acceptance:* the assignment exists with a system-assigned identity, and both `kv-woodgrove-pay` and `kv-woodgrove-ops` have a diagnostic setting that sends **allLogs** to the workspace.",
+      "body": "Every key vault in the subscription, **existing and future**, must send **all** its resource logs to `law-woodgrove-sec`. Nobody should have to configure this by hand.\n\n- Assign the built-in policy **Enable logging by category group for Key vaults (microsoft.keyvault/vaults) to Log Analytics** at **subscription** scope, with assignment name `pa-kv-diagnostics`.\n- Parameters: workspace `law-woodgrove-sec`, category group **allLogs**.\n- The policy deploys resources, so the assignment needs a **managed identity** (location Norway East) with the role the policy requires.\n- Bring the **existing** vaults into compliance with a **remediation task**.\n\n*Acceptance:* the assignment exists with a system-assigned identity, and both `kv-woodgrove-pay` and `kv-woodgrove-ops` have a diagnostic setting that sends **allLogs** to the workspace.",
+      "checks": [
+        {
+          "collection": "policyAssignments",
+          "label": "pa-kv-diagnostics assigned at subscription scope with a managed identity",
+          "where": {
+            "name": "pa-kv-diagnostics",
+            "policy": "diag-keyvault-la",
+            "scope": "sub",
+            "identity": "SystemAssigned",
+            "params.categoryGroup": "allLogs",
+            "params.logAnalytics": "law-woodgrove-sec"
+          }
+        },
+        {
+          "collection": "roleAssignments",
+          "label": "The assignment identity has Log Analytics Contributor",
+          "where": {
+            "principal": "pa-kv-diagnostics",
+            "role": "Log Analytics Contributor"
+          }
+        },
+        {
+          "resource": "keyVault",
+          "label": "kv-woodgrove-pay sends allLogs to law-woodgrove-sec",
+          "where": {
+            "name": "kv-woodgrove-pay",
+            "props.diagnosticSettings": {
+              "$some": {
+                "workspace": "law-woodgrove-sec",
+                "logs": "allLogs"
+              }
+            }
+          }
+        },
+        {
+          "resource": "keyVault",
+          "label": "kv-woodgrove-ops sends allLogs to law-woodgrove-sec",
+          "where": {
+            "name": "kv-woodgrove-ops",
+            "props.diagnosticSettings": {
+              "$some": {
+                "workspace": "law-woodgrove-sec",
+                "logs": "allLogs"
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Why:**\n- **deployIfNotExists** (DINE) policies deploy the missing diagnostic setting when a vault is created or updated. They need a **managed identity** on the assignment with the roles listed in the definition's `roleDefinitionIds` (here **Log Analytics Contributor**).\n- DINE does **not** change existing resources by itself. They show as *non-compliant* until you run a **remediation task**.\n- **Category groups** (`allLogs`, `audit`) pick up new log categories automatically, so you never need to update the setting when Key Vault adds categories.\n- Assign at the **subscription** (or a management group) so that new vaults are covered.\n- For many services, use the built-in **initiative** *Enable allLogs category group resource logging for supported resources to Log Analytics*.\n\n**Portal:** *Policy* → *Assignments* → **Assign policy**: scope = subscription. Definition **Enable logging by category group for Key vaults (microsoft.keyvault/vaults) to Log Analytics**, assignment name `pa-kv-diagnostics`. *Parameters*: workspace `law-woodgrove-sec`, category group `allLogs`. *Remediation*: tick **Create a remediation task**, then pick **System assigned managed identity** in Norway East (the portal grants the role). In the simulator, the dialog offers the identity location and **Create a remediation task**.\n\n**Azure CLI:**\n```bash\naz policy assignment create -n pa-kv-diagnostics --policy 6b359d8f-f88d-4052-aa7c-32015963ecc1 --scope /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42 --mi-system-assigned --location norwayeast --role \"Log Analytics Contributor\" --identity-scope /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42 --params '{\"logAnalytics\":{\"value\":\"/subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-sec-noe/providers/Microsoft.OperationalInsights/workspaces/law-woodgrove-sec\"},\"categoryGroup\":{\"value\":\"allLogs\"}}'\naz policy remediation create -n rem-kv-diagnostics --policy-assignment pa-kv-diagnostics\n```",
+      "cli": [
+        "az policy assignment create -n pa-kv-diagnostics --policy 6b359d8f-f88d-4052-aa7c-32015963ecc1 --scope /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42 --mi-system-assigned --location norwayeast --role \"Log Analytics Contributor\" --identity-scope /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42 --params '{\"logAnalytics\":{\"value\":\"/subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-sec-noe/providers/Microsoft.OperationalInsights/workspaces/law-woodgrove-sec\"},\"categoryGroup\":{\"value\":\"allLogs\"}}'",
+        "az policy remediation create -n rem-kv-diagnostics --policy-assignment pa-kv-diagnostics"
+      ]
+    },
+    {
+      "id": "t6",
+      "title": "Route critical alerts to security operations",
+      "text": "Create the notification design for the security operations team in `rg-sec-noe`:\n\n- Action group `ag-secops` (short name `SecOps`) that sends an **e-mail** to `secops@woodgrove.com` and an **SMS** to the on-call phone **+47 91234567**.\n- Do not edit each alert rule. Instead, create an **alert processing rule** `apr-secops-critical` that adds `ag-secops` to **every Sev0 and Sev1 alert** fired in resource group `rg-sec-noe`.",
+      "body": "Create the notification design for the security operations team in `rg-sec-noe`:\n\n- Action group `ag-secops` (short name `SecOps`) that sends an **e-mail** to `secops@woodgrove.com` and an **SMS** to the on-call phone **+47 91234567**.\n- Do not edit each alert rule. Instead, create an **alert processing rule** `apr-secops-critical` that adds `ag-secops` to **every Sev0 and Sev1 alert** fired in resource group `rg-sec-noe`.",
+      "checks": [
+        {
+          "resource": "actionGroup",
+          "label": "ag-secops e-mails secops@woodgrove.com",
+          "where": {
+            "name": "ag-secops",
+            "props.receivers": {
+              "$some": {
+                "type": "Email",
+                "value": "secops@woodgrove.com"
+              }
+            }
+          }
+        },
+        {
+          "resource": "actionGroup",
+          "label": "ag-secops sends an SMS to +47 91234567",
+          "where": {
+            "name": "ag-secops",
+            "props.receivers": {
+              "$some": {
+                "type": "SMS",
+                "value": {
+                  "$regex": "91234567"
+                }
+              }
+            }
+          }
+        },
+        {
+          "resource": "alertProcessingRule",
+          "label": "apr-secops-critical applies ag-secops to Sev0 and Sev1 in rg-sec-noe",
+          "where": {
+            "name": "apr-secops-critical",
+            "props.ruleType": "Apply action group",
+            "props.actionGroup": "ag-secops",
+            "props.scope": "rg-sec-noe",
+            "props.filterSeverity": {
+              "$sameSet": [
+                "0 - Critical",
+                "1 - Error"
+              ]
+            },
+            "props.enabled": true
+          }
+        }
+      ],
+      "solution": "**Why:**\n- An **action group** is a reusable set of notification receivers (e-mail, SMS, push, voice) and automated actions (webhook, Function, Logic App, runbook).\n- An **alert processing rule** (formerly action rule) adds action groups to, or suppresses notifications for, all alerts that match a scope and filters. Monitoring teams then do not have to update every alert rule, and new rules are covered automatically.\n- Filtering on severity keeps the pager for Sev0/Sev1. Lower severities can go to a ticketing webhook instead.\n\n**Portal:** *Monitor* → *Alerts* → *Action groups* → **Create** `ag-secops` / *Display name* `SecOps`. *Notifications*: Email/SMS message/Push/Voice → e-mail `secops@woodgrove.com` and SMS country code 47, number 91234567. Then *Alert processing rules* → **Create**: *Scope* `rg-sec-noe`, *Filter* Severity = Sev0, Sev1. *Rule settings*: **Apply action group** → `ag-secops`. Name `apr-secops-critical`.\n\n**Azure CLI:**\n```bash\naz monitor action-group create -g rg-sec-noe -n ag-secops --short-name SecOps --action email secops-mail secops@woodgrove.com --action sms secops-oncall 47 91234567\naz monitor alert-processing-rule create -g rg-sec-noe -n apr-secops-critical --rule-type AddActionGroups --action-groups /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-sec-noe/providers/Microsoft.Insights/actionGroups/ag-secops --scopes /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-sec-noe --filter-severity Equals Sev0 Sev1\n```",
+      "cli": [
+        "az monitor action-group create -g rg-sec-noe -n ag-secops --short-name SecOps --action email secops-mail secops@woodgrove.com --action sms secops-oncall 47 91234567",
+        "az monitor alert-processing-rule create -g rg-sec-noe -n apr-secops-critical --rule-type AddActionGroups --action-groups /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-sec-noe/providers/Microsoft.Insights/actionGroups/ag-secops --scopes /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-sec-noe --filter-severity Equals Sev0 Sev1"
+      ]
+    },
+    {
+      "id": "t7",
+      "title": "Enable Microsoft Defender for Cloud plans",
+      "text": "Turn on workload protection at subscription level. Choose the plan or sub-plan that meets each requirement:\n\n- **Servers:** agentless vulnerability assessment, just-in-time VM access, file integrity monitoring and 500 MB/day of free security data ingestion.\n- **Key Vault:** detect unusual access to secrets. Bill per vault.\n- **Storage:** activity-based threat detection, **malware scanning on upload** and **sensitive data threat detection**.\n- **Posture:** **attack path analysis** and the cloud security explorer, beyond the free foundational CSPM.",
+      "body": "Turn on workload protection at subscription level. Choose the plan or sub-plan that meets each requirement:\n\n- **Servers:** agentless vulnerability assessment, just-in-time VM access, file integrity monitoring and 500 MB/day of free security data ingestion.\n- **Key Vault:** detect unusual access to secrets. Bill per vault.\n- **Storage:** activity-based threat detection, **malware scanning on upload** and **sensitive data threat detection**.\n- **Posture:** **attack path analysis** and the cloud security explorer, beyond the free foundational CSPM.",
+      "checks": [
+        {
+          "resource": "defenderPlan",
+          "label": "Defender for Servers Plan 2",
+          "where": {
+            "name": "VirtualMachines",
+            "props.tier": "Standard",
+            "props.subPlan": "P2"
+          }
+        },
+        {
+          "resource": "defenderPlan",
+          "label": "Defender for Key Vault (per-vault plan)",
+          "where": {
+            "name": "KeyVaults",
+            "props.tier": "Standard",
+            "props.subPlan": "PerKeyVault"
+          }
+        },
+        {
+          "resource": "defenderPlan",
+          "label": "Defender for Storage with malware scanning and sensitive data discovery",
+          "where": {
+            "name": "StorageAccounts",
+            "props.tier": "Standard",
+            "props.subPlan": "DefenderForStorageV2",
+            "props.malwareScanning": true,
+            "props.sensitiveDataDiscovery": true
+          }
+        },
+        {
+          "resource": "defenderPlan",
+          "label": "Defender CSPM enabled",
+          "where": {
+            "name": "CloudPosture",
+            "props.tier": "Standard"
+          }
+        }
+      ],
+      "solution": "**Why:**\n- **Defender for Servers Plan 2** adds file integrity monitoring, 500 MB/day of free data ingestion to Log Analytics and regulatory compliance to the Plan 1 features (Defender for Endpoint). Just-in-time VM access and agentless vulnerability scanning are also Plan 2 features.\n- **Defender for Key Vault** *per-vault* is the current pricing model (`PerKeyVault`). Per-transaction is legacy.\n- **Defender for Storage** (`DefenderForStorageV2`, the per-storage-account plan) adds the **on-upload malware scanning** and **sensitive data threat detection** extensions to activity monitoring. Malware scanning is billed per GB scanned, and a monthly cap per account controls cost.\n- **Defender CSPM** (`CloudPosture`) adds attack path analysis, the cloud security explorer, agentless scanning and data-aware posture. **Foundational CSPM** is free but has none of these.\n\n**Portal:** *Microsoft Defender for Cloud* → *Environment settings* → the subscription → *Defender plans*. Set **Servers** On → *Settings* → **Plan 2**, **Key Vault** On, **Storage** On → *Settings* → tick **On-upload malware scanning** and **Sensitive data threat detection**, and **Defender CSPM** On. **Save**. In the simulator, use *Microsoft Defender for Cloud plans* and edit each plan.\n\n**Azure CLI:**\n```bash\naz security pricing create -n VirtualMachines --tier Standard --subplan P2\naz security pricing create -n KeyVaults --tier Standard --subplan PerKeyVault\naz security pricing create -n StorageAccounts --tier Standard --subplan DefenderForStorageV2 --extensions name=OnUploadMalwareScanning isEnabled=True --extensions name=SensitiveDataDiscovery isEnabled=True\naz security pricing create -n CloudPosture --tier Standard\n```",
+      "cli": [
+        "az security pricing create -n VirtualMachines --tier Standard --subplan P2",
+        "az security pricing create -n KeyVaults --tier Standard --subplan PerKeyVault",
+        "az security pricing create -n StorageAccounts --tier Standard --subplan DefenderForStorageV2 --extensions name=OnUploadMalwareScanning isEnabled=True --extensions name=SensitiveDataDiscovery isEnabled=True",
+        "az security pricing create -n CloudPosture --tier Standard"
+      ]
+    }
+  ]
+}

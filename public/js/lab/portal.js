@@ -7,6 +7,8 @@
   const locName = k => (E.LOCATIONS.find(l => l[0] === k) || [k, k])[1];
   const CATS = ['Compute', 'Containers', 'Networking', 'Storage', 'Databases', 'Security', 'Identity', 'Monitoring', 'Management'];
   const ICON = { storage: '🗄️', vnet: '🔗', shield: '🛡️', ip: '🌐', route: '🧭', nat: '↗️', lb: '⚖️', bastion: '🏰', dns: '📇', vm: '🖥️', avset: '🧩', vmss: '🖥️', plan: '📋', web: '🌍', container: '📦', registry: '📦', app: '🧱', key: '🔑', identity: '🪪', logs: '📈', bell: '🔔', vault: '🧰', sql: '🛢️', cosmos: '🪐', globe: '🌐', money: '💰', pe: '🔒', snapshot: '📸', gateway: '🚪', lgw: '🏢', conn: '🔌', flowlog: '🌊' };
+  ['Web', 'Integration', 'Backup'].forEach(c => { if (!CATS.includes(c)) CATS.push(c); }); // AZ-305 labs 4-6: categories of the added resource types
+  Object.assign(ICON, { bus: '📨', grid: '⚡', func: 'ƒ', api: '🚪', redis: '🧠', defender: '🛡️', pool: '🛢️' }); // AZ-305 labs 4-6
   const icon = t => ICON[(T[t] || {}).icon] || '▫️';
 
   async function run(root, attemptId) {
@@ -589,14 +591,16 @@
     }
     function assignPolicyDlg(scope, policyId) {
       const scopes = ['sub', ...(env.managementGroups || []).map(g => `mg:${g.name}`), ...env.resourceGroups.map(g => `rg:${g.name}`)];
-      const vals = { policy: policyId || E.POLICIES[0].id, scope: scope || 'sub', name: '', enforcement: 'Default', exclusions: [] };
+      const vals = { policy: policyId || E.POLICIES[0].id, scope: scope || 'sub', name: '', enforcement: 'Default', exclusions: [], identityLocation: (env.resourceGroups[0] && env.resourceGroups[0].location) || E.LOC_KEYS[0], createRemediation: true };
       const box = h('div', {});
       const err = h('div', { class: 'p-error' });
       function draw() {
         box.innerHTML = '';
         const def = E.POLICIES.find(p => p.id === vals.policy);
         const fields = [{ k: 'scope', label: 'Scope', kind: 'select', options: scopes, def: 'sub' }, { k: 'policy', label: 'Policy definition', kind: 'select', options: E.POLICIES.map(p => p.id) }, { k: 'name', label: 'Assignment name (optional)', kind: 'text', optional: true, placeholder: def.name },
-          ...def.params.map(p => ({ k: `p_${p.k}`, label: p.label, kind: p.kind })), { k: 'enforcement', label: 'Policy enforcement', kind: 'select', options: ['Default', 'Disabled'], def: 'Default' }];
+          ...def.params.map(p => ({ k: `p_${p.k}`, label: p.label, kind: p.kind })), { k: 'enforcement', label: 'Policy enforcement', kind: 'select', options: ['Default', 'Disabled'], def: 'Default' },
+          // deployIfNotExists: the assignment needs a managed identity (granted def.roles) and optionally a remediation task for existing resources
+          ...(def.effect === 'DeployIfNotExists' ? [{ k: 'identityLocation', label: `System-assigned managed identity location (granted: ${(def.roles || []).join(', ')})`, kind: 'select', options: E.LOC_KEYS }, { k: 'createRemediation', label: 'Create a remediation task (fix existing resources)', kind: 'bool' }] : [])];
         const f = form(fields, vals);
         f.el.querySelectorAll('select').forEach(s => { if ([...s.options].some(o => o.value === vals.policy)) { [...s.options].forEach(o => { const p = E.POLICIES.find(x => x.id === o.value); if (p) o.textContent = p.name; }); s.addEventListener('change', () => setTimeout(draw)); } });
         f.el.querySelectorAll('select').forEach(s => [...s.options].forEach(o => { if (scopes.includes(o.value)) o.textContent = E.describeScope(env, o.value); }));
@@ -609,7 +613,8 @@
           c2.addEventListener('click', () => {
             const def = E.POLICIES.find(p => p.id === vals.policy);
             const params = Object.fromEntries(def.params.map(p => [p.k, vals[`p_${p.k}`]]));
-            const res = E.assignPolicy(env, { policy: vals.policy, scope: vals.scope, name: vals.name || def.name, params, enforcement: vals.enforcement });
+            const dine = def.effect === 'DeployIfNotExists' ? { identity: 'SystemAssigned', identityLocation: vals.identityLocation, role: (def.roles || [])[0], createRemediation: !!vals.createRemediation } : {};
+            const res = E.assignPolicy(env, { policy: vals.policy, scope: vals.scope, name: vals.name || def.name, params, enforcement: vals.enforcement, ...dine });
             if (!res.ok) { err.textContent = res.error; return; }
             touch(); toast('Policy assigned', 'ok'); close(true); refresh();
           });

@@ -1,0 +1,490 @@
+{
+  "id": "az305-lab-04",
+  "cert": "az305",
+  "title": "Design a resilient, private data platform",
+  "level": "Advanced",
+  "durationMin": 60,
+  "tenant": "litware.onmicrosoft.com",
+  "tenantName": "Litware Inc.",
+  "subscriptionName": "Litware Data Platform",
+  "description": "**Litware Inc.** runs a multi-tenant SaaS for field-service companies from **North Europe**. The platform is moving off single databases and one shared storage account. As the data architect, you will design and implement the new data platform.\n\n**Current state** (resource group `rg-data-neu`)\n- `vnet-data-neu` (10.40.0.0/16) with subnets `snet-app` (10.40.1.0/24) and `snet-pe` (10.40.2.0/24, reserved for private endpoints).\n- Logical SQL server `sql-litware-neu`. Public access is set to *Selected networks*. It hosts three tenant databases (`sqldb-tenant-contoso`, `sqldb-tenant-fabrikam`, `sqldb-tenant-adatum`), each on its own Standard S0.\n\n**Requirements**\n1. Tenant databases have unpredictable, non-overlapping peaks. Share compute between them to cut cost, and stop one noisy tenant from starving the others.\n2. A new telemetry database will grow past 4 TB. It needs fast restores regardless of size, a readable replica for reporting, and protection against a zone failure.\n3. The order service needs single-digit-millisecond reads and writes in North Europe **and** West Europe, a JSON document model, and a guarantee that users read their own writes.\n4. Order documents are queried by customer, and traffic varies 10× during the day.\n5. A data lake for Spark and analytics tools must survive a regional outage with read access to the secondary. Data must age to cheaper tiers automatically.\n6. No data service is reachable from the internet. Clients in the virtual network resolve every service to a private IP.\n\nYou can work in the portal or in Cloud Shell (`help` lists the supported az commands).",
+  "scenario": "**Litware Inc.** runs a multi-tenant SaaS for field-service companies from **North Europe**. The platform is moving off single databases and one shared storage account. As the data architect, you will design and implement the new data platform.\n\n**Current state** (resource group `rg-data-neu`)\n- `vnet-data-neu` (10.40.0.0/16) with subnets `snet-app` (10.40.1.0/24) and `snet-pe` (10.40.2.0/24, reserved for private endpoints).\n- Logical SQL server `sql-litware-neu`. Public access is set to *Selected networks*. It hosts three tenant databases (`sqldb-tenant-contoso`, `sqldb-tenant-fabrikam`, `sqldb-tenant-adatum`), each on its own Standard S0.\n\n**Requirements**\n1. Tenant databases have unpredictable, non-overlapping peaks. Share compute between them to cut cost, and stop one noisy tenant from starving the others.\n2. A new telemetry database will grow past 4 TB. It needs fast restores regardless of size, a readable replica for reporting, and protection against a zone failure.\n3. The order service needs single-digit-millisecond reads and writes in North Europe **and** West Europe, a JSON document model, and a guarantee that users read their own writes.\n4. Order documents are queried by customer, and traffic varies 10× during the day.\n5. A data lake for Spark and analytics tools must survive a regional outage with read access to the secondary. Data must age to cheaper tiers automatically.\n6. No data service is reachable from the internet. Clients in the virtual network resolve every service to a private IP.\n\nYou can work in the portal or in Cloud Shell (`help` lists the supported az commands).",
+  "initialState": {
+    "resourceGroups": [
+      {
+        "name": "rg-data-neu",
+        "location": "northeurope",
+        "tags": {
+          "Owner": "data-platform"
+        }
+      }
+    ],
+    "resources": [
+      {
+        "type": "vnet",
+        "name": "vnet-data-neu",
+        "resourceGroup": "rg-data-neu",
+        "location": "northeurope",
+        "props": {
+          "addressSpace": [
+            "10.40.0.0/16"
+          ],
+          "subnets": [
+            {
+              "name": "snet-app",
+              "prefix": "10.40.1.0/24",
+              "privateSubnet": true,
+              "nsg": "",
+              "routeTable": "",
+              "natGateway": "",
+              "serviceEndpoints": [],
+              "delegation": "None"
+            },
+            {
+              "name": "snet-pe",
+              "prefix": "10.40.2.0/24",
+              "privateSubnet": true,
+              "nsg": "",
+              "routeTable": "",
+              "natGateway": "",
+              "serviceEndpoints": [],
+              "delegation": "None"
+            }
+          ],
+          "peerings": []
+        }
+      },
+      {
+        "type": "sqlServer",
+        "name": "sql-litware-neu",
+        "resourceGroup": "rg-data-neu",
+        "location": "northeurope",
+        "props": {
+          "authentication": "Use Microsoft Entra-only authentication",
+          "entraAdmin": "grp-sql-admins",
+          "publicNetworkAccess": "Selected networks",
+          "allowAzureServices": false,
+          "minimumTls": "1.2",
+          "firewallRules": [
+            {
+              "name": "office",
+              "startIp": "203.0.113.10",
+              "endIp": "203.0.113.10"
+            }
+          ]
+        }
+      },
+      {
+        "type": "sqlDatabase",
+        "name": "sqldb-tenant-contoso",
+        "resourceGroup": "rg-data-neu",
+        "location": "northeurope",
+        "props": {
+          "server": "sql-litware-neu",
+          "sku": "S0",
+          "zoneRedundant": false,
+          "backupRedundancy": "Geo-redundant"
+        }
+      },
+      {
+        "type": "sqlDatabase",
+        "name": "sqldb-tenant-fabrikam",
+        "resourceGroup": "rg-data-neu",
+        "location": "northeurope",
+        "props": {
+          "server": "sql-litware-neu",
+          "sku": "S0",
+          "zoneRedundant": false,
+          "backupRedundancy": "Geo-redundant"
+        }
+      },
+      {
+        "type": "sqlDatabase",
+        "name": "sqldb-tenant-adatum",
+        "resourceGroup": "rg-data-neu",
+        "location": "northeurope",
+        "props": {
+          "server": "sql-litware-neu",
+          "sku": "S0",
+          "zoneRedundant": false,
+          "backupRedundancy": "Geo-redundant"
+        }
+      }
+    ],
+    "users": [],
+    "groups": [],
+    "roleAssignments": [],
+    "locks": [],
+    "policyAssignments": []
+  },
+  "tasks": [
+    {
+      "id": "t1",
+      "title": "Consolidate the tenant databases into an elastic pool",
+      "text": "The tenant databases on `sql-litware-neu` peak at different times and are idle most of the day. Design shared compute for them:\n\n- Create an elastic pool named `pool-tenants` on `sql-litware-neu` that uses the **vCore** purchasing model in the **General Purpose** tier with **4 vCores**. Standard-series (Gen5) is the hardware.\n- Idle tenants must cost nothing extra: the **per-database minimum** is **0 vCores**.\n- A single tenant may never use more than **2 vCores**.\n- Move all three tenant databases into the pool.\n\n*Acceptance:* the pool exists with these limits, and `sqldb-tenant-contoso`, `sqldb-tenant-fabrikam` and `sqldb-tenant-adatum` are all members.",
+      "body": "The tenant databases on `sql-litware-neu` peak at different times and are idle most of the day. Design shared compute for them:\n\n- Create an elastic pool named `pool-tenants` on `sql-litware-neu` that uses the **vCore** purchasing model in the **General Purpose** tier with **4 vCores**. Standard-series (Gen5) is the hardware.\n- Idle tenants must cost nothing extra: the **per-database minimum** is **0 vCores**.\n- A single tenant may never use more than **2 vCores**.\n- Move all three tenant databases into the pool.\n\n*Acceptance:* the pool exists with these limits, and `sqldb-tenant-contoso`, `sqldb-tenant-fabrikam` and `sqldb-tenant-adatum` are all members.",
+      "checks": [
+        {
+          "resource": "sqlElasticPool",
+          "label": "pool-tenants: General Purpose, 4 vCores on sql-litware-neu",
+          "where": {
+            "name": "pool-tenants",
+            "props.server": "sql-litware-neu",
+            "props.edition": "GeneralPurpose",
+            "props.capacity": 4
+          }
+        },
+        {
+          "resource": "sqlElasticPool",
+          "label": "Per-database limits: min 0, max 2 vCores",
+          "where": {
+            "name": "pool-tenants",
+            "props.dbMinCapacity": 0,
+            "props.dbMaxCapacity": 2
+          }
+        },
+        {
+          "resource": "sqlDatabase",
+          "label": "All three tenant databases are in pool-tenants",
+          "count": {
+            "$gte": 3
+          },
+          "where": {
+            "name": {
+              "$in": [
+                "sqldb-tenant-contoso",
+                "sqldb-tenant-fabrikam",
+                "sqldb-tenant-adatum"
+              ]
+            },
+            "props.elasticPoolName": "pool-tenants"
+          }
+        }
+      ],
+      "solution": "**Why:**\n- An **elastic pool** suits many databases with low average use and peaks at different times. They share the pool's vCores, so you pay for the combined peak, not the sum of the peaks.\n- **Per-database max** (2 vCores) caps a noisy neighbour. **Per-database min 0** reserves nothing for idle tenants.\n- The vCore model lets you pick the hardware and use Azure Hybrid Benefit. General Purpose is the cost-effective tier for business apps that do not need Business Critical's in-memory OLTP or built-in read replica.\n- Databases move into a pool online, with only a brief reconnect at the end.\n\n**Portal:** *SQL elastic pools* → **Create**: server `sql-litware-neu`, *Configure pool* → *General Purpose*, Standard-series (Gen5), **4 vCores**, *Per database settings* min 0 / max 2. Then open each tenant database → *Compute + storage* → *Want to use SQL elastic pool?* **Yes** → `pool-tenants`. You can also add databases from the pool's *Configure* → *Databases* tab.\n\n**Azure CLI:**\n```bash\naz sql elastic-pool create -g rg-data-neu -s sql-litware-neu -n pool-tenants -e GeneralPurpose -f Gen5 -c 4 --db-min-capacity 0 --db-max-capacity 2\naz sql db update -g rg-data-neu -s sql-litware-neu -n sqldb-tenant-contoso --elastic-pool pool-tenants\naz sql db update -g rg-data-neu -s sql-litware-neu -n sqldb-tenant-fabrikam --elastic-pool pool-tenants\naz sql db update -g rg-data-neu -s sql-litware-neu -n sqldb-tenant-adatum --elastic-pool pool-tenants\n```",
+      "cli": [
+        "az sql elastic-pool create -g rg-data-neu -s sql-litware-neu -n pool-tenants -e GeneralPurpose -f Gen5 -c 4 --db-min-capacity 0 --db-max-capacity 2",
+        "az sql db update -g rg-data-neu -s sql-litware-neu -n sqldb-tenant-contoso --elastic-pool pool-tenants",
+        "az sql db update -g rg-data-neu -s sql-litware-neu -n sqldb-tenant-fabrikam --elastic-pool pool-tenants",
+        "az sql db update -g rg-data-neu -s sql-litware-neu -n sqldb-tenant-adatum --elastic-pool pool-tenants"
+      ]
+    },
+    {
+      "id": "t2",
+      "title": "Design the telemetry database for growth and fast restore",
+      "text": "Create the database `sqldb-telemetry` on `sql-litware-neu` (4 vCores, Standard-series/Gen5):\n\n- It must scale past **4 TB**, up to 128 TB. Restores must take minutes regardless of database size.\n- Reporting queries run on a **readable secondary** (high-availability replica), never on the primary.\n- The database must survive the loss of an **availability zone**.\n- Backups must stay available if a zone fails **and** if the whole region fails.\n\nPick the service tier and backup storage redundancy that meet all four requirements.",
+      "body": "Create the database `sqldb-telemetry` on `sql-litware-neu` (4 vCores, Standard-series/Gen5):\n\n- It must scale past **4 TB**, up to 128 TB. Restores must take minutes regardless of database size.\n- Reporting queries run on a **readable secondary** (high-availability replica), never on the primary.\n- The database must survive the loss of an **availability zone**.\n- Backups must stay available if a zone fails **and** if the whole region fails.\n\nPick the service tier and backup storage redundancy that meet all four requirements.",
+      "checks": [
+        {
+          "resource": "sqlDatabase",
+          "label": "sqldb-telemetry uses the Hyperscale tier",
+          "where": {
+            "name": "sqldb-telemetry",
+            "props.server": "sql-litware-neu",
+            "props.sku": {
+              "$regex": "^HS_"
+            }
+          }
+        },
+        {
+          "resource": "sqlDatabase",
+          "label": "At least one high-availability (readable) replica",
+          "where": {
+            "name": "sqldb-telemetry",
+            "props.haReplicas": {
+              "$gte": 1
+            }
+          }
+        },
+        {
+          "resource": "sqlDatabase",
+          "label": "Zone-redundant with geo-zone-redundant backup storage",
+          "where": {
+            "name": "sqldb-telemetry",
+            "props.zoneRedundant": true,
+            "props.backupRedundancy": "Geo-zone-redundant"
+          }
+        }
+      ],
+      "solution": "**Why:**\n- **General Purpose** and **Business Critical** top out at 4 TB of data. **Hyperscale** grows to 128 TB. It restores from storage snapshots, so restore time does not depend on database size.\n- Hyperscale **high-availability replicas** are readable. Send reporting to them with `ApplicationIntent=ReadOnly`.\n- A zone-redundant Hyperscale database needs at least one HA replica and zone-redundant or geo-zone-redundant backup storage.\n- **Geo-zone-redundant** (RA-GZRS) backup storage keeps copies in three zones and in the paired region, so you can geo-restore after a regional outage. Locally-redundant or zone-redundant backup storage cannot be geo-restored.\n- Plan backup redundancy at creation time: changing it later applies only to future backups.\n\n**Portal:** *SQL databases* → **Create**: server `sql-litware-neu`, *Configure database* → **Hyperscale**, Standard-series (Gen5), 4 vCores, *High-availability secondary replicas* **1**, *Would you like to make this database zone redundant?* **Yes**. On the same page, *Backup storage redundancy* → **Geo-zone-redundant backup storage**.\n\n**Azure CLI:**\n```bash\naz sql db create -g rg-data-neu -s sql-litware-neu -n sqldb-telemetry -e Hyperscale -f Gen5 -c 4 --ha-replicas 1 --zone-redundant true --backup-storage-redundancy GeoZone\n```",
+      "cli": [
+        "az sql db create -g rg-data-neu -s sql-litware-neu -n sqldb-telemetry -e Hyperscale -f Gen5 -c 4 --ha-replicas 1 --zone-redundant true --backup-storage-redundancy GeoZone"
+      ]
+    },
+    {
+      "id": "t3",
+      "title": "Create a multi-region-write Cosmos DB account",
+      "text": "Create the Azure Cosmos DB account `cosmos-litware-orders` in `rg-data-neu` for the order service:\n\n- JSON documents, accessed with the native SDKs (choose the API).\n- Low-latency **writes in both North Europe and West Europe**. North Europe is the first region (failover priority 0).\n- **Each region** must survive the loss of an availability zone.\n- Users must always **read their own writes** within their session. Choose the weakest consistency level that guarantees this, to keep latency and RU cost low.\n\n*Note:* strong consistency cannot be combined with multi-region writes.",
+      "body": "Create the Azure Cosmos DB account `cosmos-litware-orders` in `rg-data-neu` for the order service:\n\n- JSON documents, accessed with the native SDKs (choose the API).\n- Low-latency **writes in both North Europe and West Europe**. North Europe is the first region (failover priority 0).\n- **Each region** must survive the loss of an availability zone.\n- Users must always **read their own writes** within their session. Choose the weakest consistency level that guarantees this, to keep latency and RU cost low.\n\n*Note:* strong consistency cannot be combined with multi-region writes.",
+      "checks": [
+        {
+          "resource": "cosmosAccount",
+          "label": "cosmos-litware-orders uses the NoSQL API",
+          "where": {
+            "name": "cosmos-litware-orders",
+            "props.api": "NoSQL"
+          }
+        },
+        {
+          "resource": "cosmosAccount",
+          "label": "Session consistency with multi-region writes",
+          "where": {
+            "name": "cosmos-litware-orders",
+            "props.consistency": "Session",
+            "props.multiRegionWrites": true
+          }
+        },
+        {
+          "resource": "cosmosAccount",
+          "label": "North Europe is the zone-redundant write region (priority 0)",
+          "where": {
+            "name": "cosmos-litware-orders",
+            "location": "northeurope",
+            "props.availabilityZones": true
+          }
+        },
+        {
+          "resource": "cosmosAccount",
+          "label": "West Europe is added as a zone-redundant region",
+          "where": {
+            "name": "cosmos-litware-orders",
+            "props.regions": {
+              "$some": {
+                "name": "westeurope",
+                "zoneRedundant": true
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Why:**\n- **API for NoSQL** is the native JSON document API. It gets new features first (vector search, change feed modes, hierarchical partition keys).\n- **Session** consistency guarantees read-your-writes and monotonic reads within a client session. It is the default and costs half the RUs of Strong or Bounded staleness for reads.\n- **Multi-region writes** give local write latency in each region and an RPO of near zero. They cannot be combined with **Strong** consistency.\n- **Availability zones** are configured per region (`isZoneRedundant`). Zone redundancy has to be chosen when a region is added, so set it at creation time.\n\n**Portal:** *Azure Cosmos DB* → **Create** → *Azure Cosmos DB for NoSQL*: account `cosmos-litware-orders`, location North Europe, *Availability Zones* **Enable**. On the *Global distribution* tab, set *Multi-region writes* **Enable**. After creation, add West Europe with zone redundancy on the *Replicate data globally* blade (in the simulator, use the **Regions** blade). On the *Default consistency* blade, keep **Session**.\n\n**Azure CLI:**\n```bash\naz cosmosdb create -g rg-data-neu -n cosmos-litware-orders --default-consistency-level Session --enable-multiple-write-locations true --locations regionName=northeurope failoverPriority=0 isZoneRedundant=True --locations regionName=westeurope failoverPriority=1 isZoneRedundant=True\n```",
+      "cli": [
+        "az cosmosdb create -g rg-data-neu -n cosmos-litware-orders --default-consistency-level Session --enable-multiple-write-locations true --locations regionName=northeurope failoverPriority=0 isZoneRedundant=True --locations regionName=westeurope failoverPriority=1 isZoneRedundant=True"
+      ]
+    },
+    {
+      "id": "t4",
+      "title": "Model the orders container",
+      "text": "In `cosmos-litware-orders`, create the database `ordersdb` and the container `orders`:\n\n- Almost every query filters on the **customer ID**. Writes are spread across hundreds of thousands of customers. Choose the partition key path.\n- Throughput varies about 10× during the day. Throughput must **scale automatically** up to **4,000 RU/s**, and you pay only for what you use per hour.\n\n*Acceptance:* the container `orders` in `ordersdb` has partition key `/customerId` and autoscale throughput with a maximum of at least 4,000 RU/s.",
+      "body": "In `cosmos-litware-orders`, create the database `ordersdb` and the container `orders`:\n\n- Almost every query filters on the **customer ID**. Writes are spread across hundreds of thousands of customers. Choose the partition key path.\n- Throughput varies about 10× during the day. Throughput must **scale automatically** up to **4,000 RU/s**, and you pay only for what you use per hour.\n\n*Acceptance:* the container `orders` in `ordersdb` has partition key `/customerId` and autoscale throughput with a maximum of at least 4,000 RU/s.",
+      "checks": [
+        {
+          "resource": "cosmosAccount",
+          "label": "Database ordersdb exists",
+          "where": {
+            "name": "cosmos-litware-orders",
+            "props.sqlDatabases": {
+              "$some": {
+                "name": "ordersdb"
+              }
+            }
+          }
+        },
+        {
+          "resource": "cosmosAccount",
+          "label": "Container orders is partitioned on /customerId",
+          "where": {
+            "name": "cosmos-litware-orders",
+            "props.containers": {
+              "$some": {
+                "name": "orders",
+                "database": "ordersdb",
+                "partitionKey": "/customerId"
+              }
+            }
+          }
+        },
+        {
+          "resource": "cosmosAccount",
+          "label": "Autoscale throughput, max ≥ 4,000 RU/s",
+          "where": {
+            "name": "cosmos-litware-orders",
+            "props.containers": {
+              "$some": {
+                "name": "orders",
+                "throughputMode": "Autoscale",
+                "maxThroughput": {
+                  "$gte": 4000
+                }
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Why:**\n- A good partition key has **high cardinality**, spreads writes evenly and appears in the filter of most queries. With `/customerId`, most queries stay in a single partition, so they are cheap and fast.\n- `/orderDate` or `/status` would create hot partitions.\n- **Autoscale** scales between 10% and 100% of the maximum RU/s and bills the highest RU/s reached each hour. That fits a 10× daily swing better than fixed manual throughput.\n- The autoscale maximum is set in steps of 1,000 RU/s.\n- Serverless would remove capacity planning, but it is single-region only, so it does not fit this multi-region account.\n\n**Portal:** Open `cosmos-litware-orders` → *Data Explorer* → **New Container**: *Create new database* `ordersdb`, container `orders`, partition key `/customerId`, *Container throughput* **Autoscale**, *Container Max RU/s* **4000**. In the simulator, use the **SQL databases** and **Containers** blades.\n\n**Azure CLI:**\n```bash\naz cosmosdb sql database create -g rg-data-neu -a cosmos-litware-orders -n ordersdb\naz cosmosdb sql container create -g rg-data-neu -a cosmos-litware-orders -d ordersdb -n orders -p /customerId --max-throughput 4000\n```",
+      "cli": [
+        "az cosmosdb sql database create -g rg-data-neu -a cosmos-litware-orders -n ordersdb",
+        "az cosmosdb sql container create -g rg-data-neu -a cosmos-litware-orders -d ordersdb -n orders -p /customerId --max-throughput 4000"
+      ]
+    },
+    {
+      "id": "t5",
+      "title": "Build the data lake with geo-redundancy and tiering",
+      "text": "Create the storage account `stlitwarelake01` in `rg-data-neu` (North Europe) for the data lake:\n\n- Spark needs a **hierarchical namespace** (Data Lake Storage) with real directories and POSIX ACLs.\n- Data must survive a **zone** outage **and** a **regional** outage. During a regional outage, analysts must be able to **read** from the secondary region.\n- **Public network access is disabled.**\n- Create the file system (container) `raw`.\n- Add a lifecycle management rule `age-raw` that moves blobs to **Cool** after 30 days and to **Cold** after 180 days, and deletes them after 730 days. The account's redundancy does not support the Archive tier.",
+      "body": "Create the storage account `stlitwarelake01` in `rg-data-neu` (North Europe) for the data lake:\n\n- Spark needs a **hierarchical namespace** (Data Lake Storage) with real directories and POSIX ACLs.\n- Data must survive a **zone** outage **and** a **regional** outage. During a regional outage, analysts must be able to **read** from the secondary region.\n- **Public network access is disabled.**\n- Create the file system (container) `raw`.\n- Add a lifecycle management rule `age-raw` that moves blobs to **Cool** after 30 days and to **Cold** after 180 days, and deletes them after 730 days. The account's redundancy does not support the Archive tier.",
+      "checks": [
+        {
+          "resource": "storageAccount",
+          "label": "stlitwarelake01: hierarchical namespace, RA-GZRS",
+          "where": {
+            "name": "stlitwarelake01",
+            "props.hierarchicalNamespace": true,
+            "props.sku": "Standard_RAGZRS"
+          }
+        },
+        {
+          "resource": "storageAccount",
+          "label": "Public network access disabled",
+          "where": {
+            "name": "stlitwarelake01",
+            "props.publicNetworkAccess": "Disabled"
+          }
+        },
+        {
+          "resource": "storageAccount",
+          "label": "File system raw exists",
+          "where": {
+            "name": "stlitwarelake01",
+            "props.containers": {
+              "$some": {
+                "name": "raw"
+              }
+            }
+          }
+        },
+        {
+          "resource": "storageAccount",
+          "label": "Lifecycle: Cool 30 → Cold 180 → delete 730 days",
+          "where": {
+            "name": "stlitwarelake01",
+            "props.lifecycleRules": {
+              "$some": {
+                "coolAfterDays": 30,
+                "coldAfterDays": 180,
+                "deleteAfterDays": 730
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Why:**\n- **Data Lake Storage** is a StorageV2 account with the **hierarchical namespace** enabled at creation. Atomic directory renames and ACLs make Spark jobs faster and safer than a flat blob namespace.\n- **RA-GZRS** keeps 3 synchronous copies across zones in the primary region and asynchronously replicates to the paired region (West Europe). The **RA** part gives read access to the secondary endpoint at any time.\n- **Lifecycle management** moves data to cheaper tiers. **Archive is not supported on ZRS, GZRS or RA-GZRS accounts**, so Cold (minimum 90-day retention, online access) is the cheapest tier here.\n- With public access disabled, every client must come through private endpoints (next task).\n\n**Portal:** *Storage accounts* → **Create**: `stlitwarelake01`, North Europe, *Redundancy* **Read-access geo-zone-redundant storage (RA-GZRS)**. On *Advanced*, tick **Enable hierarchical namespace**. On *Networking*, set *Public network access* **Disable**. After creation, add the **Containers** entry `raw`. Under *Lifecycle management* → **Add a rule** `age-raw`: base blobs last modified more than 30 days ago → Cool, 180 days → Cold, 730 days → Delete.\n\n**Azure CLI:**\n```bash\naz storage account create -g rg-data-neu -n stlitwarelake01 -l northeurope --sku Standard_RAGZRS --kind StorageV2 --enable-hierarchical-namespace true --public-network-access Disabled\naz storage fs create -n raw --account-name stlitwarelake01 --auth-mode login\naz storage account management-policy create -g rg-data-neu --account-name stlitwarelake01 --policy '{\"rules\":[{\"enabled\":true,\"name\":\"age-raw\",\"type\":\"Lifecycle\",\"definition\":{\"actions\":{\"baseBlob\":{\"tierToCool\":{\"daysAfterModificationGreaterThan\":30},\"tierToCold\":{\"daysAfterModificationGreaterThan\":180},\"delete\":{\"daysAfterModificationGreaterThan\":730}}},\"filters\":{\"blobTypes\":[\"blockBlob\"]}}}]}'\n```",
+      "cli": [
+        "az storage account create -g rg-data-neu -n stlitwarelake01 -l northeurope --sku Standard_RAGZRS --kind StorageV2 --enable-hierarchical-namespace true --public-network-access Disabled",
+        "az storage fs create -n raw --account-name stlitwarelake01 --auth-mode login",
+        "az storage account management-policy create -g rg-data-neu --account-name stlitwarelake01 --policy '{\"rules\":[{\"enabled\":true,\"name\":\"age-raw\",\"type\":\"Lifecycle\",\"definition\":{\"actions\":{\"baseBlob\":{\"tierToCool\":{\"daysAfterModificationGreaterThan\":30},\"tierToCold\":{\"daysAfterModificationGreaterThan\":180},\"delete\":{\"daysAfterModificationGreaterThan\":730}}},\"filters\":{\"blobTypes\":[\"blockBlob\"]}}}]}'"
+      ]
+    },
+    {
+      "id": "t6",
+      "title": "Reach the data lake over private endpoints",
+      "text": "Clients in `vnet-data-neu` must reach `stlitwarelake01` privately:\n\n- Spark and the ABFS driver use the **Data Lake (dfs)** endpoint. Other tools (Azure Storage Explorer, AzCopy, SDKs) use the **Blob** endpoint. Both names must resolve to private IPs.\n- Create private endpoints `pe-lake-dfs` and `pe-lake-blob` in subnet `snet-pe`.\n- Integrate each endpoint with the matching **private DNS zone**, linked to `vnet-data-neu`.\n\n*Acceptance:* both endpoints target the right sub-resource and are registered in `privatelink.dfs.core.windows.net` and `privatelink.blob.core.windows.net`. Both zones are linked to the VNet.",
+      "body": "Clients in `vnet-data-neu` must reach `stlitwarelake01` privately:\n\n- Spark and the ABFS driver use the **Data Lake (dfs)** endpoint. Other tools (Azure Storage Explorer, AzCopy, SDKs) use the **Blob** endpoint. Both names must resolve to private IPs.\n- Create private endpoints `pe-lake-dfs` and `pe-lake-blob` in subnet `snet-pe`.\n- Integrate each endpoint with the matching **private DNS zone**, linked to `vnet-data-neu`.\n\n*Acceptance:* both endpoints target the right sub-resource and are registered in `privatelink.dfs.core.windows.net` and `privatelink.blob.core.windows.net`. Both zones are linked to the VNet.",
+      "checks": [
+        {
+          "resource": "privateEndpoint",
+          "label": "pe-lake-dfs → dfs sub-resource with privatelink.dfs DNS",
+          "where": {
+            "name": "pe-lake-dfs",
+            "props.target": "stlitwarelake01",
+            "props.groupId": "dfs",
+            "props.subnet": "snet-pe",
+            "props.privateDnsZone": "privatelink.dfs.core.windows.net"
+          }
+        },
+        {
+          "resource": "privateEndpoint",
+          "label": "pe-lake-blob → blob sub-resource with privatelink.blob DNS",
+          "where": {
+            "name": "pe-lake-blob",
+            "props.target": "stlitwarelake01",
+            "props.groupId": "blob",
+            "props.subnet": "snet-pe",
+            "props.privateDnsZone": "privatelink.blob.core.windows.net"
+          }
+        },
+        {
+          "resource": "privateDnsZone",
+          "label": "privatelink.dfs zone linked to vnet-data-neu",
+          "where": {
+            "name": "privatelink.dfs.core.windows.net",
+            "props.vnetLinks": {
+              "$some": {
+                "vnet": "vnet-data-neu"
+              }
+            }
+          }
+        },
+        {
+          "resource": "privateDnsZone",
+          "label": "privatelink.blob zone linked to vnet-data-neu",
+          "where": {
+            "name": "privatelink.blob.core.windows.net",
+            "props.vnetLinks": {
+              "$some": {
+                "vnet": "vnet-data-neu"
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Why:**\n- A private endpoint maps **one sub-resource** (group ID) of a service to a private IP. A Data Lake account serves the ABFS (`dfs`) and Blob APIs on different host names, so clients that use both need **two** endpoints.\n- Some Data Lake operations, such as ACL changes made through the blob API, fail if only the `dfs` endpoint is private.\n- **DNS integration** adds an A record (for example `stlitwarelake01.privatelink.dfs.core.windows.net`) in the `privatelink.*` zone. The public CNAME then resolves to the private IP inside linked VNets, so connection strings stay unchanged.\n- In a hub-spoke network, these zones usually live centrally and are linked to every VNet, or are resolved through Azure DNS Private Resolver.\n\n**Portal:** Open `stlitwarelake01` → *Networking* → *Private endpoint connections* → **+ Private endpoint** (or *Private endpoints* → **Create**): name `pe-lake-dfs`, *Resource* `stlitwarelake01`, *Target sub-resource* **dfs**, VNet `vnet-data-neu` / subnet `snet-pe`, *Integrate with private DNS zone* **Yes**. Repeat for `pe-lake-blob` with sub-resource **blob**.\n\n**Azure CLI:**\n```bash\naz network private-dns zone create -g rg-data-neu -n privatelink.dfs.core.windows.net\naz network private-dns link vnet create -g rg-data-neu -z privatelink.dfs.core.windows.net -n link-vnet-data-neu -v vnet-data-neu -e false\naz network private-endpoint create -g rg-data-neu -n pe-lake-dfs -l northeurope --vnet-name vnet-data-neu --subnet snet-pe --private-connection-resource-id /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-data-neu/providers/Microsoft.Storage/storageAccounts/stlitwarelake01 --group-id dfs --connection-name lake-dfs\naz network private-endpoint dns-zone-group create -g rg-data-neu --endpoint-name pe-lake-dfs -n default --private-dns-zone privatelink.dfs.core.windows.net --zone-name dfs\naz network private-dns zone create -g rg-data-neu -n privatelink.blob.core.windows.net\naz network private-dns link vnet create -g rg-data-neu -z privatelink.blob.core.windows.net -n link-vnet-data-neu -v vnet-data-neu -e false\naz network private-endpoint create -g rg-data-neu -n pe-lake-blob -l northeurope --vnet-name vnet-data-neu --subnet snet-pe --private-connection-resource-id /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-data-neu/providers/Microsoft.Storage/storageAccounts/stlitwarelake01 --group-id blob --connection-name lake-blob\naz network private-endpoint dns-zone-group create -g rg-data-neu --endpoint-name pe-lake-blob -n default --private-dns-zone privatelink.blob.core.windows.net --zone-name blob\n```",
+      "cli": [
+        "az network private-dns zone create -g rg-data-neu -n privatelink.dfs.core.windows.net",
+        "az network private-dns link vnet create -g rg-data-neu -z privatelink.dfs.core.windows.net -n link-vnet-data-neu -v vnet-data-neu -e false",
+        "az network private-endpoint create -g rg-data-neu -n pe-lake-dfs -l northeurope --vnet-name vnet-data-neu --subnet snet-pe --private-connection-resource-id /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-data-neu/providers/Microsoft.Storage/storageAccounts/stlitwarelake01 --group-id dfs --connection-name lake-dfs",
+        "az network private-endpoint dns-zone-group create -g rg-data-neu --endpoint-name pe-lake-dfs -n default --private-dns-zone privatelink.dfs.core.windows.net --zone-name dfs",
+        "az network private-dns zone create -g rg-data-neu -n privatelink.blob.core.windows.net",
+        "az network private-dns link vnet create -g rg-data-neu -z privatelink.blob.core.windows.net -n link-vnet-data-neu -v vnet-data-neu -e false",
+        "az network private-endpoint create -g rg-data-neu -n pe-lake-blob -l northeurope --vnet-name vnet-data-neu --subnet snet-pe --private-connection-resource-id /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-data-neu/providers/Microsoft.Storage/storageAccounts/stlitwarelake01 --group-id blob --connection-name lake-blob",
+        "az network private-endpoint dns-zone-group create -g rg-data-neu --endpoint-name pe-lake-blob -n default --private-dns-zone privatelink.blob.core.windows.net --zone-name blob"
+      ]
+    },
+    {
+      "id": "t7",
+      "title": "Make Azure SQL private-only",
+      "text": "`sql-litware-neu` still accepts connections from selected public networks. Lock it down:\n\n- Create the private endpoint `pe-sql` in `snet-pe` for the server, integrated with the matching private DNS zone (linked to `vnet-data-neu`).\n- **Deny public network access** on the server, so that only private endpoint connections are accepted.\n\n*Acceptance:* `pe-sql` targets the `sqlServer` sub-resource with DNS zone `privatelink.database.windows.net`, and the server's public network access is **Disabled**.",
+      "body": "`sql-litware-neu` still accepts connections from selected public networks. Lock it down:\n\n- Create the private endpoint `pe-sql` in `snet-pe` for the server, integrated with the matching private DNS zone (linked to `vnet-data-neu`).\n- **Deny public network access** on the server, so that only private endpoint connections are accepted.\n\n*Acceptance:* `pe-sql` targets the `sqlServer` sub-resource with DNS zone `privatelink.database.windows.net`, and the server's public network access is **Disabled**.",
+      "checks": [
+        {
+          "resource": "privateEndpoint",
+          "label": "pe-sql → sqlServer sub-resource with privatelink.database DNS",
+          "where": {
+            "name": "pe-sql",
+            "props.target": "sql-litware-neu",
+            "props.groupId": "sqlServer",
+            "props.subnet": "snet-pe",
+            "props.privateDnsZone": "privatelink.database.windows.net"
+          }
+        },
+        {
+          "resource": "privateDnsZone",
+          "label": "privatelink.database.windows.net linked to vnet-data-neu",
+          "where": {
+            "name": "privatelink.database.windows.net",
+            "props.vnetLinks": {
+              "$some": {
+                "vnet": "vnet-data-neu"
+              }
+            }
+          }
+        },
+        {
+          "resource": "sqlServer",
+          "label": "sql-litware-neu: public network access disabled",
+          "where": {
+            "name": "sql-litware-neu",
+            "props.publicNetworkAccess": "Disabled"
+          }
+        }
+      ],
+      "solution": "**Why:**\n- A private endpoint on the **logical server** (sub-resource `sqlServer`) covers every database on it, including the pooled tenant databases and the Hyperscale database.\n- **Deny public network access** makes the server reject all connections that do not come through a private endpoint, even if firewall rules exist. Service endpoints and *Allow Azure services* stop working too, so create the endpoint first to avoid an outage.\n- Clients keep using `sql-litware-neu.database.windows.net`. Inside the VNet, the name resolves through `privatelink.database.windows.net` to the private IP.\n\n**Portal:** Open `sql-litware-neu` → *Networking* → *Private access* → **Create a private endpoint**: `pe-sql`, sub-resource **sqlServer**, `vnet-data-neu` / `snet-pe`, *Integrate with private DNS zone* **Yes**. Then on the *Public access* tab, set *Public network access* **Disable** and save. In the simulator, the server's *Configuration* has **Public network access**.\n\n**Azure CLI:**\n```bash\naz network private-dns zone create -g rg-data-neu -n privatelink.database.windows.net\naz network private-dns link vnet create -g rg-data-neu -z privatelink.database.windows.net -n link-vnet-data-neu -v vnet-data-neu -e false\naz network private-endpoint create -g rg-data-neu -n pe-sql -l northeurope --vnet-name vnet-data-neu --subnet snet-pe --private-connection-resource-id /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-data-neu/providers/Microsoft.Sql/servers/sql-litware-neu --group-id sqlServer --connection-name sql\naz network private-endpoint dns-zone-group create -g rg-data-neu --endpoint-name pe-sql -n default --private-dns-zone privatelink.database.windows.net --zone-name sql\naz sql server update -g rg-data-neu -n sql-litware-neu --enable-public-network false\n```",
+      "cli": [
+        "az network private-dns zone create -g rg-data-neu -n privatelink.database.windows.net",
+        "az network private-dns link vnet create -g rg-data-neu -z privatelink.database.windows.net -n link-vnet-data-neu -v vnet-data-neu -e false",
+        "az network private-endpoint create -g rg-data-neu -n pe-sql -l northeurope --vnet-name vnet-data-neu --subnet snet-pe --private-connection-resource-id /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-data-neu/providers/Microsoft.Sql/servers/sql-litware-neu --group-id sqlServer --connection-name sql",
+        "az network private-endpoint dns-zone-group create -g rg-data-neu --endpoint-name pe-sql -n default --private-dns-zone privatelink.database.windows.net --zone-name sql",
+        "az sql server update -g rg-data-neu -n sql-litware-neu --enable-public-network false"
+      ]
+    }
+  ]
+}
