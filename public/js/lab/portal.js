@@ -78,7 +78,7 @@
         h('div', { class: 'p-side-sep' }),
         item('🖥️', 'Virtual machines', { v: 'list', type: 'vm' }), item('🔗', 'Virtual networks', { v: 'list', type: 'vnet' }), item('🗄️', 'Storage accounts', { v: 'list', type: 'storageAccount' }), item('🌍', 'App Services', { v: 'list', type: 'webApp' }),
         h('div', { class: 'p-side-sep' }),
-        item('🪪', 'Microsoft Entra ID', { v: 'entra' }), item('🔑', 'Subscriptions', { v: 'sub' }), (env.managementGroups || []).length ? item('🏢', 'Management groups', { v: 'mgs' }) : null,
+        item('🪪', 'Microsoft Entra ID', { v: 'entra' }), item('🔑', 'Subscriptions', { v: 'sub' }), item('🏢', 'Management groups', { v: 'mgs' }),
         item('📜', 'Policy', { v: 'policy' }), item('📈', 'Monitor', { v: 'list', cat: 'Monitoring' }), item('💰', 'Cost Management', { v: 'list', type: 'budget' }), item('🕘', 'Activity log', { v: 'activity' })].filter(Boolean));
     }
 
@@ -133,7 +133,7 @@
           switch (f.kind) {
             case 'bool': input = h('input', { type: 'checkbox', id, checked: !!v, onchange: e => set(e.target.checked) }); break;
             case 'number': input = h('input', { type: 'number', id, value: v === null || v === undefined ? '' : v, min: f.min, max: f.max, oninput: e => set(e.target.value === '' ? '' : Number(e.target.value)) }); break;
-            case 'select': input = h('select', { id, onchange: e => set(e.target.value) }, ...f.options.map(o => h('option', { value: o, selected: o === v }, o || '(none)'))); break;
+            case 'select': input = h('select', { id, onchange: e => set(e.target.value) }, ...f.options.map(o => h('option', { value: o, selected: o === v }, (f.labels && f.labels[o]) || o || '(none)'))); break;
             case 'multi': case 'locations': case 'vmSizes': case 'types': {
               const opts2 = f.kind === 'locations' ? E.LOCATIONS.map(l => [l[0], l[1]]) : f.kind === 'vmSizes' ? E.VM_SIZES.map(x => [x, x]) : f.kind === 'types' ? Object.values(T).map(t => [t.provider, `${t.label} (${t.provider})`]) : f.options.map(x => [x, x]);
               const cur = Array.isArray(v) ? v : [];
@@ -194,7 +194,8 @@
         const q = v.q.toLowerCase();
         const res = env.resources.filter(r => r.name.toLowerCase().includes(q));
         const svc = Object.entries(T).filter(([, t]) => t.label.toLowerCase().includes(q) || t.plural.toLowerCase().includes(q));
-        blade.append(titleBar(`Results for “${v.q}”`), h('h3', {}, 'Services'), h('div', { class: 'p-tiles' }, ...svc.map(([k, t]) => tile(icon(k), t.plural, () => go({ v: 'list', type: k })))), h('h3', {}, 'Resources'), resourceTable(res),
+        const extra = [['management groups', '🏢', 'Management groups', { v: 'mgs' }], ['subscriptions', '🔑', 'Subscriptions', { v: 'sub' }], ['microsoft entra id users groups', '🪪', 'Microsoft Entra ID', { v: 'entra' }], ['policy', '📜', 'Policy', { v: 'policy' }]].filter(([k]) => k.includes(q));
+        blade.append(titleBar(`Results for “${v.q}”`), h('h3', {}, 'Services'), h('div', { class: 'p-tiles' }, ...extra.map(([, ic, label, to]) => tile(ic, label, () => go(to))), ...svc.map(([k, t]) => tile(icon(k), t.plural, () => go({ v: 'list', type: k })))), h('h3', {}, 'Resources'), resourceTable(res),
           env.users.some(u => u.displayName.toLowerCase().includes(q)) ? [h('h3', {}, 'Users'), ...env.users.filter(u => u.displayName.toLowerCase().includes(q)).map(u => h('div', {}, a(u.displayName, () => go({ v: 'user', upn: u.upn }))))] : null);
       },
       create(v) {
@@ -280,20 +281,58 @@
         const tab = v.tab || 'overview';
         const tabs = tabBar(['overview', 'Overview'], ['iam', 'Access control (IAM)'], ['policies', 'Policies'], ['locks', 'Resource locks'], ['budgets', 'Budgets']);
         blade.append(titleBar(env.subscription.name, `Subscription ID ${env.subscription.id}`), tabs.el(tab, t => go({ ...v, tab: t }, false)));
-        if (tab === 'overview') blade.append(props([['Subscription ID', env.subscription.id], ['Directory', env.tenant.domain], ['Resource groups', env.resourceGroups.length], ['Resources', env.resources.length]]));
+        if (tab === 'overview') blade.append(props([['Subscription ID', env.subscription.id], ['Directory', env.tenant.domain], ['Management group', subMg() ? (subMg().displayName || subMg().name) : 'Tenant Root Group'], ['Resource groups', env.resourceGroups.length], ['Resources', env.resources.length]]));
         if (tab === 'iam') blade.append(iam('sub'));
         if (tab === 'policies') blade.append(policyList('sub'));
         if (tab === 'locks') blade.append(locks('sub'));
         if (tab === 'budgets') { blade.append(h('div', { class: 'p-actions-row' }, cmd('+ Add budget', () => go({ v: 'create', type: 'budget' }), 'primary')), resourceTable(env.resources.filter(r => r.type === 'budget'))); }
       },
       mgs() {
-        blade.append(titleBar('Management groups'), table(['Name', 'Parent'], (env.managementGroups || []).map(m => h('tr', {}, h('td', {}, a(`🏢 ${m.name}`, () => go({ v: 'mg', name: m.name }))), h('td', {}, m.parent || 'Tenant Root Group')))));
+        const groups = env.managementGroups || [];
+        const rows = [];
+        const pad = depth => ({ style: `padding-left:${depth * 18}px` });
+        const subRow = (depth, parent) => h('tr', {}, h('td', {}, h('span', pad(depth), a(`🔑 ${env.subscription.name}`, () => go({ v: 'sub' })))), h('td', { class: 'p-code' }, env.subscription.id), h('td', {}, 'Subscription'), h('td', {}, parent || 'Tenant Root Group'));
+        const walk = (parent, depth) => groups.filter(g => (g.parent || '') === parent).forEach(g => {
+          rows.push(h('tr', {}, h('td', {}, h('span', pad(depth), a(`🏢 ${g.displayName || g.name}`, () => go({ v: 'mg', name: g.name })))), h('td', { class: 'p-code' }, g.name), h('td', {}, 'Management group'), h('td', {}, g.parent || 'Tenant Root Group')));
+          if ((g.subscriptions || []).length) rows.push(subRow(depth + 1, g.name));
+          walk(g.name, depth + 1);
+        });
+        rows.push(h('tr', {}, h('td', {}, '🏛️ Tenant Root Group'), h('td', { class: 'p-code' }, env.tenant.id || env.tenant.domain), h('td', {}, 'Management group'), h('td', {}, '')));
+        if (!subMg()) rows.push(subRow(1, ''));
+        walk('', 1);
+        blade.append(titleBar('Management groups', 'Organize subscriptions into a hierarchy for unified policy and access management'),
+          h('div', { class: 'p-actions-row' }, cmd('+ Create', () => createMgDlg(), 'primary'), cmd('Move subscription', () => moveSubDlg())),
+          table(['Name', 'ID', 'Type', 'Parent'], rows));
       },
       mg(v) {
-        const tab = v.tab || 'iam';
-        const tabs = tabBar(['iam', 'Access control (IAM)'], ['policies', 'Policies']);
-        blade.append(titleBar(v.name, 'Management group'), tabs.el(tab, t => go({ ...v, tab: t }, false)));
-        blade.append(tab === 'iam' ? iam(`mg:${v.name}`) : policyList(`mg:${v.name}`));
+        const g = (env.managementGroups || []).find(x => x.name === v.name);
+        if (!g) { blade.append(titleBar(v.name), h('p', {}, 'This management group no longer exists.'), a('Back to management groups', () => go({ v: 'mgs' }))); return; }
+        const tab = v.tab || 'overview';
+        const tabs = tabBar(['overview', 'Overview'], ['iam', 'Access control (IAM)'], ['policies', 'Policies']);
+        blade.append(titleBar(g.displayName || g.name, 'Management group'),
+          h('div', { class: 'p-actions-row' },
+            cmd('+ Add management group', () => createMgDlg(g.name)),
+            cmd('+ Add subscription', () => moveSubDlg(g.name)),
+            cmd('Rename / move', () => {
+              const fields = [{ k: 'displayName', label: 'Management group display name', kind: 'text' }, { k: 'parent', label: 'Parent management group', ...parentField(g.name) }];
+              formDialog('Edit management group', fields, { displayName: g.displayName || g.name, parent: g.parent || '' }, x => { const r = E.updateManagementGroup(env, g.name, x); if (r.ok) { touch(); toast('Management group updated', 'ok'); refresh(); } return r; }, 'Save');
+            }),
+            cmd('Delete', async () => {
+              if (!(await confirm('Delete management group', `Delete management group ${g.name}? It must not contain child management groups or subscriptions.`, 'Delete', true))) return;
+              const r = E.deleteManagementGroup(env, g.name);
+              if (r.ok) { touch(); toast('Management group deleted', 'ok'); go({ v: 'mgs' }); } else toast(r.error, 'bad');
+            }, 'danger')),
+          tabs.el(tab, t => go({ ...v, tab: t }, false)));
+        if (tab === 'overview') {
+          const kids = env.managementGroups.filter(x => x.parent === g.name);
+          blade.append(props([['ID', g.name], ['Display name', g.displayName || g.name], ['Parent management group', g.parent || 'Tenant Root Group'], ['Resource ID', `/providers/Microsoft.Management/managementGroups/${g.name}`]]),
+            h('h3', {}, 'Children'),
+            table(['Name', 'Type', ''], [
+              ...kids.map(k => h('tr', {}, h('td', {}, a(`🏢 ${k.displayName || k.name}`, () => go({ v: 'mg', name: k.name }))), h('td', {}, 'Management group'), h('td', {}, ''))),
+              ...(g.subscriptions || []).map(s2 => h('tr', {}, h('td', {}, a(`🔑 ${s2}`, () => go({ v: 'sub' }))), h('td', {}, 'Subscription'), h('td', {}, a('Move', () => moveSubDlg()))))]));
+        }
+        if (tab === 'iam') blade.append(iam(`mg:${g.name}`));
+        if (tab === 'policies') blade.append(policyList(`mg:${g.name}`));
       },
       policy(v) {
         const tab = v.tab || 'assignments';
@@ -323,6 +362,29 @@
       return modal({ title, body: h('div', {}, h('p', {}, text), inp), buttons: [{ label: 'Cancel', value: null }, { label: 'OK', value: () => inp.value, primary: true }] });
     }
     // modal with a form; onSubmit(values) returns engine result
+    function subMg() { return (env.managementGroups || []).find(g => (g.subscriptions || []).some(x => x.toLowerCase() === env.subscription.name.toLowerCase())); }
+    function mgLabel(g) { return g.displayName && g.displayName !== g.name ? `${g.displayName} (${g.name})` : g.name; }
+    function parentField(exclude) {
+      // when editing a group, it can't be placed under itself or a descendant
+      const groups = env.managementGroups || [];
+      const isUnder = g => { for (let cur = g; cur; cur = groups.find(x => x.name === cur.parent)) if (cur.name === exclude) return true; return false; };
+      const opts = groups.filter(g => !exclude || !isUnder(g));
+      return { kind: 'select', options: ['', ...opts.map(g => g.name)], labels: Object.fromEntries([['', 'Tenant Root Group'], ...opts.map(g => [g.name, mgLabel(g)])]) };
+    }
+    function createMgDlg(parent) {
+      const fields = [
+        { k: 'name', label: 'Management group ID', kind: 'text', help: "Can't be changed later. Up to 90 characters: letters, digits, hyphens, underscores, periods and parentheses." },
+        { k: 'displayName', label: 'Management group display name', kind: 'text', optional: true },
+        { k: 'parent', label: 'Parent management group', ...parentField() }];
+      formDialog('Create management group', fields, { name: '', displayName: '', parent: parent || '' }, x => { const r = E.createManagementGroup(env, { ...x, displayName: x.displayName || x.name }); if (r.ok) { touch(); toast('Management group created', 'ok'); refresh(); } return r; }, 'Submit');
+    }
+    function moveSubDlg(target) {
+      const groups = env.managementGroups || [];
+      if (!groups.length) { toast('Create a management group first.', 'bad'); return; }
+      const cur = subMg();
+      const fields = [{ k: 'subscription', label: 'Subscription', kind: 'select', options: [env.subscription.name] }, { k: 'mg', label: 'Target management group', kind: 'select', options: groups.map(g => g.name), labels: Object.fromEntries(groups.map(g => [g.name, mgLabel(g)])) }];
+      formDialog('Move subscription', fields, { subscription: env.subscription.name, mg: target || (cur ? cur.name : groups[0].name) }, x => { const r = E.moveSubscription(env, x.mg, x.subscription); if (r.ok) { touch(); toast('Subscription moved', 'ok'); refresh(); } return r; }, 'Save', `Current parent: ${cur ? mgLabel(cur) : 'Tenant Root Group'}`);
+    }
     async function formDialog(title, fields, values, onSubmit, okLabel = 'Create', intro) {
       const f = form(fields, values);
       const err = h('div', { class: 'p-error' });

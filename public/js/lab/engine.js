@@ -2049,6 +2049,8 @@
     },
     // ---- added for AZ-305 design labs (additive) ----
     'account management-group create': ({ env, args, name, res }) => res(createManagementGroup(env, { name, displayName: A(args, 'display-name', 'd'), parent: A(args, 'parent', 'p') })),
+    'account management-group update': ({ env, args, name, res }) => res(updateManagementGroup(env, name, { displayName: A(args, 'display-name', 'd'), parent: A(args, 'parent', 'p') })),
+    'account management-group delete': ({ env, name, res }) => res(deleteManagementGroup(env, name)),
     'account management-group list': ({ env }) => ({ out: table((env.managementGroups || []).map(g => ({ Name: g.name, DisplayName: g.displayName || g.name, Parent: g.parent || '', Subscriptions: (g.subscriptions || []).join(', ') }))) }),
     'account management-group subscription add': ({ env, args, name, res }) => res(moveSubscription(env, name, A(args, 'subscription'))),
     'keyvault update': ({ env, args, name, rg, res }) => { const v = findRes(env, 'keyVault', name, rg); if (!v) return { err: 'Vault not found.' }; const p = {}; if (args['enable-purge-protection'] !== undefined) p.purgeProtection = yesNo(args['enable-purge-protection']) !== false; if (args['enable-rbac-authorization'] !== undefined) p.permissionModel = yesNo(args['enable-rbac-authorization']) === false ? 'Vault access policy' : 'Azure role-based access control'; if (A(args, 'public-network-access')) p.publicNetworkAccess = lc(A(args, 'public-network-access')) === 'disabled' ? 'Disabled' : 'All networks'; return res(updateResource(env, 'keyVault', v.name, v.resourceGroup, { props: p })); },
@@ -2182,6 +2184,33 @@
     log(env, 'Create management group', name, true);
     return done({ item: g });
   }
+  function updateManagementGroup(env, name, d) {
+    const g = (env.managementGroups || []).find(x => eqi(x.name, name));
+    if (!g) return fail(`Management group ${name} not found.`);
+    if (d.displayName !== undefined) g.displayName = String(d.displayName).trim() || g.name;
+    if (d.parent !== undefined) {
+      const p = d.parent ? String(d.parent).split('/').pop() : '';
+      const pg = p ? env.managementGroups.find(x => eqi(x.name, p)) : null;
+      if (p && !pg) return fail(`Parent management group ${p} not found.`);
+      // a group can't be moved under itself or one of its own descendants
+      for (let cur = pg; cur; cur = env.managementGroups.find(x => eqi(x.name, cur.parent))) if (eqi(cur.name, g.name)) return fail('A management group can\'t be moved under itself or one of its descendants.');
+      g.parent = pg ? pg.name : '';
+    }
+    log(env, 'Update management group', g.name, true);
+    return done({ item: g });
+  }
+  function deleteManagementGroup(env, name) {
+    const g = (env.managementGroups || []).find(x => eqi(x.name, name));
+    if (!g) return fail(`Management group ${name} not found.`);
+    if (env.managementGroups.some(x => eqi(x.parent, g.name))) return fail(`Management group ${g.name} has child management groups. Move or delete them first.`);
+    if ((g.subscriptions || []).length) return fail(`Management group ${g.name} contains subscriptions. Move them to another management group first.`);
+    env.managementGroups = env.managementGroups.filter(x => x !== g);
+    const scope = `mg:${g.name}`;
+    env.roleAssignments = env.roleAssignments.filter(r => r.scope !== scope);
+    env.policyAssignments = env.policyAssignments.filter(p => p.scope !== scope);
+    log(env, 'Delete management group', g.name, true);
+    return done({});
+  }
   function moveSubscription(env, mgName, sub) {
     const g = (env.managementGroups || []).find(x => eqi(x.name, mgName));
     if (!g) return fail(`Management group ${mgName} not found.`);
@@ -2251,6 +2280,7 @@
     createResourceGroup, updateResourceGroup, deleteResourceGroup,
     createResource, updateResource, deleteResource, addChild, updateChild, removeChild, vmPower,
     createUser, inviteGuest, updateUser, deleteUser, createGroup, updateGroup, addMember, removeMember, deleteGroup, parseRule,
+    createManagementGroup, updateManagementGroup, deleteManagementGroup, moveSubscription,
     assignRole, removeRole, createLock, removeLock, assignPolicy, removePolicy, compliance, effectiveRoles, effectiveLocks,
     gradeTask, gradeLab, validateLab, evaluateCheck, matchWhere,
     cli, cliCommands: () => Object.keys(CLI),
