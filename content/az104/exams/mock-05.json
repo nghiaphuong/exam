@@ -1,0 +1,2272 @@
+{
+  "id": "az104-mock-05",
+  "cert": "az104",
+  "title": "Mock Exam 5",
+  "caseStudies": [
+    {
+      "id": "cs1",
+      "title": "Alpine Ski House",
+      "tabs": [
+        {
+          "title": "Overview",
+          "body": "Alpine Ski House operates four ski resorts in Switzerland and Norway. The head office is in Sion, Switzerland. The company has 600 permanent employees and about 1,400 seasonal employees.\n\nGuests book lift passes and ski lessons on an online booking site. At the resorts, lift gates scan passes by calling a lift-scan API. Point-of-sale ticket counters use an internal ticketing application.\n\nAlpine Ski House runs its workloads in the **Switzerland North** Azure region, which supports availability zones. **Switzerland West** is the paired region and is approved for disaster recovery.\n\nAn external development company named **Northwind Traders** maintains the booking site."
+        },
+        {
+          "title": "Existing environment",
+          "body": "**Identity**\n\nAlpine Ski House has a Microsoft Entra tenant named alpineskihouse.com with Microsoft Entra ID P1 licenses. Northwind Traders developers are invited as B2B guest users and are members of a security group named **GRP-NorthwindDev**. No Azure role assignments exist for GRP-NorthwindDev.\n\n**Azure resources**\n\nAll resources are in a subscription named **Sub-Resort** in Switzerland North.\n\n| Resource group | Contents |\n|---|---|\n| RG-Web | App Service plan **asp-booking** (Premium v3 P1v3, Windows, 2 instances) and web app **app-booking** (default host name app-booking.azurewebsites.net) with a deployment slot named **staging** |\n| RG-Containers | Azure Container Registry **cralpine** (Premium tier, role assignment permissions mode: *RBAC Registry Permissions*, admin user **enabled**) and a Container Apps environment that hosts the app **ca-liftscan** |\n| RG-Tickets | Windows VMs **vm-tix1** and **vm-tix2** and an internal Standard load balancer **ilb-tix** |\n| RG-Network | Virtual network **VNet-Resort** (10.40.0.0/16) and the public Azure DNS zone **alpineskihouse.com** |\n| RG-Storage | Storage account **stwebcams01** (general-purpose v2, locally redundant storage) |\n\n**Booking site**\n\napp-booking is reachable only at its default host name. No custom domains or certificates are configured.\n\n**Lift-scan API**\n\nca-liftscan pulls its container images from cralpine. The registry's admin user name and password are stored as a secret in the container app's registry configuration.\n\n**Ticketing application**\n\nvm-tix1 and vm-tix2 are in a subnet named **snet-tix** (10.40.2.0/24). ilb-tix has the frontend IP address 10.40.2.10 and a load-balancing rule for TCP port 8443. Its health probe uses HTTP on port 8080 with the path **/health**.\n\nLast week, the security team associated an NSG named **nsg-tix** with snet-tix. nsg-tix contains the following custom inbound rules:\n\n| Priority | Source | Destination | Port | Protocol | Action |\n|---|---|---|---|---|---|\n| 100 | VirtualNetwork | Any | 8443 | TCP | Allow |\n| 110 | VirtualNetwork | Any | 8080 | TCP | Allow |\n| 4000 | Any | Any | Any | Any | Deny |\n\nSince then, ilb-tix reports both backend instances as unhealthy, and ticket counters can't connect to 10.40.2.10. On each VM, http://localhost:8080/health returns HTTP 200.\n\n**Webcams**\n\nWebcams at each resort upload a JPEG image to stwebcams01 every five minutes. The booking site reads the latest images from stwebcams01 and displays them.\n\n**Backup**\n\nNo Azure Backup or Site Recovery resources exist yet."
+        },
+        {
+          "title": "Requirements",
+          "body": "**Web requirements**\n\n- **W1:** app-booking must be available at **https://book.alpineskihouse.com**. Use a free TLS/SSL certificate that is renewed automatically.\n- **W2:** Members of GRP-NorthwindDev must be able to deploy code to and manage the configuration and deployment slots of the web apps in RG-Web. They must not be able to change or scale App Service plans or grant access to other users.\n\n**Container requirements**\n\n- **C1:** ca-liftscan must pull images from cralpine without using registry passwords, and the admin user of cralpine must be disabled afterward. The identity used for pulling must have the least privileges possible.\n\n**Ticketing requirements**\n\n- **T1:** Restore load balancing for the ticketing application. All other inbound traffic to snet-tix that isn't currently allowed must remain blocked.\n\n**Storage requirements**\n\n- **S1:** Webcam images must remain readable if one availability zone in Switzerland North fails. If the entire Switzerland North region becomes unavailable, the booking site must be able to read webcam images from Switzerland West **without waiting for a failover**.\n\n**Backup requirements**\n\n- **B1:** vm-tix1 and vm-tix2 must be backed up daily, and backups must be kept for 30 days. During an outage of Switzerland North, the operations team must be able to restore the VMs in Switzerland West at any time, without waiting for Microsoft to declare a regional disaster.\n\n**General requirements**\n\n- Follow the principle of least privilege.\n- Minimize costs and administrative effort."
+        }
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "id": "s1",
+      "kind": "standard",
+      "title": "Section 1",
+      "questions": [
+        {
+          "id": "az104-m05-q001",
+          "type": "single",
+          "domain": "identity",
+          "skill": "Manage Microsoft Entra users and groups",
+          "difficulty": 2,
+          "stem": "Your Microsoft Entra tenant has Microsoft Entra ID P1 licenses. A security group named **GRP-ServiceDesk** was created two years ago with Assigned membership and contains 18 service desk technicians.\n\nYou need to assign the **Helpdesk Administrator** Microsoft Entra role to the service desk technicians by using a group, so that technicians who join or leave the team gain or lose the role through group membership. When you try to add GRP-ServiceDesk as an assignment for the role, the group does not appear in the list.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Edit GRP-ServiceDesk and set **Microsoft Entra roles can be assigned to the group** to **Yes**."
+            },
+            {
+              "id": "B",
+              "text": "Create a new security group with **Microsoft Entra roles can be assigned to the group** set to **Yes**, add the technicians, and assign the role to the new group."
+            },
+            {
+              "id": "C",
+              "text": "Create a Microsoft 365 group with Dynamic User membership based on the **department** attribute and assign the role to the group."
+            },
+            {
+              "id": "D",
+              "text": "Create an administrative unit, add GRP-ServiceDesk to it, and assign the role to the administrative unit."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "The isAssignableToRole property can be set only when a group is created. It can't be turned on for an existing group.",
+            "B": "Correct: a new role-assignable security group can hold the Helpdesk Administrator role, and members inherit it.",
+            "C": "Role-assignable groups can't use dynamic membership, so a dynamic group can never be assigned a Microsoft Entra role.",
+            "D": "Administrative units limit the scope of a role assignment. A role is assigned to a user or group, not to an administrative unit."
+          },
+          "explanation": "Only **role-assignable groups** can be assigned Microsoft Entra roles. A group is role-assignable when the **Microsoft Entra roles can be assigned to the group** option (`isAssignableToRole = true`) is set **at creation time**. The property can't be added to or removed from an existing group, which is why GRP-ServiceDesk doesn't appear in the role assignment list.\n\nThe fix is to create a new security group (or Microsoft 365 group) with the option enabled, add the technicians, and assign the Helpdesk Administrator role to that group. Members then get the role through membership, and removing a technician from the group removes the role.\n\nRestrictions of role-assignable groups:\n- Membership must be **Assigned**. Dynamic membership isn't supported.\n- Only Global Administrators and Privileged Role Administrators (or the group owners) can manage membership, which protects against privilege escalation.\n- Microsoft Entra ID P1 is required.\n\nAdministrative units are a *scope* for a role assignment (for example, Helpdesk Administrator scoped to the users in one AU). They don't replace the group.\n\nKey concept: role-assignable = chosen at creation, assigned membership only.",
+          "refs": [
+            {
+              "title": "Use Microsoft Entra groups to manage role assignments",
+              "url": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/groups-concept"
+            },
+            {
+              "title": "Create a role-assignable group in Microsoft Entra ID",
+              "url": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/groups-create-eligible"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q002",
+          "type": "single",
+          "domain": "identity",
+          "skill": "Manage Microsoft Entra users and groups",
+          "difficulty": 2,
+          "stem": "Your tenant contains a B2B guest user named **Mia Keller** from a partner company. Mia accepted her invitation last year with the email address **mia.keller@litware.com**, and she is a member of several groups that grant access to SharePoint sites and Azure resources.\n\nLitware has changed its email domain, and Mia must now sign in with **mia.keller@litwareinc.com**. Mia must keep all her existing group memberships and access.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Delete Mia's guest account and invite mia.keller@litwareinc.com as a new guest user."
+            },
+            {
+              "id": "B",
+              "text": "Reset Mia's password and send the temporary password to the new email address."
+            },
+            {
+              "id": "C",
+              "text": "Use **Reset redemption status** on Mia's guest account, specify the new email address, and let Mia redeem the new invitation."
+            },
+            {
+              "id": "D",
+              "text": "Change Mia's **User type** from Guest to Member."
+            }
+          ],
+          "answer": [
+            "C"
+          ],
+          "optionNotes": {
+            "A": "A new guest object has a new object ID, so all group memberships, app assignments and role assignments would be lost.",
+            "B": "A B2B guest authenticates with her home identity provider. You don't manage or reset her password in your tenant.",
+            "C": "Correct: resetting the redemption status lets the same guest object redeem with a new sign-in identity while keeping its object ID and access.",
+            "D": "User type controls default permissions in the directory; it doesn't change which identity the guest uses to sign in."
+          },
+          "explanation": "When a B2B guest's sign-in identity changes (for example, a new email address after a company rebrand, or the partner moved to Microsoft Entra ID), use **Reset redemption status** on the guest account in the Microsoft Entra admin center, Microsoft Graph or PowerShell. You can supply a new email address, and the user receives a new invitation.\n\nAfter the guest redeems the invitation with the new identity, the **same user object** is used. The object ID doesn't change, so group memberships, app assignments and Azure role assignments are kept.\n\nWhy the others are wrong:\n- Deleting and re-inviting creates a new object, and access must be rebuilt.\n- Guests authenticate at their home organization (or with a one-time passcode or Microsoft account), so your tenant doesn't own their password.\n- Converting to Member changes default directory permissions, not the sign-in identity.\n\nKey concept: guest needs a new sign-in identity but keeps access = reset redemption status.",
+          "refs": [
+            {
+              "title": "Reset redemption status for a guest user",
+              "url": "https://learn.microsoft.com/en-us/entra/external-id/reset-redemption-status"
+            },
+            {
+              "title": "B2B collaboration overview",
+              "url": "https://learn.microsoft.com/en-us/entra/external-id/what-is-b2b"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q003",
+          "type": "yesno",
+          "domain": "identity",
+          "skill": "Manage Microsoft Entra users and groups",
+          "difficulty": 2,
+          "stem": "You configure self-service password reset (SSPR) in your Microsoft Entra tenant as follows:\n\n| Setting | Value |\n|---|---|\n| Self-service password reset enabled | Selected: group **SSPR-Pilot** |\n| Number of methods required to reset | 2 |\n| Methods available to users | Mobile app notification, Email, Mobile phone, Security questions |\n| Require users to register when signing in | Yes |\n\nA user named **Admin1** has the Global Administrator role and is **not** a member of SSPR-Pilot.\n\nFor each of the following statements, select **Yes** if the statement is true. Otherwise, select **No**.",
+          "statements": [
+            {
+              "text": "Admin1 can use self-service password reset.",
+              "answer": true
+            },
+            {
+              "text": "Admin1 can use security questions as one of the methods to reset a password.",
+              "answer": false
+            },
+            {
+              "text": "A member of SSPR-Pilot who has registered only an email address can reset a forgotten password.",
+              "answer": false
+            }
+          ],
+          "explanation": "**Statement 1 – Yes.** Administrator accounts follow a separate, Microsoft-managed **administrator reset policy**. Administrators are enabled for SSPR by default, whatever the scope (None, Selected or All) configured for users, so Admin1 can reset a password even though Admin1 isn't in SSPR-Pilot.\n\n**Statement 2 – No.** The administrator policy is a strong **two-gate policy**: administrators must use two methods such as the Authenticator app, email, or phone. **Security questions can't be used** by administrators, regardless of the methods enabled for users.\n\n**Statement 3 – No.** The user policy requires **2 methods** to reset. A user who has registered only one method can't complete the reset. Because *Require users to register when signing in* is Yes, the user is prompted at the next sign-in to register enough methods.\n\nKey concept: SSPR settings apply to users. Admins always use the two-gate policy, are always enabled and can't use security questions.",
+          "refs": [
+            {
+              "title": "Self-service password reset policies and restrictions in Microsoft Entra ID",
+              "url": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-sspr-policy"
+            },
+            {
+              "title": "How it works: Microsoft Entra self-service password reset",
+              "url": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-sspr-howitworks"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q004",
+          "type": "match",
+          "domain": "identity",
+          "skill": "Manage access to Azure resources",
+          "difficulty": 2,
+          "stem": "You need to assign Azure built-in roles at the scope of a resource group named **RG-Ops** to four teams. Each team must have only the permissions required for its task.\n\nWhich role should you assign to each team? To answer, drag the appropriate roles to the correct teams. Each role may be used once or not at all.",
+          "reuse": false,
+          "choices": [
+            {
+              "id": "v1",
+              "text": "Reader"
+            },
+            {
+              "id": "v2",
+              "text": "Contributor"
+            },
+            {
+              "id": "v3",
+              "text": "Owner"
+            },
+            {
+              "id": "v4",
+              "text": "Virtual Machine Contributor"
+            },
+            {
+              "id": "v5",
+              "text": "Network Contributor"
+            },
+            {
+              "id": "v6",
+              "text": "Cost Management Reader"
+            }
+          ],
+          "targets": [
+            {
+              "id": "t1",
+              "text": "Server team: create, resize, start and delete virtual machines, but not manage the virtual networks or storage accounts that the VMs use."
+            },
+            {
+              "id": "t2",
+              "text": "Network team: manage virtual networks, NSGs, route tables and load balancers."
+            },
+            {
+              "id": "t3",
+              "text": "Finance analysts: view cost data and budgets for RG-Ops."
+            },
+            {
+              "id": "t4",
+              "text": "Platform team: deploy and manage any type of resource, but not grant access to other users."
+            }
+          ],
+          "answer": {
+            "t1": "v4",
+            "t2": "v5",
+            "t3": "v6",
+            "t4": "v2"
+          },
+          "explanation": "- **Virtual Machine Contributor** manages virtual machines (create, resize, start, stop, delete). It includes the permissions needed to *join* a VM to an existing subnet, but not to manage the virtual network, and it doesn't grant access to the VMs themselves or to the storage accounts.\n- **Network Contributor** manages networking resources such as virtual networks, NSGs, route tables and load balancers, but doesn't grant access to them for others.\n- **Cost Management Reader** can view cost data and configuration, such as budgets and exports, for the scope.\n- **Contributor** can manage every resource type but can't assign roles in Azure RBAC.\n\n**Reader** (view only) is too limited for every team except finance, and it doesn't include the cost-specific views that Cost Management Reader is designed for. **Owner** can also grant access, which violates the requirement for the platform team.\n\nKey concept: pick the narrowest job-function role (VM, Network, Cost) before falling back to Contributor.",
+          "refs": [
+            {
+              "title": "Azure built-in roles",
+              "url": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles"
+            },
+            {
+              "title": "Assign access to Cost Management data",
+              "url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/assign-access-acm-data"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q005",
+          "type": "single",
+          "domain": "identity",
+          "skill": "Manage access to Azure resources",
+          "difficulty": 3,
+          "stem": "A team lead named **Jonas** manages a resource group named **RG-Web**. Jonas must be able to grant other users the **Reader** and **Virtual Machine Contributor** roles at the RG-Web scope.\n\nJonas must not be able to assign any other role, including Owner, and must not be able to create, change or delete resources in RG-Web.\n\nWhich role assignment should you create for Jonas at the RG-Web scope?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Owner"
+            },
+            {
+              "id": "B",
+              "text": "User Access Administrator"
+            },
+            {
+              "id": "C",
+              "text": "Role Based Access Control Administrator with a condition that allows only the Reader and Virtual Machine Contributor roles to be assigned"
+            },
+            {
+              "id": "D",
+              "text": "Contributor and User Access Administrator"
+            }
+          ],
+          "answer": [
+            "C"
+          ],
+          "optionNotes": {
+            "A": "Owner can manage all resources and assign any role, which breaks both restrictions.",
+            "B": "Without a condition, User Access Administrator can assign any role, including Owner.",
+            "C": "Correct: the role manages role assignments only, and the condition restricts which roles Jonas can assign.",
+            "D": "Contributor lets Jonas change resources, and User Access Administrator without a condition allows any role to be assigned."
+          },
+          "explanation": "The built-in **Role Based Access Control Administrator** role allows the holder to manage role assignments (`Microsoft.Authorization/roleAssignments/write` and `delete`). It doesn't grant permission to manage resources, and it doesn't allow access management through other means such as Azure Policy.\n\nYou can add a **condition** to the assignment to **delegate role assignment management** safely. The condition can restrict:\n- which roles can be assigned (here, Reader and Virtual Machine Contributor),\n- which principal types or specific principals can receive them.\n\nThat meets both requirements: Jonas can grant only the two roles, and Jonas can't modify resources in RG-Web.\n\nOwner and User Access Administrator without conditions can assign any role, which allows privilege escalation (for example, assigning Owner to themselves). Contributor grants resource management.\n\nKey concept: delegate access management with Role Based Access Control Administrator + conditions, not Owner or unconstrained User Access Administrator.",
+          "refs": [
+            {
+              "title": "Delegate Azure access management to others",
+              "url": "https://learn.microsoft.com/en-us/azure/role-based-access-control/delegate-role-assignments-overview"
+            },
+            {
+              "title": "Azure built-in roles for Privileged",
+              "url": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/privileged"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q006",
+          "type": "single",
+          "domain": "identity",
+          "skill": "Manage Azure subscriptions and governance",
+          "difficulty": 2,
+          "stem": "An Azure Policy assignment named **Allowed VM SKUs** is assigned to a subscription named **Sub-Prod** with the **deny** effect. A resource group named **RG-Legacy** in Sub-Prod hosts an old application that requires a VM size that the policy doesn't allow.\n\nThe security team has approved a temporary waiver for RG-Legacy. You need to meet the following requirements:\n\n- RG-Legacy must not be evaluated against the assignment for the next 90 days.\n- The compliance report must show that RG-Legacy is excluded because of an approved waiver.\n- The exception must end automatically after 90 days.\n- The assignment must continue to apply to the rest of Sub-Prod.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Add RG-Legacy to the **excluded scopes** (notScopes) of the assignment."
+            },
+            {
+              "id": "B",
+              "text": "Create a **policy exemption** for RG-Legacy with the **Waiver** category and an expiration date 90 days from today."
+            },
+            {
+              "id": "C",
+              "text": "Create a policy exemption for RG-Legacy with the **Mitigated** category and no expiration date."
+            },
+            {
+              "id": "D",
+              "text": "Change the effect of the assignment to **audit** for 90 days."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "An exclusion has no expiration date and resources in an excluded scope aren't shown with an exemption reason in compliance results.",
+            "B": "Correct: an exemption records the reason (Waiver), shows as Exempt in compliance, and expires automatically.",
+            "C": "Mitigated means the intent is met by another method; it's the wrong category for a temporary waiver, and without an expiration the exception never ends.",
+            "D": "Changing the effect affects every resource in Sub-Prod, not just RG-Legacy."
+          },
+          "explanation": "A **policy exemption** excludes a scope (management group, subscription, resource group or resource) from evaluation by a specific assignment while keeping it visible in compliance reporting as **Exempt**. An exemption has:\n\n- an **exemption category**: **Waiver** (the non-compliance is accepted temporarily) or **Mitigated** (the policy intent is met another way),\n- an optional **expiresOn** date, after which the exemption no longer applies,\n- a description and metadata, for example a ticket number.\n\nThe requirement describes an approved, time-limited waiver, so a **Waiver** exemption that expires in 90 days is the exact fit.\n\nAn **exclusion** (notScopes) is part of the assignment. It's permanent until someone edits the assignment, and the excluded resources simply aren't evaluated, so no reason is recorded. Changing the effect to audit weakens the policy for the whole subscription.\n\nKey concept: permanent carve-out = exclusion. Documented or temporary exception = exemption (Waiver or Mitigated, optional expiration).",
+          "refs": [
+            {
+              "title": "Azure Policy exemption structure",
+              "url": "https://learn.microsoft.com/en-us/azure/governance/policy/concepts/exemption-structure"
+            },
+            {
+              "title": "Azure Policy assignment structure",
+              "url": "https://learn.microsoft.com/en-us/azure/governance/policy/concepts/assignment-structure"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q007",
+          "type": "yesno",
+          "domain": "identity",
+          "skill": "Manage Azure subscriptions and governance",
+          "difficulty": 2,
+          "stem": "A general-purpose v2 storage account named **stmedia01** uses locally redundant storage (LRS). You apply a **CanNotDelete** lock named **lock-media** to stmedia01.\n\nThe following users have role assignments:\n\n| User | Role | Scope |\n|---|---|---|\n| User1 | Storage Blob Data Contributor | stmedia01 |\n| User2 | Owner | Resource group that contains stmedia01 |\n\nFor each of the following statements, select **Yes** if the statement is true. Otherwise, select **No**.",
+          "statements": [
+            {
+              "text": "User1 can delete a blob in a container in stmedia01 by using Microsoft Entra authorization.",
+              "answer": true
+            },
+            {
+              "text": "User2 can delete stmedia01 without first removing lock-media.",
+              "answer": false
+            },
+            {
+              "text": "User2 can change the redundancy of stmedia01 from LRS to GRS while lock-media exists.",
+              "answer": true
+            }
+          ],
+          "explanation": "**Statement 1 – Yes.** Resource locks apply only to **control plane** operations sent to Azure Resource Manager (`management.azure.com`). Deleting a blob is a **data plane** operation sent to the blob endpoint and authorized by Azure RBAC data roles, so a CanNotDelete lock on the account doesn't prevent it. Use blob soft delete, versioning or immutability policies to protect data.\n\n**Statement 2 – No.** A CanNotDelete lock blocks deletion of the resource for everyone, including Owners. User2 can remove the lock (Owner has `Microsoft.Authorization/locks/*`), but the delete fails while the lock exists.\n\n**Statement 3 – Yes.** CanNotDelete allows read and **modify** operations. Changing the redundancy setting is a write operation on the account, so it succeeds. (A **ReadOnly** lock would block it.)\n\nKey concept: CanNotDelete = read + modify allowed, delete blocked. Locks don't protect data plane operations.",
+          "refs": [
+            {
+              "title": "Lock your resources to protect your infrastructure",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q008",
+          "type": "multi",
+          "domain": "identity",
+          "skill": "Manage Azure subscriptions and governance",
+          "difficulty": 3,
+          "select": 2,
+          "stem": "Your company was acquired. You plan to transfer an Azure subscription named **Sub-Apps** from your Microsoft Entra directory to the parent company's Microsoft Entra directory. Sub-Apps contains:\n\n- virtual machines and web apps that use **system-assigned managed identities**,\n- an Azure key vault,\n- many Azure role assignments for users and groups in your directory.\n\nWhich two statements describe effects of the transfer that you must plan for? Each correct answer presents a complete solution.\n\nNOTE: Each correct selection is worth one point.",
+          "options": [
+            {
+              "id": "A",
+              "text": "All Azure role assignments in Sub-Apps are permanently deleted and must be re-created for principals in the new directory."
+            },
+            {
+              "id": "B",
+              "text": "Managed identities must be re-enabled or re-created, because the existing identities don't work in the new directory."
+            },
+            {
+              "id": "C",
+              "text": "All resources are moved to the region that the new directory is associated with."
+            },
+            {
+              "id": "D",
+              "text": "All virtual machines must be deallocated before the transfer starts."
+            },
+            {
+              "id": "E",
+              "text": "All resources in Sub-Apps get new resource IDs."
+            }
+          ],
+          "answer": [
+            "A",
+            "B"
+          ],
+          "optionNotes": {
+            "A": "Correct: role assignments reference principals in the old directory, so they're deleted during the transfer.",
+            "B": "Correct: managed identities are tied to the source directory; system-assigned identities must be disabled and re-enabled and user-assigned identities re-created.",
+            "C": "A directory isn't tied to a region. Resources stay where they are.",
+            "D": "The transfer doesn't require VMs to be stopped; the resources keep running.",
+            "E": "The subscription ID doesn't change, so resource IDs stay the same."
+          },
+          "explanation": "Transferring a subscription to a **different Microsoft Entra directory** changes only which directory the subscription trusts. The resources stay in place and keep running, and their resource IDs don't change. However, everything that references identities in the old directory breaks:\n\n- **Azure role assignments** (and custom role definitions) are **permanently deleted**. Save them first (`az role assignment list`) and re-create them for principals in the new directory.\n- **Managed identities** aren't updated. Disable and re-enable system-assigned identities, and delete and re-create user-assigned identities, then re-grant their access.\n- **Key vaults** keep the old tenant ID and access policies. Update the tenant ID and re-create access policies or role assignments.\n- Other dependencies include Microsoft Entra authentication on Azure SQL, AKS and similar services.\n\nKey concept: changing the directory of a subscription wipes RBAC and breaks managed identities and Key Vault access. Plan to rebuild them.",
+          "refs": [
+            {
+              "title": "Transfer an Azure subscription to a different Microsoft Entra directory",
+              "url": "https://learn.microsoft.com/en-us/azure/role-based-access-control/transfer-subscription"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q009",
+          "type": "dropdown",
+          "domain": "identity",
+          "skill": "Manage Azure subscriptions and governance",
+          "difficulty": 2,
+          "stem": "The finance team has the following requirements for a subscription named **Sub-Analytics**:\n\n- The spending limit is EUR 12,000 per calendar month.\n- Finance must be notified **before** the end of a month if Azure predicts that the month's cost will exceed EUR 12,000.\n- The operations team must get recommendations for virtual machines whose average CPU usage stays below 10 percent, instead of the default threshold.\n\nHow should you configure the solution? To answer, select the appropriate options in the answer area.\n\n```text\nBudget\n  Scope:         Sub-Analytics\n  Amount:        12000\n  Reset period:  [[1]]\n  Alert:         Type = [[2]], % of budget = 100, Action group = AG-Finance\n\nUnderused VM recommendations\n  Configure in:  [[3]]\n```",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "Monthly",
+                "Quarterly",
+                "Annually"
+              ],
+              "answer": "Monthly"
+            },
+            {
+              "id": "2",
+              "options": [
+                "Actual",
+                "Forecasted"
+              ],
+              "answer": "Forecasted"
+            },
+            {
+              "id": "3",
+              "options": [
+                "Azure Advisor configuration (rightsizing CPU threshold)",
+                "A Cost Management anomaly alert",
+                "An Azure Policy assignment with the audit effect"
+              ],
+              "answer": "Azure Advisor configuration (rightsizing CPU threshold)"
+            }
+          ],
+          "explanation": "**Blank 1 – Monthly.** A Cost Management budget has a reset period (monthly, quarterly, annually, and billing-period variants). The limit is per calendar month, so the budget resets monthly.\n\n**Blank 2 – Forecasted.** Budget alert conditions can be **Actual** (cost already incurred has reached the threshold) or **Forecasted** (Azure's forecast for the period is expected to reach the threshold). Finance wants a warning *before* the money is spent, so a forecasted alert at 100% is required. Alerts can send email and trigger an **action group**.\n\n**Blank 3 – Azure Advisor configuration.** Advisor's cost recommendations include right-sizing or shutting down underused VMs. You can change the **CPU utilization threshold** used by the rule in the Advisor configuration (per subscription). Anomaly alerts detect unusual cost spikes, and Azure Policy evaluates resource configuration, not utilization.\n\nNote that budgets never stop resources by themselves. They notify, and an action group can run automation if you build it.\n\nKey concept: Forecasted budget alert = early warning. Advisor = utilization-based cost recommendations, with configurable thresholds.",
+          "refs": [
+            {
+              "title": "Tutorial: Create and manage budgets",
+              "url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets"
+            },
+            {
+              "title": "Reduce service costs by using Azure Advisor",
+              "url": "https://learn.microsoft.com/en-us/azure/advisor/advisor-cost-recommendations"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q010",
+          "type": "single",
+          "domain": "identity",
+          "skill": "Manage Azure subscriptions and governance",
+          "difficulty": 2,
+          "stem": "Your tenant has the following management group hierarchy:\n\n```text\nTenant Root Group\n└── MG-Corp\n    ├── MG-Prod\n    └── MG-Sandbox\n```\n\nPolicies that restrict spending and allowed regions are assigned to **MG-Sandbox**. Developers frequently create new subscriptions, which are placed under the Tenant Root Group and therefore aren't governed by those policies.\n\nYou need to ensure that every new subscription is placed in MG-Sandbox automatically when it's created. The solution must minimize administrative effort.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Assign the Allowed locations policy to the Tenant Root Group."
+            },
+            {
+              "id": "B",
+              "text": "In the management group **Hierarchy settings**, set the **default management group** to MG-Sandbox."
+            },
+            {
+              "id": "C",
+              "text": "Create a deployIfNotExists policy that moves new subscriptions to MG-Sandbox."
+            },
+            {
+              "id": "D",
+              "text": "Assign the Management Group Contributor role on MG-Sandbox to all developers."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "This restricts regions for everything in the tenant, but new subscriptions still land under the root and miss the other MG-Sandbox policies.",
+            "B": "Correct: the default management group setting places all newly created subscriptions directly in MG-Sandbox.",
+            "C": "Azure Policy evaluates resources within a subscription; it can't move subscriptions between management groups.",
+            "D": "Developers could move subscriptions manually, but nothing would make it happen automatically, and the role grants unnecessary permissions."
+          },
+          "explanation": "By default, new subscriptions created in a tenant are placed under the **Tenant Root Group**. In **Management groups > Settings (Hierarchy settings)** you can change the **default management group**, so that new subscriptions are placed in a chosen management group, such as a sandbox group with restrictive policies, as soon as they're created. They inherit that group's policy and role assignments immediately.\n\nThe same page has the setting **Require write permissions for creating new management groups**, which stops users from creating management groups without the needed role.\n\nAzure Policy can't move subscriptions, and assigning roles relies on people remembering to move subscriptions manually. A root-level policy would also apply to production.\n\nKey concept: control where new subscriptions land with the default management group in Hierarchy settings.",
+          "refs": [
+            {
+              "title": "How to protect your resource hierarchy",
+              "url": "https://learn.microsoft.com/en-us/azure/governance/management-groups/how-to/protect-resource-hierarchy"
+            },
+            {
+              "title": "What are Azure management groups?",
+              "url": "https://learn.microsoft.com/en-us/azure/governance/management-groups/overview"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q011",
+          "type": "single",
+          "domain": "storage",
+          "skill": "Configure access to storage",
+          "difficulty": 3,
+          "stem": "A storage account named **stsearchdocs** has **Public network access** set to *Enabled from selected virtual networks and IP addresses*. No virtual networks or IP ranges are allowed yet, and no exceptions are selected.\n\nAn Azure AI Search service named **srch-kb01** in the same region must index blobs in stsearchdocs by using its system-assigned managed identity, which has the Storage Blob Data Reader role. Your subscription contains other Azure AI Search services that must **not** be able to reach stsearchdocs through the firewall.\n\nWhat should you configure on stsearchdocs?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Add the outbound IP address of srch-kb01 to the firewall IP rules."
+            },
+            {
+              "id": "B",
+              "text": "Select the exception **Allow Azure services on the trusted services list to access this storage account**."
+            },
+            {
+              "id": "C",
+              "text": "Add a **resource instance** rule for the resource type Microsoft.Search/searchServices and the instance srch-kb01."
+            },
+            {
+              "id": "D",
+              "text": "Enable a service endpoint for Microsoft.Storage and add the subnet of srch-kb01 to the firewall."
+            }
+          ],
+          "answer": [
+            "C"
+          ],
+          "optionNotes": {
+            "A": "IP network rules don't apply to requests from Azure services in the same region, because that traffic uses private Azure addresses.",
+            "B": "The trusted services exception would allow other trusted service instances as well, not just srch-kb01.",
+            "C": "Correct: a resource instance rule allows only the specified resource instance, which must still be authorized by RBAC through its managed identity.",
+            "D": "A multitenant Azure AI Search service doesn't run in your virtual network subnet, so a service endpoint rule can't identify it."
+          },
+          "explanation": "The storage firewall has three ways to admit Azure-hosted callers:\n\n- **Virtual network rules** for subnets with a service endpoint (resources that run *in* your VNet).\n- **IP network rules** for public IP ranges. They don't work for Azure services deployed in the **same region**, which reach storage over private Azure addresses.\n- **Resource instance rules**, which allow traffic from specific instances of supported Azure services (for example, one Azure AI Search service, one Synapse workspace or one Data Factory), identified by resource ID. The request must still be authorized, here by the managed identity's Storage Blob Data Reader role.\n\nThe **trusted services** exception admits a whole category of services and is broader than required. Because only srch-kb01 is allowed, a **resource instance rule** is the precise control.\n\nKey concept: allow one specific Azure service instance through the storage firewall = resource instance rule + managed identity RBAC.",
+          "refs": [
+            {
+              "title": "Azure Storage firewall and virtual network rules",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-network-security"
+            },
+            {
+              "title": "Grant access from Azure resource instances",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-network-security-resource-instances"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q012",
+          "type": "yesno",
+          "domain": "storage",
+          "skill": "Configure access to storage",
+          "difficulty": 2,
+          "stem": "A partner receives the following URL for a blob in the storage account **stdocs01**. The signature was created with the account key.\n\n```text\nhttps://stdocs01.blob.core.windows.net/manuals/install-guide.pdf\n  ?sp=r\n  &st=2026-12-07T08:00:00Z\n  &se=2026-12-14T08:00:00Z\n  &spr=https\n  &sv=2022-11-02\n  &sr=b\n  &sig=<signature>\n```\n\nFor each of the following statements, select **Yes** if the statement is true. Otherwise, select **No**.",
+          "statements": [
+            {
+              "text": "The partner can download install-guide.pdf on 10 December 2026.",
+              "answer": true
+            },
+            {
+              "text": "The partner can use the token to list all blobs in the manuals container.",
+              "answer": false
+            },
+            {
+              "text": "The partner can download install-guide.pdf by using an http:// URL.",
+              "answer": false
+            }
+          ],
+          "explanation": "Read the SAS parameters:\n\n| Parameter | Meaning |\n|---|---|\n| `sp=r` | Permissions: read |\n| `st` / `se` | Valid from 7 Dec 2026 08:00 UTC to 14 Dec 2026 08:00 UTC |\n| `spr=https` | Protocol: HTTPS only |\n| `sr=b` | Signed resource: a **single blob** |\n| `sig` | Signature, here from the account key (service SAS) |\n\n**Statement 1 – Yes.** 10 December is inside the start/expiry window, and read permission allows downloading the blob.\n\n**Statement 2 – No.** `sr=b` scopes the token to one blob, and listing needs the `l` permission on a container-level SAS (`sr=c`).\n\n**Statement 3 – No.** `spr=https` rejects requests over HTTP. (The other allowed value, `https,http`, would accept both.)\n\nBecause the token is an ad hoc service SAS signed with the account key, the only ways to revoke it early are to wait for expiry or rotate the key. Using a stored access policy or a user delegation SAS gives easier revocation.\n\nKey concept: read SAS fields carefully: sr = scope, sp = permissions, spr = protocol, st/se = time window.",
+          "refs": [
+            {
+              "title": "Grant limited access to Azure Storage resources using shared access signatures (SAS)",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-sas-overview"
+            },
+            {
+              "title": "Create a service SAS",
+              "url": "https://learn.microsoft.com/en-us/rest/api/storageservices/create-service-sas"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q013",
+          "type": "multi",
+          "domain": "storage",
+          "skill": "Configure access to storage",
+          "difficulty": 3,
+          "select": 2,
+          "stem": "To meet a security baseline, you set **Allow storage account key access** to **Disabled** on a storage account named **stclaims01** (the `allowSharedKeyAccess` property is `false`).\n\nWhich two methods can applications still use to access blobs in stclaims01? Each correct answer presents a complete solution.\n\nNOTE: Each correct selection is worth one point.",
+          "options": [
+            {
+              "id": "A",
+              "text": "A user delegation SAS that is signed with a user delegation key obtained by using Microsoft Entra credentials"
+            },
+            {
+              "id": "B",
+              "text": "An account SAS signed with key1"
+            },
+            {
+              "id": "C",
+              "text": "A service SAS that references a stored access policy on the container"
+            },
+            {
+              "id": "D",
+              "text": "A managed identity that has the Storage Blob Data Contributor role and requests an OAuth 2.0 token from Microsoft Entra ID"
+            },
+            {
+              "id": "E",
+              "text": "A connection string that contains the account name and key2"
+            }
+          ],
+          "answer": [
+            "A",
+            "D"
+          ],
+          "optionNotes": {
+            "A": "Correct: a user delegation SAS is secured with Microsoft Entra credentials, not the account key, so it keeps working.",
+            "B": "An account SAS is signed with an account key and is rejected when Shared Key authorization is disallowed.",
+            "C": "A service SAS is signed with an account key even when it references a stored access policy, so it's rejected.",
+            "D": "Correct: Microsoft Entra authorization with Azure RBAC data roles is unaffected by disallowing Shared Key.",
+            "E": "A connection string with a key uses Shared Key authorization, which is blocked."
+          },
+          "explanation": "Setting `allowSharedKeyAccess` to **false** makes the storage account reject every request authorized with the **account access keys**. That includes:\n\n- direct Shared Key requests (connection strings with `AccountKey=`),\n- **account SAS** tokens,\n- **service SAS** tokens, with or without a stored access policy, because they're signed with an account key.\n\nRequests authorized through **Microsoft Entra ID** continue to work:\n\n- OAuth 2.0 tokens for users, service principals and **managed identities**, authorized by Azure RBAC data roles such as Storage Blob Data Contributor,\n- **user delegation SAS** tokens, which are signed with a user delegation key that is requested with Microsoft Entra credentials.\n\nBefore disallowing Shared Key, use the storage metrics (filter on the authentication type) to find clients that still use keys, and update tools such as the Azure portal and Storage Explorer to use Microsoft Entra authentication.\n\nKey concept: Shared Key disabled = only Microsoft Entra-based access (OAuth and user delegation SAS) works.",
+          "refs": [
+            {
+              "title": "Prevent Shared Key authorization for an Azure Storage account",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/common/shared-key-authorization-prevent"
+            },
+            {
+              "title": "Create a user delegation SAS",
+              "url": "https://learn.microsoft.com/en-us/rest/api/storageservices/create-user-delegation-sas"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q014",
+          "type": "single",
+          "domain": "storage",
+          "skill": "Configure access to storage",
+          "difficulty": 2,
+          "stem": "Your users are synchronized from on-premises Active Directory Domain Services (AD DS) to Microsoft Entra ID by Microsoft Entra Connect Sync. All user laptops are **Microsoft Entra joined** and are used from home over the internet. The laptops have no network connectivity to the on-premises domain controllers.\n\nYou need users to access an SMB Azure file share named **projects** by using their own identities, with share-level permissions assigned through Azure RBAC. You must **not** deploy domain controllers or any domain service in Azure.\n\nWhich identity source should you enable for the storage account?",
+          "options": [
+            {
+              "id": "A",
+              "text": "On-premises AD DS authentication"
+            },
+            {
+              "id": "B",
+              "text": "Microsoft Entra Domain Services authentication"
+            },
+            {
+              "id": "C",
+              "text": "Microsoft Entra Kerberos"
+            },
+            {
+              "id": "D",
+              "text": "None; mount the share with the storage account key"
+            }
+          ],
+          "answer": [
+            "C"
+          ],
+          "optionNotes": {
+            "A": "AD DS authentication requires clients to reach a domain controller to get Kerberos tickets, which the laptops can't do.",
+            "B": "This requires deploying a Microsoft Entra Domain Services managed domain, which the requirements forbid.",
+            "C": "Correct: Microsoft Entra ID issues the Kerberos tickets, so Entra joined clients don't need line of sight to domain controllers.",
+            "D": "The account key gives full access to the share and doesn't use per-user identities or RBAC."
+          },
+          "explanation": "Azure Files supports three identity sources for SMB:\n\n- **On-premises AD DS**: the storage account is joined to AD DS, and clients get Kerberos tickets from **domain controllers**. Clients need line of sight to a DC.\n- **Microsoft Entra Domain Services**: requires deploying and paying for a managed domain in Azure.\n- **Microsoft Entra Kerberos**: **Microsoft Entra ID issues the Kerberos tickets**, so clients on the internet without DC connectivity can authenticate. It supports hybrid user identities (synchronized from AD DS) on Microsoft Entra joined or hybrid joined devices.\n\nWith Microsoft Entra Kerberos, assign share-level permissions with the RBAC roles **Storage File Data SMB Share Reader/Contributor/Elevated Contributor** (or a default share-level permission), and use Windows ACLs for directory and file permissions.\n\nKey concept: remote, Entra joined clients + synced users + no DCs reachable = Microsoft Entra Kerberos for Azure Files.",
+          "refs": [
+            {
+              "title": "Enable Microsoft Entra Kerberos authentication for hybrid identities on Azure Files",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-identity-auth-hybrid-identities-enable"
+            },
+            {
+              "title": "Overview of Azure Files identity-based authentication options for SMB access",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-active-directory-overview"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q015",
+          "type": "single",
+          "domain": "storage",
+          "skill": "Configure and manage storage accounts",
+          "difficulty": 3,
+          "stem": "A software company stores data for three customers in one general-purpose v2 storage account named **stsaasdata**. Each customer has its own container.\n\nThe contracts require the following:\n\n- Data in each customer's container must be encrypted with a separate key that the company controls in Azure Key Vault, so that one customer's key can be revoked without affecting the others.\n- Every blob that is uploaded to a customer's container must use that customer's key, even if an application doesn't specify an encryption setting.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Enable infrastructure encryption on the storage account."
+            },
+            {
+              "id": "B",
+              "text": "Configure customer-managed keys at the storage account level and create a new key version for each customer."
+            },
+            {
+              "id": "C",
+              "text": "Create one encryption scope per customer that uses a customer-managed key, and set it as the container's default encryption scope with the option to use it for all blobs in the container."
+            },
+            {
+              "id": "D",
+              "text": "Create a disk encryption set for each customer and associate it with the container."
+            }
+          ],
+          "answer": [
+            "C"
+          ],
+          "optionNotes": {
+            "A": "Infrastructure encryption adds a second layer of encryption with platform-managed keys; it doesn't give each customer a separate key.",
+            "B": "Account-level customer-managed keys apply one key to the whole account; key versions aren't per container.",
+            "C": "Correct: encryption scopes provide per-container keys, and enforcing the default scope forces every upload to use it.",
+            "D": "Disk encryption sets are for managed disks, not blob containers."
+          },
+          "explanation": "**Encryption scopes** let you manage encryption at the level of a **container or individual blob**. Each scope can use Microsoft-managed keys or a **customer-managed key** stored in Azure Key Vault or Managed HSM. Revoking or disabling one customer's key makes only the data in that scope inaccessible.\n\nWhen you create a container, you can set a **default encryption scope** and choose to **use this encryption scope for all blobs in the container** (the `preventEncryptionScopeOverride` setting). Uploads that don't specify a scope use the default, and requests that try to specify another scope are rejected. That meets the requirement that every blob uses the customer's key.\n\nAccount-level customer-managed keys cover the entire account with one key. Infrastructure encryption is a double-encryption option for compliance. Disk encryption sets apply to managed disks.\n\nKey concept: different keys for different containers in one account = encryption scopes, enforced as the container default.",
+          "refs": [
+            {
+              "title": "Encryption scopes for Blob storage",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/encryption-scope-overview"
+            },
+            {
+              "title": "Create and manage encryption scopes",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/encryption-scope-manage"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q016",
+          "type": "yesno",
+          "domain": "storage",
+          "skill": "Configure Azure Files and Azure Blob Storage",
+          "difficulty": 2,
+          "stem": "You have an SMB Azure file share named **engineering** in a general-purpose v2 storage account. Windows users map the share as drive **P:**. You plan to protect the share by taking share snapshots every day.\n\nFor each of the following statements, select **Yes** if the statement is true. Otherwise, select **No**.",
+          "statements": [
+            {
+              "text": "A user can restore an earlier version of a file from the Previous Versions tab in File Explorer on drive P:.",
+              "answer": true
+            },
+            {
+              "text": "You can delete the engineering file share and keep its share snapshots for later restore.",
+              "answer": false
+            },
+            {
+              "text": "Each share snapshot stores a full copy of all the data in the share.",
+              "answer": false
+            }
+          ],
+          "explanation": "**Statement 1 – Yes.** Share snapshots of SMB shares are exposed to Windows clients like Volume Shadow Copy snapshots. Users can open **Previous Versions** on a file or folder in the mounted share and restore or copy an earlier version.\n\n**Statement 2 – No.** Share snapshots exist only as long as their base share. You can't delete a share and keep its snapshots; deleting the share deletes the snapshots too (for example, with `--delete-snapshots include`). To protect against accidental share deletion, enable **soft delete for file shares** or apply a resource lock to the storage account.\n\n**Statement 3 – No.** Share snapshots are **incremental**: only data that changed since the previous snapshot is stored, and you pay only for that changed content. Snapshots are read-only. A share supports up to **200** snapshots, which can be kept for up to 10 years. Azure Backup for Azure Files automates the schedule and retention.\n\nKey concept: share snapshots = incremental, read-only, Previous Versions on Windows, and deleted with the share (use share soft delete for that).",
+          "refs": [
+            {
+              "title": "Use Azure Files share snapshots",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/files/storage-snapshots-files"
+            },
+            {
+              "title": "Enable soft delete on Azure file shares",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-prevent-file-share-deletion"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q017",
+          "type": "single",
+          "domain": "storage",
+          "skill": "Configure Azure Files and Azure Blob Storage",
+          "difficulty": 2,
+          "stem": "A storage account has the following lifecycle management policy. Last access time tracking isn't enabled.\n\n```json\n{\n  \"rules\": [\n    {\n      \"enabled\": true,\n      \"name\": \"telemetry-raw\",\n      \"type\": \"Lifecycle\",\n      \"definition\": {\n        \"filters\": {\n          \"blobTypes\": [ \"blockBlob\" ],\n          \"prefixMatch\": [ \"telemetry/raw/\" ]\n        },\n        \"actions\": {\n          \"baseBlob\": {\n            \"tierToCool\":    { \"daysAfterModificationGreaterThan\": 30 },\n            \"tierToArchive\": { \"daysAfterModificationGreaterThan\": 180 },\n            \"delete\":        { \"daysAfterModificationGreaterThan\": 730 }\n          }\n        }\n      }\n    }\n  ]\n}\n```\n\nThe account's default access tier is Hot. The container **telemetry** contains the following block blobs, none of which has an explicitly set tier:\n\n| Blob | Last modified |\n|---|---|\n| raw/2026/05/site1.json | 200 days ago |\n| processed/2026/05/site1.parquet | 200 days ago |\n\nAfter the policy runs, what is the state of the two blobs?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Both blobs are in the Archive tier."
+            },
+            {
+              "id": "B",
+              "text": "raw/2026/05/site1.json is in the Archive tier, and processed/2026/05/site1.parquet is still in the Hot tier."
+            },
+            {
+              "id": "C",
+              "text": "raw/2026/05/site1.json is in the Cool tier, and processed/2026/05/site1.parquet is still in the Hot tier."
+            },
+            {
+              "id": "D",
+              "text": "Both blobs are still in the Hot tier, because prefixMatch must not include the container name."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "The processed blob doesn't match the prefix telemetry/raw/, so the rule ignores it.",
+            "B": "Correct: the raw blob matches the prefix and is older than 180 days, so the least expensive applicable action (archive) applies; the processed blob isn't in scope.",
+            "C": "When several tiering actions apply, the policy applies the least expensive one. At 200 days that's Archive.",
+            "D": "prefixMatch values start with the container name, so telemetry/raw/ is the correct format."
+          },
+          "explanation": "**Filter.** In a lifecycle rule, each `prefixMatch` value **starts with the container name**. `telemetry/raw/` therefore matches blobs in the container *telemetry* whose names start with *raw/*. The blob `processed/...` doesn't match and keeps its inferred Hot tier.\n\n**Actions.** The raw blob was modified 200 days ago, so it meets both `tierToCool` (> 30 days) and `tierToArchive` (> 180 days), but not `delete` (> 730 days). When multiple actions apply to the same blob, lifecycle management applies the **least expensive** action: delete is cheaper than tierToArchive, which is cheaper than tierToCool. The blob moves to **Archive**.\n\nNotes:\n- Policies run once a day, and a new or changed policy can take up to 24 hours to take effect.\n- `daysAfterLastAccessTimeGreaterThan` would require last access time tracking, which isn't enabled, so the rule correctly uses modification time.\n- Archive has a 180-day early deletion period and an offline rehydration process.\n\nKey concept: prefixMatch = container/prefix. If several conditions are met, the least expensive action wins.",
+          "refs": [
+            {
+              "title": "Azure Blob Storage lifecycle management overview",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/lifecycle-management-overview"
+            },
+            {
+              "title": "Configure a lifecycle management policy",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/lifecycle-management-policy-configure"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q018",
+          "type": "match",
+          "domain": "storage",
+          "skill": "Configure Azure Files and Azure Blob Storage",
+          "difficulty": 1,
+          "stem": "You manage a general-purpose v2 storage account that stores block blobs for several workloads. You need to choose the access tier for each workload. Each tier must minimize the total cost for the workload, including any early deletion charges.\n\nWhich access tier should you use for each workload? To answer, drag the appropriate tiers to the correct workloads. Each tier may be used once or not at all.",
+          "reuse": false,
+          "choices": [
+            {
+              "id": "v1",
+              "text": "Hot"
+            },
+            {
+              "id": "v2",
+              "text": "Cool"
+            },
+            {
+              "id": "v3",
+              "text": "Cold"
+            },
+            {
+              "id": "v4",
+              "text": "Archive"
+            }
+          ],
+          "targets": [
+            {
+              "id": "t1",
+              "text": "Product images that the website reads thousands of times every day."
+            },
+            {
+              "id": "t2",
+              "text": "Export files that are read a few times and are deleted 45 days after they are uploaded."
+            },
+            {
+              "id": "t3",
+              "text": "Quarterly backup files that are kept for one year, are rarely read, and must be readable within milliseconds when needed."
+            },
+            {
+              "id": "t4",
+              "text": "Audit records that are kept for 10 years and can be read after a delay of up to 15 hours."
+            }
+          ],
+          "answer": {
+            "t1": "v1",
+            "t2": "v2",
+            "t3": "v3",
+            "t4": "v4"
+          },
+          "explanation": "Online tiers (Hot, Cool, Cold) can be read immediately. Archive is offline and must be rehydrated first.\n\n| Tier | Minimum retention (early deletion) | Typical use |\n|---|---|---|\n| **Hot** | None | Frequently accessed data; lowest access cost |\n| **Cool** | 30 days | Infrequently accessed data kept at least 30 days |\n| **Cold** | 90 days | Rarely accessed data kept at least 90 days, still online |\n| **Archive** | 180 days | Rarely accessed data that tolerates hours of rehydration latency |\n\n- **t1 Hot**: very frequent reads make access costs dominant.\n- **t2 Cool**: files are deleted after 45 days. Cold would incur early deletion charges because 45 < 90 days, so Cool is cheaper overall.\n- **t3 Cold**: kept for a year, rarely read and must be available immediately, so Archive is excluded. Cold has a lower storage price than Cool.\n- **t4 Archive**: 10-year retention with tolerance for delay. Standard-priority rehydration can take up to 15 hours (high priority is usually under 1 hour for objects under 10 GB).\n\nKey concept: match access frequency, retention period (30/90/180 days) and latency tolerance.",
+          "refs": [
+            {
+              "title": "Access tiers for blob data",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/access-tiers-overview"
+            },
+            {
+              "title": "Blob rehydration from the archive tier",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/archive-rehydrate-overview"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q019",
+          "type": "single",
+          "domain": "compute",
+          "skill": "Automate deployment of resources by using Azure Resource Manager (ARM) templates or Bicep files",
+          "difficulty": 2,
+          "stem": "You have the following excerpt from an ARM template.\n\n```json\n\"parameters\": {\n  \"pipCount\": { \"type\": \"int\", \"defaultValue\": 3 }\n},\n\"resources\": [\n  {\n    \"type\": \"Microsoft.Network/publicIPAddresses\",\n    \"apiVersion\": \"2024-05-01\",\n    \"name\": \"[format('pip-web-{0}', copyIndex(1))]\",\n    \"location\": \"[resourceGroup().location]\",\n    \"sku\": { \"name\": \"Standard\" },\n    \"properties\": { \"publicIPAllocationMethod\": \"Static\" },\n    \"copy\": {\n      \"name\": \"pipLoop\",\n      \"count\": \"[parameters('pipCount')]\",\n      \"mode\": \"serial\",\n      \"batchSize\": 1\n    }\n  }\n]\n```\n\nYou deploy the template to a resource group and pass the value **2** for the pipCount parameter.\n\nWhat is the result?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Two public IP addresses named pip-web-1 and pip-web-2 are created one after the other."
+            },
+            {
+              "id": "B",
+              "text": "Two public IP addresses named pip-web-0 and pip-web-1 are created in parallel."
+            },
+            {
+              "id": "C",
+              "text": "Three public IP addresses named pip-web-1, pip-web-2 and pip-web-3 are created, because the default value is used."
+            },
+            {
+              "id": "D",
+              "text": "Two public IP addresses named pip-web-1 and pip-web-2 are created in parallel."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: count is 2, copyIndex(1) starts numbering at 1, and serial mode with batchSize 1 deploys one instance at a time.",
+            "B": "copyIndex(1) adds an offset of 1, so numbering starts at 1, and serial mode prevents parallel deployment.",
+            "C": "A value passed at deployment overrides defaultValue.",
+            "D": "The default copy mode is parallel, but this loop explicitly uses serial mode with a batch size of 1."
+          },
+          "explanation": "The **copy** element deploys multiple instances of a resource:\n\n- `count` comes from the parameter. The supplied value **2** overrides the default of 3.\n- `copyIndex()` returns the zero-based iteration index. `copyIndex(1)` adds an **offset of 1**, so the names are **pip-web-1** and **pip-web-2**.\n- By default, copy loops deploy in **parallel**. `\"mode\": \"serial\"` with `\"batchSize\": 1` deploys the instances **one at a time**, which is useful when resources must not be created simultaneously.\n\nIn Bicep the same loop is `[for i in range(1, pipCount): {...}]` with the `@batchSize(1)` decorator for serial deployment.\n\nKey concept: copyIndex(offset) controls numbering. mode/batchSize controls parallelism.",
+          "refs": [
+            {
+              "title": "Resource iteration in ARM templates",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/templates/copy-resources"
+            },
+            {
+              "title": "ARM template functions - copyIndex",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/templates/template-functions-numeric"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q020",
+          "type": "dropdown",
+          "domain": "compute",
+          "skill": "Automate deployment of resources by using Azure Resource Manager (ARM) templates or Bicep files",
+          "difficulty": 3,
+          "stem": "You are modifying an existing Bicep file named **main.bicep**. The file must create a new resource group named **rg-lift-prod** and then deploy a storage account into it by using an existing module named **storage.bicep**, which declares resources at resource group scope.\n\nHow should you complete the file and the deployment command? To answer, select the appropriate options in the answer area.\n\n```bicep\ntargetScope = '[[1]]'\n\nparam location string = 'swedencentral'\n\nresource rg 'Microsoft.Resources/resourceGroups@2024-03-01' = {\n  name: 'rg-lift-prod'\n  location: location\n}\n\nmodule stg 'modules/storage.bicep' = {\n  name: 'storageDeploy'\n  scope: [[2]]\n  params: {\n    location: location\n  }\n}\n```\n\n```bash\naz deployment [[3]] create --location swedencentral --template-file main.bicep\n```",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "resourceGroup",
+                "subscription",
+                "managementGroup",
+                "tenant"
+              ],
+              "answer": "subscription"
+            },
+            {
+              "id": "2",
+              "options": [
+                "rg",
+                "rg.id",
+                "subscription()",
+                "tenant()"
+              ],
+              "answer": "rg"
+            },
+            {
+              "id": "3",
+              "options": [
+                "group",
+                "sub",
+                "mg"
+              ],
+              "answer": "sub"
+            }
+          ],
+          "explanation": "**Blank 1 – subscription.** A resource group is a subscription-level resource, so a file that creates one must set `targetScope = 'subscription'`. The default scope (`resourceGroup`) can't create resource groups.\n\n**Blank 2 – rg.** The module contains resource-group-scoped resources, so it must be given a resource group scope. Using the symbolic name `rg` sets the scope to the new resource group **and** creates an implicit dependency, so the module waits until the resource group exists. `rg.id` is a string, not a scope object. `subscription()` and `tenant()` are the wrong scopes for the module's resources.\n\n**Blank 3 – sub.** Subscription-scope deployments use `az deployment sub create` (`New-AzSubscriptionDeployment` in PowerShell). They require `--location`, which is where the deployment metadata is stored. `az deployment group create` would need an existing resource group and a resource-group target scope.\n\nKey concept: targetScope must match the deployment command (group/sub/mg/tenant). Use module `scope` to deploy into a different scope, such as a resource group created in the same file.",
+          "refs": [
+            {
+              "title": "Subscription deployments with Bicep files",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/deploy-to-subscription"
+            },
+            {
+              "title": "Bicep modules",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/modules"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q021",
+          "type": "yesno",
+          "domain": "compute",
+          "skill": "Automate deployment of resources by using Azure Resource Manager (ARM) templates or Bicep files",
+          "difficulty": 2,
+          "stem": "A resource group named **rg-app** contains a virtual machine named **vm1** and two storage accounts named **stappa** and **stappb**. No locks exist.\n\nYou have an ARM template named **app.json** that defines **vm1** and **stappa** only. The definitions match the current configuration of those resources.\n\nFor each of the following statements, select **Yes** if the statement is true. Otherwise, select **No**.",
+          "statements": [
+            {
+              "text": "If you run az deployment group create --resource-group rg-app --template-file app.json --mode Complete, stappb is deleted.",
+              "answer": true
+            },
+            {
+              "text": "Running az deployment group what-if with the same template and --mode Complete reports that stappb will be deleted, without changing any resources.",
+              "answer": true
+            },
+            {
+              "text": "If you run az deployment group create --resource-group rg-app --template-file app.json without the --mode parameter, stappb is deleted.",
+              "answer": false
+            }
+          ],
+          "explanation": "**Statement 1 – Yes.** In **Complete** mode, Resource Manager **deletes resources that exist in the resource group but aren't defined in the template**. stappb isn't in app.json, so it's deleted. (Resources protected by a lock wouldn't be deleted.)\n\n**Statement 2 – Yes.** The **what-if** operation previews the changes a deployment would make, such as Create, Delete, Modify, NoChange and Ignore, without deploying anything. With `--mode Complete`, it shows stappb with the change type **Delete**. Running what-if before a complete-mode deployment is the recommended safety check.\n\n**Statement 3 – No.** The default deployment mode is **Incremental**. Resources in the resource group that aren't in the template are left unchanged.\n\nMicrosoft recommends **deployment stacks** over complete mode for managing the lifecycle of a set of resources, but complete mode is still supported for resource group deployments.\n\nKey concept: Incremental (default) = add/update only. Complete = make the resource group match the template, including deletes. Always run what-if first.",
+          "refs": [
+            {
+              "title": "Azure Resource Manager deployment modes",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/templates/deployment-modes"
+            },
+            {
+              "title": "ARM template deployment what-if operation",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/templates/deploy-what-if"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q022",
+          "type": "single",
+          "domain": "compute",
+          "skill": "Create and configure virtual machines",
+          "difficulty": 2,
+          "stem": "Three Windows virtual machines in the **West Europe** region must be moved to the **Sweden Central** region to meet a data residency requirement. The VMs sit behind a public Standard load balancer and use a virtual network and NSGs in the same resource group.\n\nYou need a solution that:\n\n- identifies the dependent resources (NICs, virtual network, NSGs and load balancer) automatically and moves them together with the VMs,\n- lets you run the move, verify the result, and then either commit it or discard it,\n- can optionally delete the source resources after the move.\n\nWhat should you use?",
+          "options": [
+            {
+              "id": "A",
+              "text": "The Azure Resource Manager **Move** operation to move the resource group to a subscription in Sweden Central"
+            },
+            {
+              "id": "B",
+              "text": "**Azure Resource Mover**"
+            },
+            {
+              "id": "C",
+              "text": "**Export template** for the resource group, change the location in the template, and deploy it to Sweden Central"
+            },
+            {
+              "id": "D",
+              "text": "Change the **Location** property of each VM in the Azure portal"
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "A Resource Manager move changes the resource group or subscription, never the region. Subscriptions aren't tied to a region.",
+            "B": "Correct: Resource Mover moves VMs and their network dependencies across regions with validation, dependency resolution, commit or discard, and source cleanup.",
+            "C": "An exported template recreates empty configurations; it doesn't copy disk data and doesn't provide a commit/discard workflow.",
+            "D": "A VM's location can't be changed after creation."
+          },
+          "explanation": "**Azure Resource Mover** is the hub for moving resources **between Azure regions**. It supports Azure VMs and their disks, NICs, availability sets, virtual networks, public IP addresses, NSGs, internal and public load balancers, and Azure SQL databases.\n\nWorkflow: add the resources to a move collection, **validate and resolve dependencies** (move them or map them to existing resources in the target), prepare, **initiate the move**, then **commit** (or **discard**), and finally optionally **delete the source** resources. For VMs, Resource Mover uses Azure Site Recovery replication behind the scenes, so disk data is copied.\n\nNote: public IP addresses are recreated in the target region and don't keep their address values.\n\nThe Resource Manager **move** operation only changes the resource group or subscription. Exported templates don't move disk data. A VM's region is fixed at creation.\n\nKey concept: new resource group or subscription = Resource Manager move. New **region** = Azure Resource Mover (or Site Recovery for VMs).",
+          "refs": [
+            {
+              "title": "What is Azure Resource Mover?",
+              "url": "https://learn.microsoft.com/en-us/azure/resource-mover/overview"
+            },
+            {
+              "title": "Move Azure VMs across regions with Azure Resource Mover",
+              "url": "https://learn.microsoft.com/en-us/azure/resource-mover/tutorial-move-region-virtual-machines"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q023",
+          "type": "single",
+          "domain": "compute",
+          "skill": "Create and configure virtual machines",
+          "difficulty": 3,
+          "stem": "You have a Virtual Machine Scale Set named **vmss-api** that uses **Flexible** orchestration and runs 10 instances behind a Standard load balancer. The upgrade policy is currently **Manual**.\n\nYou regularly update the image reference in the scale set model. You need changes to the model to be applied to the existing instances **automatically**, in batches, so that at least 80 percent of the instances remain healthy during an upgrade.\n\nWhat should you configure?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Set the upgrade policy to **Automatic**."
+            },
+            {
+              "id": "B",
+              "text": "Keep the **Manual** upgrade policy and enable instance protection on 8 instances."
+            },
+            {
+              "id": "C",
+              "text": "Install the **Application Health extension** on the instances and set the upgrade policy to **Rolling** with a maximum batch size of 20 percent."
+            },
+            {
+              "id": "D",
+              "text": "Set the upgrade policy to **Rolling** and rely on the existing load balancer health probe only."
+            }
+          ],
+          "answer": [
+            "C"
+          ],
+          "optionNotes": {
+            "A": "Automatic mode makes no guarantees about order and might take down all instances at the same time.",
+            "B": "Manual mode never updates existing instances automatically; instance protection only excludes instances from upgrades.",
+            "C": "Correct: rolling upgrades update instances in batches and, for Flexible orchestration, require the Application Health extension to monitor health.",
+            "D": "For Flexible orchestration, a rolling upgrade policy requires the Application Health extension; a load balancer probe alone is enough only for Uniform orchestration."
+          },
+          "explanation": "A scale set's **upgrade policy** determines how existing instances are brought up to date with the scale set model (image, size, extensions, data disks):\n\n- **Automatic**: instances are upgraded with no ordering guarantees. All instances might go down together, which suits dev/test.\n- **Manual**: nothing happens to existing instances until you upgrade them yourself. New instances use the latest model.\n- **Rolling**: instances are upgraded in **batches**. Settings include the maximum batch percentage, maximum unhealthy percentages and the pause between batches. It's best for production workloads that need a minimum number of healthy instances.\n\nRolling upgrades need a health signal. With **Flexible orchestration**, the scale set **must use the Application Health extension**. With Uniform orchestration, either a load balancer health probe or the extension can be used.\n\nA maximum batch of 20 percent of 10 instances upgrades 2 at a time, keeping 8 (80 percent) in service.\n\nKey concept: automatic, health-aware, batched model updates = Rolling upgrade policy + health signal (Application Health extension for Flexible).",
+          "refs": [
+            {
+              "title": "Upgrade policy modes for Virtual Machine Scale Sets",
+              "url": "https://learn.microsoft.com/en-us/azure/virtual-machine-scale-sets/virtual-machine-scale-sets-upgrade-policy"
+            },
+            {
+              "title": "Use Application Health extension with Virtual Machine Scale Sets",
+              "url": "https://learn.microsoft.com/en-us/azure/virtual-machine-scale-sets/virtual-machine-scale-sets-health-extension"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q024",
+          "type": "dropdown",
+          "domain": "compute",
+          "skill": "Provision and manage containers in the Azure portal",
+          "difficulty": 2,
+          "stem": "You have an Azure Container Apps app named **ca-tickets** with external HTTP ingress. The app uses the default revision mode, and one revision is active.\n\nYou need to release a new container image as a new revision and send **10 percent** of the traffic to the new revision while the current revision continues to receive **90 percent**. Both revisions must remain active until you decide to switch completely.\n\nHow should you complete the commands? To answer, select the appropriate options in the answer area.\n\n```bash\naz containerapp revision set-mode \\\n  --name ca-tickets --resource-group rg-apps \\\n  --mode [[1]]\n\nOLD_REV=$(az containerapp revision list --name ca-tickets \\\n  --resource-group rg-apps --query \"[?properties.active].name | [0]\" -o tsv)\n\naz containerapp update --name ca-tickets --resource-group rg-apps \\\n  --image crtickets.azurecr.io/tickets:2.0 --revision-suffix v2\n\naz containerapp [[2]] \\\n  --name ca-tickets --resource-group rg-apps \\\n  --revision-weight [[3]]\n```",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "single",
+                "multiple"
+              ],
+              "answer": "multiple"
+            },
+            {
+              "id": "2",
+              "options": [
+                "ingress traffic set",
+                "revision activate",
+                "ingress sticky-sessions set"
+              ],
+              "answer": "ingress traffic set"
+            },
+            {
+              "id": "3",
+              "options": [
+                "$OLD_REV=90 latest=10",
+                "$OLD_REV=10 latest=90",
+                "latest=100"
+              ],
+              "answer": "$OLD_REV=90 latest=10"
+            }
+          ],
+          "explanation": "**Blank 1 – multiple.** In the default **single** revision mode, a new revision automatically receives all traffic and the old revision is deprovisioned when the new one is ready. **Multiple** revision mode keeps several revisions active and lets you split traffic between them. Changing the revision mode is an application-scope change, so it doesn't create a new revision.\n\n**Blank 2 – ingress traffic set.** Traffic splitting is part of the ingress configuration and is set with `az containerapp ingress traffic set`. `revision activate` only activates an inactive revision, and sticky sessions control session affinity.\n\n**Blank 3 – `$OLD_REV=90 latest=10`.** `--revision-weight` takes `revision=weight` pairs that add up to 100. The keyword **latest** refers to the newest revision, here the one created by `az containerapp update` (a revision-scope change because the image changed).\n\nLater, you can move 100 percent to the new revision and deactivate the old one, or use **labels** to give testers a stable URL to a specific revision.\n\nKey concept: canary/blue-green in Container Apps = multiple revision mode + ingress traffic weights.",
+          "refs": [
+            {
+              "title": "Update and deploy changes in Azure Container Apps (revisions)",
+              "url": "https://learn.microsoft.com/en-us/azure/container-apps/revisions"
+            },
+            {
+              "title": "Traffic splitting in Azure Container Apps",
+              "url": "https://learn.microsoft.com/en-us/azure/container-apps/traffic-splitting"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q025",
+          "type": "yesno",
+          "domain": "compute",
+          "skill": "Provision and manage containers in the Azure portal",
+          "difficulty": 2,
+          "stem": "You deploy the following container group to Azure Container Instances by using a YAML file.\n\n| Container | Image | CPU request | Memory request | Port |\n|---|---|---|---|---|\n| web | nginx-based web front end | 1 | 1.5 GB | 80 (exposed on the group's public IP) |\n| logship | log forwarder | 0.5 | 0.5 GB | 24224 (not exposed) |\n\nNo resource limits are specified.\n\nFor each of the following statements, select **Yes** if the statement is true. Otherwise, select **No**.",
+          "statements": [
+            {
+              "text": "The container group is allocated 1.5 CPUs and 2 GB of memory.",
+              "answer": true
+            },
+            {
+              "text": "The web container can send logs to the logship container at localhost:24224.",
+              "answer": true
+            },
+            {
+              "text": "You can deploy the same container group by using Windows container images.",
+              "answer": false
+            }
+          ],
+          "explanation": "**Statement 1 – Yes.** For a multi-container group, Azure Container Instances allocates resources by **adding the resource requests** of all containers: 1 + 0.5 = **1.5 CPUs** and 1.5 + 0.5 = **2 GB**. Without a resource limit, each container's maximum usage equals its request. A container group needs at least 1 CPU and 1 GB in total.\n\n**Statement 2 – Yes.** Containers in a group share a lifecycle, local network and storage volumes, like a Kubernetes pod. They can reach each other on **localhost** on any port, even ports that aren't exposed on the group's IP address. Port numbers must therefore be unique within the group.\n\n**Statement 3 – No.** **Multi-container groups support only Linux containers.** For Windows, ACI supports a single container per group.\n\nMulti-container groups are deployed with a YAML file or an ARM template. The `az container create` flags define a single container.\n\nKey concept: ACI container group = shared host, IP and localhost network; resources = sum of requests; multi-container = Linux only.",
+          "refs": [
+            {
+              "title": "Introduction to container groups in Azure Container Instances",
+              "url": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-container-groups"
+            },
+            {
+              "title": "Deploy a multi-container group using a YAML file",
+              "url": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-multi-container-yaml"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q026",
+          "type": "single",
+          "domain": "compute",
+          "skill": "Create and configure Azure App Service",
+          "difficulty": 3,
+          "stem": "You have a web app named **app-portal** that runs in a Standard S2 App Service plan. The app is integrated with a virtual network named **VNet-Web** by using regional virtual network integration.\n\nYou need to configure backups for app-portal that meet the following requirements:\n\n- A backup runs every 6 hours.\n- Backup files can be downloaded by the operations team.\n- Backups are written to a storage account named **stbackup01** whose firewall allows access only from the integration subnet of VNet-Web.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Rely on the automatic backups that App Service creates for apps in the Standard tier."
+            },
+            {
+              "id": "B",
+              "text": "Configure a custom backup to a container in stbackup01 with a 6-hour schedule, and select **Backup/restore over virtual network integration**."
+            },
+            {
+              "id": "C",
+              "text": "Scale the plan to Premium v3 and create a private endpoint for app-portal in VNet-Web."
+            },
+            {
+              "id": "D",
+              "text": "Configure a custom backup to stbackup01 with a 6-hour schedule and add the outbound IP addresses of app-portal to the firewall of stbackup01."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "Automatic backups run hourly on platform storage; they can't be downloaded or sent to your own storage account.",
+            "B": "Correct: custom backups support schedules, are stored as downloadable blobs, and can reach a firewall-protected account over virtual network integration.",
+            "C": "Premium isn't required, and a private endpoint handles inbound traffic to the app, not the app's outbound backup traffic.",
+            "D": "With the firewall limited to the integration subnet, the backup must travel through the virtual network integration; the backup setting for that must be enabled."
+          },
+          "explanation": "App Service has two backup types, both available in Basic, Standard, Premium and Isolated:\n\n| | Automatic backups | Custom backups |\n|---|---|---|\n| Configuration | None | Storage account + container |\n| Frequency | Hourly, not configurable | Configurable (minimum every 2 hours, up to 12 per day) |\n| Retention | 30 days, fixed | 0–30 days or indefinite |\n| Downloadable | No | Yes, as blobs in your storage account |\n| Over a virtual network | No | Yes |\n\nThe requirements (6-hour schedule, downloadable files, firewall-protected storage) all point to a **custom backup**. Because stbackup01 accepts traffic only from the integration subnet, enable **Backup/restore over virtual network integration** so the backup traffic is routed through the app's virtual network integration. (Linked database backups aren't supported over a virtual network and are being deprecated anyway.)\n\nA private endpoint gives *inbound* private access to the app, which doesn't help outbound backup traffic.\n\nKey concept: custom backups = schedule, retention, downloadable, and the only option for firewall-protected storage via VNet integration.",
+          "refs": [
+            {
+              "title": "Back up and restore your app in Azure App Service",
+              "url": "https://learn.microsoft.com/en-us/azure/app-service/manage-backup"
+            },
+            {
+              "title": "Integrate your app with an Azure virtual network",
+              "url": "https://learn.microsoft.com/en-us/azure/app-service/overview-vnet-integration"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q027",
+          "type": "single",
+          "domain": "network",
+          "skill": "Configure and manage virtual networks in Azure",
+          "difficulty": 2,
+          "stem": "A virtual network named **VNet-Spoke2** has the address space **10.2.0.0/24**, and all its addresses are in use. VNet-Spoke2 is peered with a hub virtual network named **VNet-Hub**. Production VMs in VNet-Spoke2 communicate with VNet-Hub constantly.\n\nYou need to add the address range **10.2.4.0/22** to VNet-Spoke2 so that you can create new subnets. VMs in VNet-Hub must be able to reach the new subnets. Existing traffic must not be interrupted.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Delete the peering, add the address range to VNet-Spoke2, and re-create the peering."
+            },
+            {
+              "id": "B",
+              "text": "Add the address range to VNet-Spoke2, and then sync the peering so that VNet-Hub learns the new range."
+            },
+            {
+              "id": "C",
+              "text": "Create a new virtual network named VNet-Spoke2b with the address range 10.2.4.0/22 and peer it with VNet-Spoke2."
+            },
+            {
+              "id": "D",
+              "text": "Add a user-defined route for 10.2.4.0/22 to the subnets of VNet-Hub with the next hop type Virtual network."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "Deleting the peering interrupts traffic between the hub and the spoke; it isn't needed any more.",
+            "B": "Correct: address spaces of peered virtual networks can be updated in place, followed by a peering sync, without downtime.",
+            "C": "A second spoke peered to VNet-Spoke2 isn't reachable from VNet-Hub, because peering isn't transitive.",
+            "D": "A UDR can't make addresses part of VNet-Spoke2; the address space must be added to the virtual network itself."
+          },
+          "explanation": "You can **add, modify or delete address ranges of a peered virtual network without removing the peering**, and without downtime. After changing the address space, **sync** the peering for each remote peered virtual network (in the portal: Peerings > select the peering > Sync, or with `az network vnet peering sync`). The sync propagates the new address prefixes, so VMs in VNet-Hub can reach subnets created in 10.2.4.0/22.\n\nRequirements:\n- The new range must not overlap the address spaces of peered networks.\n- To remove a range, it must not contain any resources.\n- Microsoft recommends running the sync after each resize operation.\n\nDeleting and re-creating the peering was the old approach and causes an outage. A separate virtual network adds a non-transitive hop. UDRs don't add address space.\n\nKey concept: resize a peered VNet in place, then sync the peering.",
+          "refs": [
+            {
+              "title": "Update the address space for a peered virtual network",
+              "url": "https://learn.microsoft.com/en-us/azure/virtual-network/update-virtual-network-peering-address-space"
+            },
+            {
+              "title": "Virtual network peering",
+              "url": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-peering-overview"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q028",
+          "type": "single",
+          "domain": "network",
+          "skill": "Configure and manage virtual networks in Azure",
+          "difficulty": 2,
+          "stem": "You are deploying six virtual machines that receive inbound SFTP connections from a partner. Each VM needs its own static public IP address. The partner's firewall team will allow a **single contiguous IP range** and will not change the rule when you add more VMs later. You expect to have at most **eight** VMs.\n\nYou need to provide the public IP addresses. The solution must minimize the number of reserved public IP addresses.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Create a /30 public IP address prefix and create Standard public IP addresses from it."
+            },
+            {
+              "id": "B",
+              "text": "Create a /29 public IP address prefix and create Standard public IP addresses from it."
+            },
+            {
+              "id": "C",
+              "text": "Create a /28 public IP address prefix and create Standard public IP addresses from it."
+            },
+            {
+              "id": "D",
+              "text": "Create a NAT gateway with eight public IP addresses and associate it with the VM subnet."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "A /30 prefix contains only 4 addresses, which isn't enough for six VMs.",
+            "B": "Correct: a /29 prefix reserves 8 contiguous addresses, enough for the maximum of eight VMs.",
+            "C": "A /28 prefix reserves 16 addresses, twice as many as needed.",
+            "D": "A NAT gateway provides outbound connectivity only; the partner initiates inbound connections."
+          },
+          "explanation": "A **public IP address prefix** reserves a **contiguous range** of static public IP addresses in a region. You create Standard SKU public IP addresses from the prefix and associate them with VMs, load balancers or gateways. The partner can allow the whole range with **one firewall rule**, and addresses you add later come from the same range.\n\nIPv4 prefix sizes (Microsoft-owned): **/28 = 16**, **/29 = 8**, **/30 = 4**, **/31 = 2** addresses. The full prefix counts against your public IP quota even before addresses are created, and the size can't be changed after creation. The smallest prefix that fits eight VMs is **/29**.\n\nNAT gateway is for outbound traffic only. Inbound SFTP requires public IPs on the VMs or a load balancer.\n\nKey concept: contiguous, predictable public IPs for allowlists = public IP prefix; size it to the maximum you need.",
+          "refs": [
+            {
+              "title": "Azure public IP address prefix",
+              "url": "https://learn.microsoft.com/en-us/azure/virtual-network/ip-services/public-ip-address-prefix"
+            },
+            {
+              "title": "Create, change, or delete a public IP address prefix",
+              "url": "https://learn.microsoft.com/en-us/azure/virtual-network/ip-services/manage-public-ip-address-prefix"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q029",
+          "type": "yesno",
+          "domain": "network",
+          "skill": "Configure and manage virtual networks in Azure",
+          "difficulty": 3,
+          "stem": "A virtual network named **VNet-App** has the address space **10.1.0.0/16** and contains the subnets **snet-web** (10.1.1.0/24), **snet-db** (10.1.2.0/24) and **snet-batch** (10.1.3.0/24). VNet-App is peered with a hub virtual network (10.0.0.0/16) that contains a network virtual appliance (NVA) with the private IP address **10.0.0.4** and IP forwarding enabled.\n\nThe following route table is associated with **snet-web** only.\n\n| Route name | Address prefix | Next hop type | Next hop IP address |\n|---|---|---|---|\n| to-internet | 0.0.0.0/0 | Virtual appliance | 10.0.0.4 |\n| block-db | 10.1.2.0/24 | None | – |\n\nFor each of the following statements, select **Yes** if the statement is true. Otherwise, select **No**.",
+          "statements": [
+            {
+              "text": "Traffic from a VM in snet-web to 10.1.2.10 is dropped.",
+              "answer": true
+            },
+            {
+              "text": "Traffic from a VM in snet-web to 10.1.3.20 is sent to the NVA.",
+              "answer": false
+            },
+            {
+              "text": "Traffic from a VM in snet-web to a public IP address on the internet is sent to the NVA.",
+              "answer": true
+            }
+          ],
+          "explanation": "Azure selects a route by **longest prefix match**. If a user-defined route and a system route have the same prefix, the UDR wins.\n\nRoutes in effect for snet-web:\n- System: 10.1.0.0/16 → Virtual network (VNet-App address space)\n- System: 10.0.0.0/16 → VNet peering\n- UDR: 10.1.2.0/24 → **None**\n- UDR: 0.0.0.0/0 → Virtual appliance 10.0.0.4 (replaces the system default route to the internet)\n\n**Statement 1 – Yes.** 10.1.2.10 matches both 10.1.0.0/16 and 10.1.2.0/24. The /24 is more specific, and next hop **None** drops the traffic.\n\n**Statement 2 – No.** 10.1.3.20 matches 10.1.0.0/16 (system, Virtual network) and 0.0.0.0/0 (UDR). The /16 is more specific, so traffic goes directly within the VNet. To force intra-VNet traffic through the NVA, you would need a UDR for 10.1.3.0/24 (or 10.1.0.0/16) with next hop Virtual appliance.\n\n**Statement 3 – Yes.** Internet destinations match only 0.0.0.0/0, which the UDR sends to the NVA.\n\nUse **Effective routes** on a NIC or Network Watcher **Next hop** to confirm the selected route.\n\nKey concept: longest prefix wins; a 0.0.0.0/0 UDR doesn't override the more specific VNet system route.",
+          "refs": [
+            {
+              "title": "Virtual network traffic routing",
+              "url": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-udr-overview"
+            },
+            {
+              "title": "Diagnose a virtual machine routing problem",
+              "url": "https://learn.microsoft.com/en-us/azure/virtual-network/diagnose-network-routing-problem"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q030",
+          "type": "single",
+          "domain": "network",
+          "skill": "Configure secure access to virtual networks",
+          "difficulty": 3,
+          "stem": "An Azure SQL logical server has a private endpoint in a subnet named **snet-pe** (10.5.9.0/24). An NSG named **nsg-pe** is associated with snet-pe. nsg-pe contains an inbound rule with priority 100 that **denies** TCP port 1433 from the developer subnet **snet-dev** (10.5.20.0/24) to 10.5.9.0/24.\n\nVMs in snet-dev can still connect to the private endpoint on port 1433. Subnet settings for snet-pe show **Network policy for private endpoints: Disabled**.\n\nYou need nsg-pe to control traffic to the private endpoint.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Associate nsg-pe with the network interface of the private endpoint."
+            },
+            {
+              "id": "B",
+              "text": "Enable private endpoint network policies for **network security groups** on snet-pe."
+            },
+            {
+              "id": "C",
+              "text": "Add an outbound deny rule to nsg-pe for TCP 1433 to snet-dev."
+            },
+            {
+              "id": "D",
+              "text": "Change the priority of the deny rule to 4096."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "You can't associate an NSG with the network interface of a private endpoint.",
+            "B": "Correct: NSG rules apply to private endpoints only when network policies are enabled for NSGs on the subnet.",
+            "C": "The traffic is inbound to the private endpoint; the inbound rule is correct but isn't being enforced.",
+            "D": "A higher number means a lower priority, and priority isn't the problem; the rule is ignored entirely."
+          },
+          "explanation": "By default, **network policies are disabled for private endpoints** in a subnet. In that state, NSG rules and UDRs on the subnet don't apply to private endpoint traffic (they still apply to other resources in the subnet). That's why the deny rule has no effect.\n\nEnable network policies on the subnet that hosts the private endpoint. The `privateEndpointNetworkPolicies` property supports **Disabled**, **NetworkSecurityGroupEnabled**, **RouteTableEnabled** and **Enabled** (both). In the portal, select *Network security groups* under **Network policy for private endpoints**. In Azure CLI, `az network vnet subnet update --disable-private-endpoint-network-policies false` enables both.\n\nAfter that, the inbound deny rule in nsg-pe blocks snet-dev from reaching the SQL private endpoint. NSGs can't be attached to a private endpoint's NIC directly.\n\nTip: with route table policies enabled, a UDR must have a prefix at least as specific as the VNet address space to override the /32 route that a private endpoint injects.\n\nKey concept: NSGs and UDRs affect private endpoints only when private endpoint network policies are enabled on the subnet.",
+          "refs": [
+            {
+              "title": "Manage network policies for private endpoints",
+              "url": "https://learn.microsoft.com/en-us/azure/private-link/disable-private-endpoint-network-policy"
+            },
+            {
+              "title": "What is a private endpoint?",
+              "url": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q031",
+          "type": "yesno",
+          "domain": "network",
+          "skill": "Configure secure access to virtual networks",
+          "difficulty": 2,
+          "stem": "The subnet **snet-web** contains three VMs. Their network interfaces are members of the following application security groups (ASGs):\n\n| VM | ASG membership |\n|---|---|\n| VM1 | asg-web |\n| VM2 | asg-admin |\n| VM3 | None |\n\nAn NSG associated with snet-web contains the following custom inbound rules. No NSG is associated with the network interfaces.\n\n| Priority | Source | Destination | Port | Protocol | Action |\n|---|---|---|---|---|---|\n| 100 | Internet | asg-web | 443 | TCP | Allow |\n| 200 | asg-admin | asg-web | 22 | TCP | Allow |\n| 300 | VirtualNetwork | Any | Any | Any | Deny |\n\nFor each of the following statements, select **Yes** if the statement is true. Otherwise, select **No**.",
+          "statements": [
+            {
+              "text": "VM2 can connect to VM1 by using SSH.",
+              "answer": true
+            },
+            {
+              "text": "VM3 can connect to VM1 by using SSH.",
+              "answer": false
+            },
+            {
+              "text": "A user on the internet can connect to VM3 on TCP port 443 through a public IP address assigned to VM3.",
+              "answer": false
+            }
+          ],
+          "explanation": "NSG rules are processed in **priority order** (lowest number first), and processing stops at the first match. ASGs let rules target groups of NICs instead of IP addresses. A subnet NSG also filters traffic between VMs in the same subnet.\n\n**Statement 1 – Yes.** VM2 is in asg-admin and VM1 is in asg-web, so rule **200** allows TCP 22 before rule 300 is evaluated.\n\n**Statement 2 – No.** VM3 isn't in asg-admin, so rule 200 doesn't match. Its traffic matches rule **300** (source VirtualNetwork, which includes the subnet), and the traffic is denied.\n\n**Statement 3 – No.** Rule 100 allows HTTPS from the internet only to members of **asg-web**. VM3 isn't a member. No other rule allows internet traffic, so the default rule **DenyAllInBound** (65500) blocks it.\n\nNote that rule 300 also overrides the default rule **AllowVnetInBound** (65000). If the VMs were behind an Azure Load Balancer, the AzureLoadBalancer health probes would still be allowed by default rule 65001, because rule 300 matches only the VirtualNetwork source.\n\nKey concept: evaluate rules in priority order; ASG rules match only NICs that are members of the ASG.",
+          "refs": [
+            {
+              "title": "Network security groups",
+              "url": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview"
+            },
+            {
+              "title": "Application security groups",
+              "url": "https://learn.microsoft.com/en-us/azure/virtual-network/application-security-groups"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q032",
+          "type": "single",
+          "domain": "network",
+          "skill": "Configure name resolution and load balancing",
+          "difficulty": 2,
+          "stem": "The public DNS domain **tailspintravel.com** is hosted by a third-party DNS provider, and you can't move it. You create a public Azure DNS zone named **dev.tailspintravel.com** and add A records for several test websites to it.\n\nUsers on the internet must be able to resolve names such as **www.dev.tailspintravel.com** by using the records in the Azure DNS zone.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "In the third-party tailspintravel.com zone, create NS records named **dev** that point to the four Azure DNS name servers assigned to the dev.tailspintravel.com zone."
+            },
+            {
+              "id": "B",
+              "text": "In the third-party tailspintravel.com zone, create a CNAME record named **dev** that points to the Azure DNS zone."
+            },
+            {
+              "id": "C",
+              "text": "Link the dev.tailspintravel.com zone to a virtual network."
+            },
+            {
+              "id": "D",
+              "text": "At the domain registrar, replace the name servers of tailspintravel.com with the Azure DNS name servers."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: NS records in the parent zone delegate the child zone to Azure DNS.",
+            "B": "A CNAME aliases a single name; it can't delegate a zone, and a CNAME can't coexist with other records for the same name.",
+            "C": "Virtual network links apply to private DNS zones, not public zones, and wouldn't help internet users.",
+            "D": "This would delegate the whole domain to Azure DNS, which isn't allowed; only the child zone should be delegated."
+          },
+          "explanation": "To make a **child zone** hosted in Azure DNS resolvable on the internet, **delegate** it from the parent zone. Create **NS records** with the child's name (here `dev`) in the parent zone, pointing to the name servers that Azure assigned to the child zone (shown on the zone's overview page, for example `ns1-04.azure-dns.com`).\n\nThe parent can be hosted anywhere: in Azure DNS (where you add the NS record set in the parent zone) or, as here, at a third-party provider. Resolvers that query `www.dev.tailspintravel.com` are referred by the parent zone to the Azure name servers, which answer from the child zone.\n\nChanging the registrar's name servers delegates the **whole domain**, which the company can't do. CNAMEs don't delegate zones. Virtual network links are only for Azure Private DNS.\n\nKey concept: parent domain delegation = registrar NS records. Subdomain delegation = NS records for the child in the parent zone.",
+          "refs": [
+            {
+              "title": "Delegate an Azure DNS subdomain",
+              "url": "https://learn.microsoft.com/en-us/azure/dns/delegate-subdomain"
+            },
+            {
+              "title": "Delegation of DNS zones with Azure DNS",
+              "url": "https://learn.microsoft.com/en-us/azure/dns/dns-domain-delegation"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q033",
+          "type": "dropdown",
+          "domain": "network",
+          "skill": "Configure name resolution and load balancing",
+          "difficulty": 2,
+          "stem": "You are configuring a public Standard load balancer named **lb-shop** for a web application that runs on three VMs. The application keeps shopping-cart state in memory, so all requests from a client IP address must go to the same VM, whatever source port or protocol the client uses. A VM must be removed from rotation when the URL **/healthz** on port 80 stops returning HTTP 200.\n\nHow should you complete the commands? To answer, select the appropriate options in the answer area.\n\n```bash\naz network lb probe create --resource-group rg-shop --lb-name lb-shop \\\n  --name probe-web --protocol [[1]] --port 80 --path /healthz\n\naz network lb rule create --resource-group rg-shop --lb-name lb-shop \\\n  --name rule-https --protocol Tcp --frontend-port 443 --backend-port 443 \\\n  --frontend-ip-name fe-shop --backend-pool-name bp-web \\\n  --probe-name probe-web --load-distribution [[2]]\n```",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "Tcp",
+                "Http",
+                "Icmp"
+              ],
+              "answer": "Http"
+            },
+            {
+              "id": "2",
+              "options": [
+                "Default",
+                "SourceIP",
+                "SourceIPProtocol"
+              ],
+              "answer": "SourceIP"
+            }
+          ],
+          "explanation": "**Blank 1 – Http.** An **HTTP** (or HTTPS) health probe sends a GET request to the specified path and marks the instance healthy only when it receives **HTTP 200** within the timeout. A **TCP** probe only checks that the port accepts a connection and can't use a path. ICMP isn't a load balancer probe protocol.\n\n**Blank 2 – SourceIP.** Load-balancing rules support three distribution modes:\n- **Default**: 5-tuple hash (source IP, source port, destination IP, destination port, protocol). New connections from the same client can land on different VMs.\n- **SourceIP** (*Client IP*, 2-tuple): all traffic from a client IP goes to the same VM.\n- **SourceIPProtocol** (*Client IP and protocol*, 3-tuple): affinity per client IP **and** protocol.\n\nThe requirement is \"whatever source port or protocol\", so the 2-tuple **SourceIP** mode is needed.\n\nRemember that session persistence can be broken when the backend pool changes or a VM becomes unhealthy, so storing session state externally is more robust.\n\nKey concept: HTTP probe for application-level health. Distribution mode: Default (5-tuple), SourceIP (2-tuple), SourceIPProtocol (3-tuple).",
+          "refs": [
+            {
+              "title": "Azure Load Balancer distribution modes",
+              "url": "https://learn.microsoft.com/en-us/azure/load-balancer/distribution-mode-concepts"
+            },
+            {
+              "title": "Azure Load Balancer health probes",
+              "url": "https://learn.microsoft.com/en-us/azure/load-balancer/load-balancer-custom-probe-overview"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q034",
+          "type": "single",
+          "domain": "monitor",
+          "skill": "Monitor resources in Azure",
+          "difficulty": 2,
+          "stem": "A Virtual Machine Scale Set named **vmss-render** runs four instances. Users report slow rendering jobs. In Metrics explorer, a chart of the **Percentage CPU** metric for vmss-render with the **Avg** aggregation shows a steady value of about 40 percent.\n\nYou suspect that one instance is overloaded while the others are idle. You need to modify the chart to show the CPU usage of **each instance** as a separate line.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Change the aggregation from Avg to Sum."
+            },
+            {
+              "id": "B",
+              "text": "Apply splitting by the **VMName** dimension."
+            },
+            {
+              "id": "C",
+              "text": "Change the time granularity from 5 minutes to 1 minute."
+            },
+            {
+              "id": "D",
+              "text": "Change the chart type from Line chart to Grid."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "Sum adds the values of all instances into one line; it doesn't separate them.",
+            "B": "Correct: splitting by a dimension draws one line per dimension value, here one per instance.",
+            "C": "Finer granularity shows more data points but still for one aggregated line.",
+            "D": "Changing the chart type doesn't break the series down by instance."
+          },
+          "explanation": "Platform metrics for a scale set are emitted with **dimensions**. Percentage CPU includes the **VMName** dimension, which identifies the instance. In Metrics explorer:\n\n- **Aggregation** (Avg, Min, Max, Sum, Count) combines all values in each time grain into a single number. An average of 40 percent can hide one instance at 100 percent and three at 20 percent.\n- **Splitting** by a dimension draws a **separate line per dimension value**, so you can see which instance is overloaded.\n- **Filtering** by a dimension shows only selected values.\n\nUsing **Max** would reveal that *some* instance is at 100 percent, but not which one. Splitting by VMName shows each instance. You can also pin the chart to a dashboard or create an alert that monitors each dimension value separately.\n\nKey concept: aggregation summarizes; splitting by a dimension breaks a metric into one series per instance, resource or value.",
+          "refs": [
+            {
+              "title": "Use metrics explorer in Azure Monitor (apply splitting)",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/metrics/analyze-metrics"
+            },
+            {
+              "title": "Azure Monitor metrics aggregation and display explained",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/metrics/metrics-aggregation-explained"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q035",
+          "type": "dropdown",
+          "domain": "monitor",
+          "skill": "Monitor resources in Azure",
+          "difficulty": 2,
+          "stem": "Windows VMs send the performance counter **Processor(_Total)\\% Processor Time** to a Log Analytics workspace through a data collection rule. The data is stored in the **Perf** table.\n\nYou need a query that returns, for the last 24 hours, the average CPU of each computer in **15-minute intervals**, keeps only the intervals in which the average is above 80 percent, and displays the result as a line chart over time.\n\nHow should you complete the query? To answer, select the appropriate options in the answer area.\n\n```kusto\nPerf\n| where TimeGenerated > ago(24h)\n| where ObjectName == \"Processor\" and CounterName == \"% Processor Time\" and InstanceName == \"_Total\"\n| [[1]] AvgCPU = avg(CounterValue) by Computer, [[2]]\n| where AvgCPU > 80\n| render [[3]]\n```",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "summarize",
+                "extend",
+                "project"
+              ],
+              "answer": "summarize"
+            },
+            {
+              "id": "2",
+              "options": [
+                "bin(TimeGenerated, 15m)",
+                "TimeGenerated",
+                "ago(15m)"
+              ],
+              "answer": "bin(TimeGenerated, 15m)"
+            },
+            {
+              "id": "3",
+              "options": [
+                "timechart",
+                "piechart",
+                "barchart"
+              ],
+              "answer": "timechart"
+            }
+          ],
+          "explanation": "**Blank 1 – summarize.** Aggregation functions such as `avg()` are used with **summarize**, which groups rows by the columns after `by`. `extend` adds a calculated column per row, and `project` selects columns. Neither aggregates.\n\n**Blank 2 – `bin(TimeGenerated, 15m)`.** `bin()` rounds each timestamp down to a 15-minute bucket, so the average is calculated per computer per interval. Grouping by raw `TimeGenerated` would create a group for almost every sample. `ago(15m)` returns a single point in time and isn't a grouping key.\n\n**Blank 3 – timechart.** `render timechart` draws a line chart with time on the x-axis and one series per computer. A pie chart doesn't show time trends.\n\nThe `where AvgCPU > 80` filter after summarize keeps only intervals above the threshold. A filter before summarize would test raw samples instead of averages.\n\nKey concept: time-series KQL = `summarize agg() by Dimension, bin(TimeGenerated, interval)` then `render timechart`.",
+          "refs": [
+            {
+              "title": "Get started with log queries in Azure Monitor",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/get-started-queries"
+            },
+            {
+              "title": "summarize operator",
+              "url": "https://learn.microsoft.com/en-us/kusto/query/summarize-operator"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q036",
+          "type": "single",
+          "domain": "monitor",
+          "skill": "Monitor resources in Azure",
+          "difficulty": 1,
+          "stem": "You need to create an alert for the **Requests** metric of an App Service web app. Traffic follows a strong daily and weekly pattern: it's high during business hours and low at night and on weekends. Nobody knows which fixed threshold would be appropriate.\n\nThe alert must fire when the number of requests deviates significantly from the usual pattern for that time, and it must adapt automatically as traffic grows.\n\nWhat should you configure?",
+          "options": [
+            {
+              "id": "A",
+              "text": "A metric alert rule with a static threshold of the average daily request count"
+            },
+            {
+              "id": "B",
+              "text": "A metric alert rule that uses **dynamic thresholds**"
+            },
+            {
+              "id": "C",
+              "text": "An activity log alert rule for the web app"
+            },
+            {
+              "id": "D",
+              "text": "An alert processing rule that suppresses notifications at night"
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "A fixed threshold either fires every business day or misses unusual drops at night; it doesn't learn the pattern.",
+            "B": "Correct: dynamic thresholds learn the metric's history, including seasonality, and calculate the expected range automatically.",
+            "C": "Activity log alerts react to control plane events, not to metric values.",
+            "D": "Alert processing rules modify notifications for alerts that already fire; they don't define the condition."
+          },
+          "explanation": "**Dynamic thresholds** in metric alert rules use machine learning to learn a metric's historical behavior, including **hourly, daily and weekly seasonality**, and calculate the expected upper and lower bounds for each point in time. The alert fires when the value goes outside the bounds. You choose the direction (greater than, lower than or both) and the **sensitivity** (high, medium, low), and the thresholds keep adapting as the metric changes.\n\nDynamic thresholds suit metrics where the right threshold is unknown or changes with patterns, and they reduce the need to maintain thresholds for many resources or dimensions.\n\nStatic thresholds can't follow seasonal patterns. Activity log alerts monitor events such as *Delete web app*. Alert processing rules add or suppress action groups for alerts.\n\nKey concept: unknown or seasonal baseline = metric alert with dynamic thresholds.",
+          "refs": [
+            {
+              "title": "Dynamic thresholds in metric alerts",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-dynamic-thresholds"
+            },
+            {
+              "title": "Types of Azure Monitor alerts",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-types"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q037",
+          "type": "single",
+          "domain": "monitor",
+          "skill": "Monitor resources in Azure",
+          "difficulty": 1,
+          "stem": "Three Azure VMs in different virtual networks call an on-premises ERP server at 192.168.50.20 on TCP port 443 through a site-to-site VPN. Users report intermittent slowness.\n\nYou need to **continuously** measure round-trip time and the percentage of failed checks from each VM to the ERP server, keep the history for trend analysis, and receive an alert when latency exceeds 150 ms.\n\nWhich Azure Network Watcher feature should you use?",
+          "options": [
+            {
+              "id": "A",
+              "text": "IP flow verify"
+            },
+            {
+              "id": "B",
+              "text": "Next hop"
+            },
+            {
+              "id": "C",
+              "text": "Connection monitor"
+            },
+            {
+              "id": "D",
+              "text": "Packet capture"
+            }
+          ],
+          "answer": [
+            "C"
+          ],
+          "optionNotes": {
+            "A": "IP flow verify checks once whether NSG rules allow or deny a specific flow; it doesn't measure latency.",
+            "B": "Next hop shows the route a packet would take; it doesn't monitor over time.",
+            "C": "Correct: Connection monitor runs periodic tests from sources to destinations, records latency and failed checks, and supports alerts.",
+            "D": "Packet capture records traffic for a limited time for deep analysis; it doesn't provide continuous latency monitoring or alerts."
+          },
+          "explanation": "**Connection monitor** provides **end-to-end, continuous** connection monitoring for hybrid and Azure deployments. You define test groups with **sources** (Azure VMs or scale sets with the Network Watcher agent extension, or on-premises machines with Azure Monitor Agent) and **destinations** (IP addresses, FQDNs or Azure endpoints), plus **test configurations** (TCP, HTTP or ICMP, frequency, and success thresholds such as checks failed % and round-trip time).\n\nResults are stored in a Log Analytics workspace for trend analysis, emitted as metrics (for example *ChecksFailedPercent* and *RoundTripTimeMs*), and can trigger **metric alerts**. Connection monitor also shows the hop-by-hop topology to help locate the issue.\n\nThe other tools are point-in-time diagnostics: IP flow verify (NSG allow/deny), next hop (routing) and packet capture (traffic capture).\n\nKey concept: ongoing latency/reachability monitoring with alerts = Connection monitor. One-off checks = IP flow verify, next hop, connection troubleshoot.",
+          "refs": [
+            {
+              "title": "Connection monitor overview",
+              "url": "https://learn.microsoft.com/en-us/azure/network-watcher/connection-monitor-overview"
+            },
+            {
+              "title": "What is Azure Network Watcher?",
+              "url": "https://learn.microsoft.com/en-us/azure/network-watcher/network-watcher-overview"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q038",
+          "type": "single",
+          "domain": "monitor",
+          "skill": "Implement backup and recovery",
+          "difficulty": 2,
+          "stem": "A Windows VM named **vm-orders** uses the **Trusted Launch** security type and hosts an order processing application. The VM is not yet protected.\n\nYou need to back up vm-orders by using Azure Backup so that the maximum data loss is **4 hours** during business days. The solution must use a single backup policy.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Create a Recovery Services vault and protect vm-orders with a **Standard** policy that runs once a day."
+            },
+            {
+              "id": "B",
+              "text": "Create a Recovery Services vault and protect vm-orders with an **Enhanced** policy that has an hourly schedule with a 4-hour interval."
+            },
+            {
+              "id": "C",
+              "text": "Create an Azure Backup vault and protect vm-orders with an operational backup policy."
+            },
+            {
+              "id": "D",
+              "text": "Create two Standard policies with different backup times and assign both to vm-orders."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "A Standard policy takes one backup per day, so up to 24 hours of data could be lost.",
+            "B": "Correct: the Enhanced policy supports multiple backups per day (every 4 hours or more often), and it's required for Trusted Launch VMs.",
+            "C": "Azure Backup vaults don't protect Azure VMs; VM backup uses a Recovery Services vault.",
+            "D": "A VM can be associated with only one backup policy at a time."
+          },
+          "explanation": "Azure VM backup offers two policy types in a **Recovery Services vault**:\n\n- **Standard** policy: one scheduled backup per day.\n- **Enhanced** policy: multiple backups per day with an **hourly** schedule (an interval such as 4, 6, 8 or 12 hours within a time window), longer snapshot retention for instant restore, and zone-redundant snapshot tier support. Enhanced policy is **required for Trusted Launch VMs** and other newer VM types.\n\nAn Enhanced policy with a 4-hour interval during business hours meets the 4-hour RPO with a single policy. A VM can be protected by only one policy, and Azure Backup vaults (used for workloads such as Azure Disks, Blobs and PostgreSQL) don't protect VMs.\n\nKey concept: Trusted Launch or more than one backup per day = Enhanced VM backup policy in a Recovery Services vault.",
+          "refs": [
+            {
+              "title": "Back up an Azure VM by using Enhanced policy",
+              "url": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-vms-enhanced-policy"
+            },
+            {
+              "title": "Support matrix for Azure VM backups",
+              "url": "https://learn.microsoft.com/en-us/azure/backup/backup-support-matrix-iaas"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q039",
+          "type": "order",
+          "domain": "monitor",
+          "skill": "Implement backup and recovery",
+          "difficulty": 2,
+          "stem": "A VM named **vm-erp** in the **North Europe** region is replicated to **West Europe** by Azure Site Recovery. Replication is healthy.\n\nYou need to perform a disaster recovery drill that doesn't affect production, then perform an actual failover to West Europe, and finally start replicating the VM back to North Europe so that you can fail back later.\n\nWhich five actions should you perform in sequence? To answer, move the appropriate actions from the list of actions to the answer area and arrange them in the correct order.",
+          "pick": 5,
+          "items": [
+            {
+              "id": "a",
+              "text": "Run a test failover to an isolated virtual network in West Europe."
+            },
+            {
+              "id": "b",
+              "text": "Clean up the test failover."
+            },
+            {
+              "id": "c",
+              "text": "Run a failover to West Europe by using the latest processed recovery point."
+            },
+            {
+              "id": "d",
+              "text": "Commit the failover."
+            },
+            {
+              "id": "e",
+              "text": "Reprotect the VM so that it replicates from West Europe to North Europe."
+            },
+            {
+              "id": "f",
+              "text": "Disable replication for vm-erp."
+            },
+            {
+              "id": "g",
+              "text": "Enable replication for vm-erp again from North Europe to West Europe."
+            }
+          ],
+          "answer": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e"
+          ],
+          "explanation": "The Azure-to-Azure Site Recovery sequence is:\n\n1. **Test failover** to a separate, isolated virtual network. Production keeps running and replication continues, so the drill has no impact.\n2. **Clean up test failover** to delete the test VM and record notes. You must clean up before running another test.\n3. **Failover** to the target region, choosing a recovery point (latest, latest processed, latest app-consistent or custom).\n4. **Commit** the failover. This finalizes the chosen recovery point, and you can no longer change it.\n5. **Reprotect** the VM to start replication in the opposite direction (West Europe → North Europe), which is required before you can fail back.\n\nDisabling replication would remove the protection relationship, and enabling replication again from the source isn't how you reverse direction. Reprotect does that.\n\nKey concept: test → clean up → failover → commit → reprotect (→ fail back → reprotect again).",
+          "refs": [
+            {
+              "title": "Fail over and reprotect Azure VMs between regions",
+              "url": "https://learn.microsoft.com/en-us/azure/site-recovery/azure-to-azure-tutorial-failover-failback"
+            },
+            {
+              "title": "Run a disaster recovery drill for Azure VMs",
+              "url": "https://learn.microsoft.com/en-us/azure/site-recovery/azure-to-azure-tutorial-dr-drill"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q040",
+          "type": "multi",
+          "domain": "monitor",
+          "skill": "Implement backup and recovery",
+          "select": 2,
+          "difficulty": 2,
+          "stem": "You have 12 Recovery Services vaults in three subscriptions. Management wants monthly **Backup reports** that show backup job success rates, protected instances and backup storage consumption across all vaults.\n\nYou create a Log Analytics workspace named **law-backup**.\n\nWhich two additional actions should you perform? Each correct answer presents part of the solution.\n\nNOTE: Each correct selection is worth one point.",
+          "options": [
+            {
+              "id": "A",
+              "text": "Configure a diagnostic setting on each vault that sends the Azure Backup report categories to law-backup in resource-specific mode."
+            },
+            {
+              "id": "B",
+              "text": "Install the Azure Monitor Agent on every protected VM."
+            },
+            {
+              "id": "C",
+              "text": "Open Backup reports in the Azure portal and select law-backup as the workspace."
+            },
+            {
+              "id": "D",
+              "text": "Enable Cross Region Restore on every vault."
+            },
+            {
+              "id": "E",
+              "text": "Change the storage redundancy of every vault to locally redundant storage."
+            }
+          ],
+          "answer": [
+            "A",
+            "C"
+          ],
+          "optionNotes": {
+            "A": "Correct: Backup reports are built from vault diagnostic data that must be sent to a Log Analytics workspace.",
+            "B": "Backup report data comes from the vaults, not from agents on the VMs.",
+            "C": "Correct: after data flows into the workspace, you view the reports and select the workspace (or several workspaces) as the data source.",
+            "D": "Cross Region Restore controls restores in the secondary region; it has no effect on reporting.",
+            "E": "Storage redundancy has nothing to do with reporting and can't be changed after items are protected."
+          },
+          "explanation": "**Backup reports** are Azure Monitor workbooks that read data from **Log Analytics**. To set them up:\n\n1. Create one or more **Log Analytics workspaces** (done).\n2. Configure **diagnostic settings** on each Recovery Services vault (and Backup vault) to send the backup report categories, such as CoreAzureBackup, AddonAzureBackupJobs, AddonAzureBackupPolicy, AddonAzureBackupStorage and AddonAzureBackupProtectedInstance, to the workspace in **resource-specific** mode. An Azure Policy can configure this for all vaults in a scope at scale.\n3. Open **Backup reports** (in the vault or in Resiliency, formerly Azure Business Continuity Center) and select the workspace as the data source. Reports can span vaults, subscriptions, regions and even tenants through Azure Lighthouse.\n\nData can take up to 24 hours to appear after you configure diagnostics.\n\nKey concept: Backup reports = vault diagnostic settings → Log Analytics → Backup reports workbook.",
+          "refs": [
+            {
+              "title": "Configure Azure Backup reports",
+              "url": "https://learn.microsoft.com/en-us/azure/backup/configure-reports"
+            },
+            {
+              "title": "Use diagnostics settings for Recovery Services vaults",
+              "url": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-diagnostic-events"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "kind": "series",
+      "title": "Section 2",
+      "questions": [
+        {
+          "id": "az104-m05-q041",
+          "type": "goal",
+          "series": "s2-a",
+          "domain": "compute",
+          "skill": "Create and configure Azure App Service",
+          "difficulty": 2,
+          "stem": "**Note:** This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution. After you answer a question in this section, you will NOT be able to return to it.\n\nYou have an App Service plan named **asp-crm** that uses the Premium v3 (P1v3) Linux tier in the West Europe region. asp-crm hosts a web app named **app-crm**. app-crm currently isn't integrated with any virtual network.\n\nYou have a virtual network named **VNet-Core** in West Europe with the address space **10.50.0.0/16** and the following subnets:\n\n| Subnet | Address range | Contents |\n|---|---|---|\n| snet-vm | 10.50.1.0/24 | A VM named **api01** (10.50.1.10) that hosts an internal REST API on TCP 8443 |\n| snet-pe | 10.50.2.0/24 | Private endpoints for several Azure services |\n\nThe range 10.50.3.0/24 is unused. No NSGs or route tables are associated with the subnets. api01 has no public IP address and must not be exposed to the internet.\n\nYou need to ensure that code running in app-crm can call the API at https://10.50.1.10:8443.\n\nDoes the solution meet the goal?",
+          "solution": "**Solution:** You create a subnet named **snet-appint** with the address range 10.50.3.0/26 in VNet-Core and enable virtual network integration for app-crm by using snet-appint.",
+          "answer": true,
+          "explanation": "**Yes, this meets the goal.**\n\n**Virtual network integration** gives an App Service app **outbound** access to resources in, or reachable through, a virtual network in the same region. It's supported in Basic, Standard and all Premium tiers, so P1v3 qualifies.\n\nRequirements of the integration subnet:\n- It must be **dedicated** (unused) and is **delegated** to `Microsoft.Web/serverFarms` when you enable integration.\n- It must be at least /28. Microsoft recommends a **/26** so there are enough addresses for scale-out and platform upgrades. Each plan instance uses one address.\n\nAfter integration, app-crm sends private (RFC 1918) traffic into VNet-Core, so calls to 10.50.1.10:8443 reach api01 over the virtual network. api01 needs no public IP, and nothing is exposed to the internet.\n\nKey concept: App Service → private resource in a VNet (outbound) = virtual network integration with a dedicated, delegated subnet.",
+          "refs": [
+            {
+              "title": "Integrate your app with an Azure virtual network",
+              "url": "https://learn.microsoft.com/en-us/azure/app-service/overview-vnet-integration"
+            },
+            {
+              "title": "Enable virtual network integration in Azure App Service",
+              "url": "https://learn.microsoft.com/en-us/azure/app-service/configure-vnet-integration-enable"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q042",
+          "type": "goal",
+          "series": "s2-a",
+          "domain": "compute",
+          "skill": "Create and configure Azure App Service",
+          "difficulty": 2,
+          "stem": "**Note:** This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution. After you answer a question in this section, you will NOT be able to return to it.\n\nYou have an App Service plan named **asp-crm** that uses the Premium v3 (P1v3) Linux tier in the West Europe region. asp-crm hosts a web app named **app-crm**. app-crm currently isn't integrated with any virtual network.\n\nYou have a virtual network named **VNet-Core** in West Europe with the address space **10.50.0.0/16** and the following subnets:\n\n| Subnet | Address range | Contents |\n|---|---|---|\n| snet-vm | 10.50.1.0/24 | A VM named **api01** (10.50.1.10) that hosts an internal REST API on TCP 8443 |\n| snet-pe | 10.50.2.0/24 | Private endpoints for several Azure services |\n\nThe range 10.50.3.0/24 is unused. No NSGs or route tables are associated with the subnets. api01 has no public IP address and must not be exposed to the internet.\n\nYou need to ensure that code running in app-crm can call the API at https://10.50.1.10:8443.\n\nDoes the solution meet the goal?",
+          "solution": "**Solution:** You create a private endpoint for app-crm in snet-pe and register its IP address in a private DNS zone named privatelink.azurewebsites.net that is linked to VNet-Core.",
+          "answer": false,
+          "explanation": "**No, this does not meet the goal.**\n\nA **private endpoint** for a web app provides **inbound** private access: clients in VNet-Core (or connected networks) can reach app-crm on a private IP address, and public access to the app can be disabled. It does nothing for traffic that the app **initiates**. Outbound calls from app-crm still leave from the App Service workers over the public network and can't reach 10.50.1.10.\n\nTo call api01, app-crm needs **virtual network integration** with a dedicated subnet in VNet-Core (or in a peered VNet).\n\nKey concept: private endpoint = inbound to the app. Virtual network integration = outbound from the app. A fully private app often uses both.",
+          "refs": [
+            {
+              "title": "Connect privately to an App Service app using a private endpoint",
+              "url": "https://learn.microsoft.com/en-us/azure/app-service/overview-private-endpoint"
+            },
+            {
+              "title": "App Service networking features",
+              "url": "https://learn.microsoft.com/en-us/azure/app-service/networking-features"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q043",
+          "type": "goal",
+          "series": "s2-a",
+          "domain": "compute",
+          "skill": "Create and configure Azure App Service",
+          "difficulty": 3,
+          "stem": "**Note:** This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution. After you answer a question in this section, you will NOT be able to return to it.\n\nYou have an App Service plan named **asp-crm** that uses the Premium v3 (P1v3) Linux tier in the West Europe region. asp-crm hosts a web app named **app-crm**. app-crm currently isn't integrated with any virtual network.\n\nYou have a virtual network named **VNet-Core** in West Europe with the address space **10.50.0.0/16** and the following subnets:\n\n| Subnet | Address range | Contents |\n|---|---|---|\n| snet-vm | 10.50.1.0/24 | A VM named **api01** (10.50.1.10) that hosts an internal REST API on TCP 8443 |\n| snet-pe | 10.50.2.0/24 | Private endpoints for several Azure services |\n\nThe range 10.50.3.0/24 is unused. No NSGs or route tables are associated with the subnets. api01 has no public IP address and must not be exposed to the internet.\n\nYou need to ensure that code running in app-crm can call the API at https://10.50.1.10:8443.\n\nDoes the solution meet the goal?",
+          "solution": "**Solution:** You enable virtual network integration for app-crm and select the existing subnet **snet-vm**.",
+          "answer": false,
+          "explanation": "**No, this does not meet the goal.**\n\nVirtual network integration requires an **unused, dedicated subnet** that is delegated to `Microsoft.Web/serverFarms`. snet-vm already contains api01's network interface, so it can't be delegated and can't be selected for integration. The configuration fails, and app-crm still can't reach the API.\n\nThe integration subnet can't host VMs or other resources, but it can be in the same virtual network as the resources the app calls. Creating a new subnet from the unused 10.50.3.0/24 range (ideally /26) and integrating with it meets the goal.\n\nKey concept: integration subnet = empty, delegated, used only by App Service plans (one plan per subnet unless multi-plan subnet join is used).",
+          "refs": [
+            {
+              "title": "Integrate your app with an Azure virtual network (subnet requirements)",
+              "url": "https://learn.microsoft.com/en-us/azure/app-service/overview-vnet-integration"
+            },
+            {
+              "title": "Subnet delegation",
+              "url": "https://learn.microsoft.com/en-us/azure/virtual-network/subnet-delegation-overview"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q044",
+          "type": "goal",
+          "series": "s2-b",
+          "domain": "network",
+          "skill": "Configure secure access to virtual networks",
+          "difficulty": 2,
+          "stem": "**Note:** This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution. After you answer a question in this section, you will NOT be able to return to it.\n\nYou have a general-purpose v2 storage account named **stfinance01** in the West Europe region. Public network access for stfinance01 is currently enabled from all networks.\n\nYou have a virtual network named **VNet-Fin** (10.60.0.0/16) in West Europe. VNet-Fin contains a subnet named **snet-app** with application VMs and a subnet named **snet-pe**. VNet-Fin uses Azure-provided DNS and is connected to the head office by a site-to-site VPN. Head office clients use on-premises DNS servers.\n\nYou need to meet the following requirements:\n\n- VMs in snet-app and clients in the head office must access the blob service of stfinance01 over a private IP connection, not over the internet.\n- Public network access to stfinance01 must be **disabled**.\n- Applications must keep using the name stfinance01.blob.core.windows.net.\n\nDoes the solution meet the goal?",
+          "solution": "**Solution:** You enable the **Microsoft.Storage** service endpoint on snet-app and on the GatewaySubnet. On stfinance01, you set Public network access to *Enabled from selected virtual networks and IP addresses* and allow snet-app and GatewaySubnet.",
+          "answer": false,
+          "explanation": "**No, this does not meet the goal.**\n\n**Service endpoints** extend a subnet's identity to the service's **public endpoint** over the Azure backbone. They have three problems here:\n\n- Traffic still goes to the storage account's **public IP address**, so public network access can't be **disabled**. It's only restricted to selected networks.\n- Service endpoints don't extend to **on-premises** traffic through a VPN. Head office traffic would need to use the public endpoint, with on-premises public IP addresses allowed in the firewall.\n- Enabling a service endpoint on GatewaySubnet doesn't make on-premises clients use it.\n\nOnly a **private endpoint**, which gives the storage account a private IP address in VNet-Fin, provides private connectivity from both the VNet and on-premises while public access is disabled.\n\nKey concept: service endpoint = public endpoint, restricted to VNet subnets, Azure-only. Private endpoint = private IP, reachable from peered and on-premises networks.",
+          "refs": [
+            {
+              "title": "Virtual network service endpoints",
+              "url": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-service-endpoints-overview"
+            },
+            {
+              "title": "Use private endpoints for Azure Storage",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-private-endpoints"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q045",
+          "type": "goal",
+          "series": "s2-b",
+          "domain": "network",
+          "skill": "Configure secure access to virtual networks",
+          "difficulty": 3,
+          "stem": "**Note:** This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution. After you answer a question in this section, you will NOT be able to return to it.\n\nYou have a general-purpose v2 storage account named **stfinance01** in the West Europe region. Public network access for stfinance01 is currently enabled from all networks.\n\nYou have a virtual network named **VNet-Fin** (10.60.0.0/16) in West Europe. VNet-Fin contains a subnet named **snet-app** with application VMs and a subnet named **snet-pe**. VNet-Fin uses Azure-provided DNS and is connected to the head office by a site-to-site VPN. Head office clients use on-premises DNS servers.\n\nYou need to meet the following requirements:\n\n- VMs in snet-app and clients in the head office must access the blob service of stfinance01 over a private IP connection, not over the internet.\n- Public network access to stfinance01 must be **disabled**.\n- Applications must keep using the name stfinance01.blob.core.windows.net.\n\nDoes the solution meet the goal?",
+          "solution": "**Solution:** You create a private endpoint for the **blob** subresource of stfinance01 in snet-pe and integrate it with a private DNS zone named **privatelink.blob.core.windows.net** that is linked to VNet-Fin. You deploy an Azure DNS Private Resolver with an inbound endpoint in VNet-Fin and configure a conditional forwarder for **blob.core.windows.net** on the on-premises DNS servers that points to the inbound endpoint. You set Public network access for stfinance01 to **Disabled**.",
+          "answer": true,
+          "explanation": "**Yes, this meets the goal.**\n\n- The **private endpoint** gives the blob service of stfinance01 a private IP address in snet-pe. The traffic stays on private connectivity from VNet-Fin and from the head office over the VPN.\n- **Name resolution in Azure:** when the private endpoint exists, the public name stfinance01.blob.core.windows.net resolves through a CNAME to stfinance01.privatelink.blob.core.windows.net. The private DNS zone linked to VNet-Fin answers with the private IP for VMs that use Azure-provided DNS.\n- **Name resolution on-premises:** on-premises DNS servers can't query Azure-provided DNS (168.63.129.16) directly. The **DNS Private Resolver inbound endpoint** provides a private IP in VNet-Fin that accepts those queries. A conditional forwarder for the **public** zone blob.core.windows.net sends lookups there, and they return the private IP.\n- With **public network access disabled**, all access must use the private endpoint. Applications keep the same FQDN, so no connection strings change.\n\nKey concept: private endpoint + privatelink DNS zone for Azure, + Private Resolver inbound endpoint and conditional forwarder for on-premises.",
+          "refs": [
+            {
+              "title": "Azure private endpoint DNS configuration",
+              "url": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-dns"
+            },
+            {
+              "title": "What is Azure DNS Private Resolver?",
+              "url": "https://learn.microsoft.com/en-us/azure/dns/dns-private-resolver-overview"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q046",
+          "type": "goal",
+          "series": "s2-b",
+          "domain": "network",
+          "skill": "Configure secure access to virtual networks",
+          "difficulty": 2,
+          "stem": "**Note:** This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution. After you answer a question in this section, you will NOT be able to return to it.\n\nYou have a general-purpose v2 storage account named **stfinance01** in the West Europe region. Public network access for stfinance01 is currently enabled from all networks.\n\nYou have a virtual network named **VNet-Fin** (10.60.0.0/16) in West Europe. VNet-Fin contains a subnet named **snet-app** with application VMs and a subnet named **snet-pe**. VNet-Fin uses Azure-provided DNS and is connected to the head office by a site-to-site VPN. Head office clients use on-premises DNS servers.\n\nYou need to meet the following requirements:\n\n- VMs in snet-app and clients in the head office must access the blob service of stfinance01 over a private IP connection, not over the internet.\n- Public network access to stfinance01 must be **disabled**.\n- Applications must keep using the name stfinance01.blob.core.windows.net.\n\nDoes the solution meet the goal?",
+          "solution": "**Solution:** You create a private endpoint for the blob subresource of stfinance01 in snet-pe, integrated with a private DNS zone named privatelink.blob.core.windows.net that is linked to VNet-Fin. On stfinance01, you set Public network access to *Enabled from selected virtual networks and IP addresses* and add the public IP address range of the head office to the firewall.",
+          "answer": false,
+          "explanation": "**No, this does not meet the goal.**\n\nThe VMs in VNet-Fin would use the private endpoint, because the linked private DNS zone resolves the name to the private IP address. But:\n\n- Public network access remains **enabled** (from selected networks), which violates the requirement to disable it.\n- The head office DNS servers still resolve stfinance01.blob.core.windows.net to the **public** IP address, so head office clients connect over the **internet** through the firewall rule for their public IP range, not over the VPN.\n\nTo meet the goal, set public network access to **Disabled** and make on-premises DNS resolve the name to the private endpoint, for example with a conditional forwarder to an Azure DNS Private Resolver inbound endpoint.\n\nKey concept: a private endpoint is only used when the client's DNS returns the private IP. Fix DNS for every client network.",
+          "refs": [
+            {
+              "title": "Azure private endpoint DNS integration scenarios",
+              "url": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-dns-integration"
+            },
+            {
+              "title": "Azure Storage firewall and virtual network rules",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-network-security"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "kind": "case",
+      "caseStudy": "cs1",
+      "title": "Case study: Alpine Ski House",
+      "questions": [
+        {
+          "id": "az104-m05-q047",
+          "type": "dropdown",
+          "domain": "compute",
+          "skill": "Create and configure Azure App Service",
+          "difficulty": 2,
+          "stem": "You need to configure app-booking to meet web requirement W1. You have already created a TXT record named **asuid.book** in the alpineskihouse.com zone that contains the app's custom domain verification ID.\n\nHow should you complete the configuration? To answer, select the appropriate options in the answer area.\n\n```text\nDNS record in alpineskihouse.com:  Name = book, Type = [[1]], Value = app-booking.azurewebsites.net\nCertificate for book.alpineskihouse.com:  [[2]]\nTLS/SSL binding type:  [[3]]\n```",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "CNAME",
+                "A",
+                "MX"
+              ],
+              "answer": "CNAME"
+            },
+            {
+              "id": "2",
+              "options": [
+                "App Service managed certificate",
+                "App Service certificate (purchased)",
+                "Certificate imported from Azure Key Vault"
+              ],
+              "answer": "App Service managed certificate"
+            },
+            {
+              "id": "3",
+              "options": [
+                "SNI SSL",
+                "IP based SSL"
+              ],
+              "answer": "SNI SSL"
+            }
+          ],
+          "explanation": "**Blank 1 – CNAME.** book.alpineskihouse.com is a **subdomain**, so it's mapped with a **CNAME** record that points to the app's default host name. The `asuid.book` TXT record proves domain ownership. An A record is used for apex domains, and its value is an IP address, not a host name. MX records are for email.\n\n**Blank 2 – App Service managed certificate.** The **free** managed certificate is issued and **renewed automatically** by App Service. It's available on Basic tier and higher (asp-booking is P1v3). For a subdomain, the CNAME must point **directly** to `<app>.azurewebsites.net` (or trafficmanager.net), which it does. It doesn't support wildcard certificates, private DNS or export. A purchased App Service certificate and Key Vault certificates aren't free.\n\n**Blank 3 – SNI SSL.** **SNI SSL** bindings are the standard choice and are supported by all modern browsers. **IP based SSL** dedicates an IP address to the binding and is needed only for legacy clients without SNI, so it adds complexity without meeting any requirement.\n\nAfter binding, enable **HTTPS Only** and keep the minimum TLS version at 1.2 or later.\n\nKey concept: subdomain = CNAME + asuid TXT; free auto-renewing cert = App Service managed certificate; bind with SNI SSL.",
+          "refs": [
+            {
+              "title": "Add and manage TLS/SSL certificates in Azure App Service",
+              "url": "https://learn.microsoft.com/en-us/azure/app-service/configure-ssl-certificate"
+            },
+            {
+              "title": "Secure a custom DNS name with a TLS/SSL binding in Azure App Service",
+              "url": "https://learn.microsoft.com/en-us/azure/app-service/configure-ssl-bindings"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q048",
+          "type": "multi",
+          "domain": "compute",
+          "skill": "Provision and manage containers in the Azure portal",
+          "difficulty": 2,
+          "select": 3,
+          "stem": "You need to meet container requirement C1 before you disable the admin user of cralpine.\n\nWhich three actions should you perform? Each correct answer presents part of the solution.\n\nNOTE: Each correct selection is worth one point.",
+          "options": [
+            {
+              "id": "A",
+              "text": "Enable a system-assigned managed identity for ca-liftscan."
+            },
+            {
+              "id": "B",
+              "text": "Assign the **AcrPull** role on cralpine to the managed identity of ca-liftscan."
+            },
+            {
+              "id": "C",
+              "text": "Update the registry configuration of ca-liftscan for cralpine.azurecr.io to authenticate by using the managed identity instead of the admin credentials."
+            },
+            {
+              "id": "D",
+              "text": "Assign the **AcrPush** role on cralpine to the managed identity of ca-liftscan."
+            },
+            {
+              "id": "E",
+              "text": "Enable anonymous pull access on cralpine."
+            },
+            {
+              "id": "F",
+              "text": "Assign the **Contributor** role on RG-Containers to the managed identity of ca-liftscan."
+            }
+          ],
+          "answer": [
+            "A",
+            "B",
+            "C"
+          ],
+          "optionNotes": {
+            "A": "Correct: the container app needs an identity that Microsoft Entra ID can authenticate.",
+            "B": "Correct: AcrPull is the least-privileged role that allows pulling images in a registry that uses RBAC Registry Permissions mode.",
+            "C": "Correct: the app must be told to use the identity for cralpine (for example, az containerapp registry set --identity system); otherwise it keeps using the admin password.",
+            "D": "AcrPush also allows pushing images, which is more than needed.",
+            "E": "Anonymous pull removes authentication altogether, so anyone could pull the images.",
+            "F": "Contributor is a control plane role on the whole resource group and far exceeds pull permissions."
+          },
+          "explanation": "Azure Container Apps can pull images from Azure Container Registry by using a **managed identity**, so no registry passwords are stored:\n\n1. **Enable a managed identity** on ca-liftscan (system-assigned or user-assigned).\n2. **Grant the identity AcrPull** on cralpine. cralpine uses the *RBAC Registry Permissions* mode, in which the classic **AcrPull** role is honored. (In the ABAC-enabled mode, the equivalent would be Container Registry Repository Reader.)\n3. **Configure the app's registry entry** for cralpine.azurecr.io to use the managed identity, for example `az containerapp registry set --name ca-liftscan --resource-group RG-Containers --server cralpine.azurecr.io --identity system`. Remove the stored password secret.\n\nThen disable the admin user with `az acr update --name cralpine --admin-enabled false`. The admin user is a single shared account with push and pull rights and is meant only for testing.\n\nAcrPush and Contributor grant more than pull access, and anonymous pull removes authentication.\n\nKey concept: password-less image pull = managed identity + AcrPull + app registry configured to use the identity.",
+          "refs": [
+            {
+              "title": "Azure Container Apps image pull with managed identity",
+              "url": "https://learn.microsoft.com/en-us/azure/container-apps/managed-identity-image-pull"
+            },
+            {
+              "title": "Azure Container Registry roles and permissions",
+              "url": "https://learn.microsoft.com/en-us/azure/container-registry/container-registry-rbac-built-in-roles-overview"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q049",
+          "type": "single",
+          "domain": "network",
+          "skill": "Configure name resolution and load balancing",
+          "difficulty": 3,
+          "stem": "You need to meet ticketing requirement T1.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Add an inbound rule to nsg-tix with priority 120 that allows TCP port 8080 from the **AzureLoadBalancer** service tag."
+            },
+            {
+              "id": "B",
+              "text": "Change the health probe of ilb-tix from HTTP to TCP on port 8080."
+            },
+            {
+              "id": "C",
+              "text": "Change the priority of the deny rule in nsg-tix from 4000 to 100 and the allow rules to 4001 and 4002."
+            },
+            {
+              "id": "D",
+              "text": "Add an inbound rule to nsg-tix with priority 120 that allows TCP port 8080 from the **Internet** service tag."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: health probes come from 168.63.129.16, represented by the AzureLoadBalancer service tag, which the custom deny rule currently blocks.",
+            "B": "A TCP probe also comes from the AzureLoadBalancer source on port 8080 and would be blocked by the same deny rule.",
+            "C": "Moving the deny rule above the allow rules would block all inbound traffic, including the application traffic.",
+            "D": "The probes don't come from the internet, and allowing the Internet tag would open port 8080 to traffic that must stay blocked."
+          },
+          "explanation": "Azure Load Balancer health probes originate from the platform IP address **168.63.129.16**, which NSGs represent with the **AzureLoadBalancer** service tag. NSGs include the default rule **AllowAzureLoadBalancerInBound** (priority 65001), but the custom rule **4000 Deny Any** in nsg-tix is evaluated first and blocks the probes.\n\nRules 100 and 110 allow traffic from the **VirtualNetwork** tag, which covers the virtual network address space and connected networks, but not the probe source. With every probe failing, ilb-tix marks both instances unhealthy and stops sending new flows to them, so ticket counters can't connect even though the application works locally.\n\nAdding an allow rule for **AzureLoadBalancer** on TCP 8080, with a priority lower than 4000 (for example, 120), restores the probes and load balancing. No other inbound traffic is opened.\n\nTroubleshooting tips: check the load balancer's **Health Probe Status** metric, and use Network Watcher **IP flow verify** with source 168.63.129.16 to confirm that an NSG rule blocks the probe.\n\nKey concept: a custom deny-all rule must be preceded by an allow rule for the AzureLoadBalancer tag when VMs are behind a load balancer.",
+          "refs": [
+            {
+              "title": "Troubleshoot Azure Load Balancer health probe status",
+              "url": "https://learn.microsoft.com/en-us/troubleshoot/azure/load-balancer/load-balancer-troubleshoot-health-probe-status"
+            },
+            {
+              "title": "Azure Load Balancer health probes",
+              "url": "https://learn.microsoft.com/en-us/azure/load-balancer/load-balancer-custom-probe-overview"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q050",
+          "type": "single",
+          "domain": "identity",
+          "skill": "Manage access to Azure resources",
+          "difficulty": 2,
+          "stem": "You need to grant GRP-NorthwindDev access to meet web requirement W2.\n\nWhich role should you assign, and at which scope?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Contributor at the RG-Web scope"
+            },
+            {
+              "id": "B",
+              "text": "Website Contributor at the RG-Web scope"
+            },
+            {
+              "id": "C",
+              "text": "Web Plan Contributor at the RG-Web scope"
+            },
+            {
+              "id": "D",
+              "text": "Website Contributor at the Sub-Resort scope"
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "Contributor also allows changing and scaling the App Service plan and managing any other resource in RG-Web.",
+            "B": "Correct: Website Contributor manages web apps (including deployment and slots) but not web plans, and can't assign roles.",
+            "C": "Web Plan Contributor manages App Service plans, which is exactly what the developers must not do, and doesn't cover the web apps.",
+            "D": "The right role at too broad a scope: it would apply to web apps in every resource group of the subscription."
+          },
+          "explanation": "The built-in **Website Contributor** role lets you manage websites (web apps) but **not web plans** (App Service plans), and it doesn't allow role assignments. It covers `Microsoft.Web/sites/*`, which includes app settings, deployments and **deployment slots** (`sites/slots`).\n\nAssigning it to GRP-NorthwindDev at the **RG-Web** scope meets W2 with least privilege:\n- Developers can deploy code, change configuration and manage the staging slot of app-booking.\n- They can't change or scale asp-booking, because plans are excluded.\n- They can't grant access to others.\n\nRole assignments to a group that contains B2B guests work the same way as for members.\n\nKey concept: App Service delegation = Website Contributor for apps, Web Plan Contributor for plans; scope it to the resource group that contains the apps.",
+          "refs": [
+            {
+              "title": "Azure built-in roles for Web and Mobile",
+              "url": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/web-and-mobile"
+            },
+            {
+              "title": "Understand scope for Azure RBAC",
+              "url": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q051",
+          "type": "single",
+          "domain": "storage",
+          "skill": "Configure and manage storage accounts",
+          "difficulty": 2,
+          "stem": "You need to change the redundancy of stwebcams01 to meet storage requirement S1. The solution must minimize costs.\n\nWhich redundancy option should you use?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Zone-redundant storage (ZRS)"
+            },
+            {
+              "id": "B",
+              "text": "Read-access geo-redundant storage (RA-GRS)"
+            },
+            {
+              "id": "C",
+              "text": "Geo-zone-redundant storage (GZRS)"
+            },
+            {
+              "id": "D",
+              "text": "Read-access geo-zone-redundant storage (RA-GZRS)"
+            }
+          ],
+          "answer": [
+            "D"
+          ],
+          "optionNotes": {
+            "A": "ZRS survives a zone failure but keeps no copy in Switzerland West.",
+            "B": "RA-GRS keeps the primary copy in a single datacenter (LRS), so a zone failure can make the primary unavailable.",
+            "C": "GZRS replicates to Switzerland West, but the secondary can be read only after a failover.",
+            "D": "Correct: ZRS in the primary region plus a readable secondary endpoint in the paired region."
+          },
+          "explanation": "Requirement S1 has two parts:\n\n1. **Zone failure in Switzerland North** → the primary region needs **zone-redundant** replication (ZRS-based options).\n2. **Region outage, read without failover** → the data must be geo-replicated **and** the secondary must be **readable** (read-access, `-secondary` endpoint such as `stwebcams01-secondary.blob.core.windows.net`).\n\nOnly **RA-GZRS** combines both: three synchronous copies across availability zones in the primary region and asynchronous replication to the paired region (Switzerland West), where the data can be read at any time. The booking site can be configured to fall back to the secondary endpoint for reads.\n\n- ZRS: no secondary region.\n- RA-GRS: readable secondary, but the primary is LRS (one datacenter).\n- GZRS: zone + geo, but the secondary isn't readable until a failover.\n\nKey concept: zone + region resilience + read secondary without failover = RA-GZRS.",
+          "refs": [
+            {
+              "title": "Azure Storage redundancy",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-redundancy"
+            },
+            {
+              "title": "Change how a storage account is replicated",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/common/redundancy-migration"
+            }
+          ]
+        },
+        {
+          "id": "az104-m05-q052",
+          "type": "single",
+          "domain": "monitor",
+          "skill": "Implement backup and recovery",
+          "difficulty": 2,
+          "stem": "You need to configure backups for vm-tix1 and vm-tix2 to meet backup requirement B1. The solution must minimize the number of new resources.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Create a Recovery Services vault with locally redundant storage in Switzerland North and a daily backup policy with 30-day retention."
+            },
+            {
+              "id": "B",
+              "text": "Create a Recovery Services vault with geo-redundant storage in Switzerland North, enable **Cross Region Restore**, and create a daily backup policy with 30-day retention."
+            },
+            {
+              "id": "C",
+              "text": "Create a Recovery Services vault with zone-redundant storage in Switzerland North and a daily backup policy with 30-day retention."
+            },
+            {
+              "id": "D",
+              "text": "Create a Recovery Services vault in Switzerland North and another Recovery Services vault in Switzerland West, and back up each VM to both vaults."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "LRS keeps backup data only in Switzerland North, so nothing can be restored in Switzerland West.",
+            "B": "Correct: GRS copies backup data to the paired region, and Cross Region Restore lets you restore there at any time.",
+            "C": "ZRS protects against a zone failure but keeps no copy in Switzerland West.",
+            "D": "A VM can be protected by only one vault, a vault can back up only VMs in its own region, and this adds resources."
+          },
+          "explanation": "Azure VM backups go to a **Recovery Services vault** in the same region as the VMs. The vault's **backup storage redundancy** (LRS, ZRS or GRS) is set before any item is protected.\n\nWith **GRS**, backup data is replicated to the paired region (Switzerland West). On its own, that secondary copy is available only if Microsoft declares a regional disaster. Enabling **Cross Region Restore (CRR)** on the GRS vault lets you restore VMs in the **secondary region at any time**, for drills or during an outage, without waiting for Microsoft. That matches B1 exactly.\n\nA daily Standard (or Enhanced) policy with 30-day retention covers the schedule and retention. One vault is the minimum number of new resources.\n\nNote: CRR can be enabled on an existing GRS vault, but once enabled it can't be disabled.\n\nKey concept: restore in the paired region on your own schedule = GRS vault + Cross Region Restore.",
+          "refs": [
+            {
+              "title": "Create and configure a Recovery Services vault (Cross Region Restore)",
+              "url": "https://learn.microsoft.com/en-us/azure/backup/backup-create-recovery-services-vault"
+            },
+            {
+              "title": "Restore Azure VMs (cross-region restore)",
+              "url": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-arm-restore-vms"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

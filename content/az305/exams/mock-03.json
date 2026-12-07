@@ -1643,59 +1643,63 @@
           "domain": "infra",
           "skill": "Design network solutions",
           "difficulty": 2,
-          "stem": "Wide World Importers is designing load balancing for four applications.\n\nYou need to recommend a load-balancing service for each application.\n\nWhich service should you recommend for each application? To answer, drag the appropriate services to the correct applications. Each service may be used once, more than once, or not at all.",
+          "stem": "Wide World Importers publishes four internet-facing applications. Each application is deployed to several Azure regions, and Azure Traffic Manager directs users to the deployments.\n\nYou need to recommend a Traffic Manager routing method for each application.\n\nWhich routing method should you recommend for each application? To answer, drag the appropriate routing methods to the correct applications. Each routing method may be used once, more than once, or not at all.",
           "reuse": true,
           "choices": [
             {
               "id": "v1",
-              "text": "Azure Front Door"
+              "text": "Priority"
             },
             {
               "id": "v2",
-              "text": "Azure Application Gateway v2"
+              "text": "Weighted"
             },
             {
               "id": "v3",
-              "text": "Azure Traffic Manager"
+              "text": "Performance"
             },
             {
               "id": "v4",
-              "text": "Azure Standard Load Balancer"
+              "text": "Geographic"
+            },
+            {
+              "id": "v5",
+              "text": "MultiValue"
             }
           ],
           "targets": [
             {
               "id": "t1",
-              "text": "A public e-commerce site served from three regions that needs global HTTP acceleration, caching of static content, a WAF and instant failover between regions"
+              "text": "A customer portal where users in the European Union must always be served by the deployment in West Europe to meet data residency rules"
             },
             {
               "id": "t2",
-              "text": "An internal-only HR web app in one region that needs TLS termination, URL path-based routing and a WAF, reachable only from the VNet"
+              "text": "An ordering API where 10 percent of requests must go to a deployment that runs a new release, and the rest to the current release"
             },
             {
               "id": "t3",
-              "text": "A non-HTTP TCP service (a custom binary protocol) deployed in two regions that needs DNS-based priority failover between regions"
+              "text": "A product catalog deployed in three regions where every user must be sent to the deployment with the lowest network latency"
             },
             {
               "id": "t4",
-              "text": "A zone-redundant pool of SQL Server VMs that needs a layer-4 internal frontend IP for an Always On availability group listener"
+              "text": "A partner portal that must use the North Europe deployment and switch to the West Europe deployment only when North Europe is unhealthy"
             }
           ],
           "answer": {
-            "t1": "v1",
+            "t1": "v4",
             "t2": "v2",
             "t3": "v3",
-            "t4": "v4"
+            "t4": "v1"
           },
-          "explanation": "Classify each requirement by **scope** (global or regional) and **layer** (HTTP or not):\n\n| Service | Scope | Layer |\n|---|---|---|\n| **Front Door** | Global | HTTP(S): anycast edge, caching, WAF, fast failover |\n| **Application Gateway v2** | Regional | HTTP(S): path routing, TLS termination, WAF, private frontend |\n| **Traffic Manager** | Global | DNS-based (any protocol) |\n| **Standard Load Balancer** | Regional (plus a global tier) | Layer 4 TCP/UDP |\n\n- The multi-region public site needs global HTTP acceleration, caching and a WAF → **Front Door**.\n- The internal HTTP app with path-based routing and a WAF in one VNet → **Application Gateway v2** with a private frontend IP. Front Door is internet-facing.\n- The non-HTTP protocol across regions → **Traffic Manager**, because DNS-based routing works with any protocol (Front Door is HTTP only).\n- An AG listener for SQL VMs needs a layer-4 internal IP → an internal **Standard Load Balancer** (zone-redundant frontend). Basic SKU is retired.",
+          "explanation": "Traffic Manager answers DNS queries according to the profile's **routing method**:\n\n| Routing method | What it does |\n|---|---|\n| **Priority** | Sends all traffic to the primary endpoint and fails over to the next one in priority order when it is unhealthy |\n| **Weighted** | Distributes traffic across endpoints in proportion to the weights you assign |\n| **Performance** | Sends each user to the endpoint with the lowest network latency from the user's location |\n| **Geographic** | Sends users to a specific endpoint based on the geographic location their DNS query comes from |\n| **MultiValue** | Returns several healthy endpoints (IPv4/IPv6 addresses only) in one DNS response |\n\n- **Data residency for EU users → Geographic.** Each region (for example Europe) is mapped to exactly one endpoint, so EU users always get West Europe. Performance could send them elsewhere if latency changes.\n- **10 percent to a new release → Weighted.** Give the new deployment weight 10 and the current one weight 90. This is the standard pattern for gradual rollouts.\n- **Lowest latency → Performance.** Traffic Manager uses an internet latency table to pick the closest endpoint.\n- **Active/passive failover → Priority.** North Europe gets priority 1 and West Europe priority 2; health probes trigger failover.\n- **MultiValue** is not used: it returns several addresses for the client to choose from and gives no control over which deployment a user reaches.\n\nKey concept: choose the routing method from the requirement — failover (Priority), split traffic (Weighted), latency (Performance), compliance by location (Geographic).",
           "refs": [
+            {
+              "title": "Traffic Manager routing methods",
+              "url": "https://learn.microsoft.com/en-us/azure/traffic-manager/traffic-manager-routing-methods"
+            },
             {
               "title": "Load-balancing options",
               "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/technology-choices/load-balancing-overview"
-            },
-            {
-              "title": "What is Azure Front Door?",
-              "url": "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-overview"
             }
           ]
         },

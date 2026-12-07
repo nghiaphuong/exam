@@ -1,0 +1,2358 @@
+{
+  "id": "az305-mock-06",
+  "cert": "az305",
+  "title": "Mock Exam 6",
+  "caseStudies": [
+    {
+      "id": "cs1",
+      "title": "Consolidated Messenger",
+      "tabs": [
+        {
+          "title": "Overview",
+          "body": "Consolidated Messenger is a parcel delivery company headquartered in Toronto. It operates 70 depots across Canada and employs about 6,000 people, most of them drivers and depot staff.\n\nThe company runs its systems in a datacenter in Mississauga. The lease on the Mississauga datacenter ends in 14 months and will not be renewed. A smaller datacenter in Montreal, which hosts sorting-line control systems, will remain in operation.\n\nConsolidated Messenger will use **Canada Central** as its primary Azure region and **Canada East** for disaster recovery."
+        },
+        {
+          "title": "Existing environment",
+          "body": "**Identity**\n\n- One Active Directory Domain Services (AD DS) forest, synchronized to Microsoft Entra ID by Microsoft Entra Connect Sync with password hash synchronization.\n\n**Mississauga datacenter**\n\n| Workload | Details |\n|---|---|\n| Hyper-V VMs | 180 VMs on Windows Server 2019 Hyper-V hosts, including **DepotTrack**, a three-tier parcel tracking app (web, application and database VMs) that runs on 24 VMs. |\n| ParcelDB | A 5-TB SQL Server 2017 Enterprise instance with three databases. The databases use SQL Server Agent jobs, cross-database queries and Service Broker. Analysts run reporting queries during business hours that slow down parcel scanning. |\n| File shares | Two Windows file servers with 35 TB of SMB shares secured with NTFS permissions. |\n\n**Network**\n\n- Each depot has a local broadband internet connection and an SD-WAN appliance from a vendor that is an Azure Virtual WAN partner.\n- Depots currently reach Mississauga over an MPLS network that will be decommissioned.\n- The Mississauga datacenter has an ExpressRoute circuit at the **Toronto** peering location. The Montreal datacenter has an ExpressRoute circuit at the **Montreal** peering location.\n\n**Depot servers**\n\n- Each depot has one Windows Server mini-server that will remain on-premises. All depot servers are onboarded to Azure Arc."
+        },
+        {
+          "title": "Requirements",
+          "body": "**Migration requirements**\n\n- Rehost the Hyper-V VMs on Azure VMs with minimal per-VM effort. Avoid installing software in the guest operating systems where possible.\n- Move ParcelDB to a PaaS service without code changes. Downtime during database cutover must not exceed 15 minutes.\n- Move the file shares to Azure Files, keeping NTFS permissions and timestamps. Changes made during the migration must be synchronized incrementally before cutover.\n\n**Business requirements**\n\n- Use PaaS services where they do not require application code changes.\n- Offload the analysts' reporting queries from the primary copy of ParcelDB without paying for an additional database.\n\n**Network requirements**\n\n- Depots must connect to Azure and to each other (any-to-any) by using the existing SD-WAN appliances, with automated branch onboarding.\n- All traffic between depots, datacenters and Azure virtual networks, and all internet-bound traffic from Azure, must be inspected by Azure Firewall. The network team does not want to maintain route tables in each spoke.\n- Connectivity between the datacenters and Azure must survive the loss of an entire ExpressRoute peering location.\n\n**Business continuity requirements**\n\n- DepotTrack: RPO of 15 minutes, failover to Canada East, tiered startup, and disaster recovery tests without affecting production.\n- Every Azure VM must be backed up daily, and VMs must be restorable in Canada East if Canada Central is unavailable.\n\n**Monitoring requirements**\n\n- The network operations team must continuously measure latency and packet loss between each depot and the DepotTrack VMs in Azure, and must be alerted when thresholds are exceeded."
+        }
+      ]
+    },
+    {
+      "id": "cs2",
+      "title": "VanArsdel, Ltd.",
+      "tabs": [
+        {
+          "title": "Overview",
+          "body": "VanArsdel, Ltd. is a furniture and home-decor retailer headquartered in Chicago, with stores in North America and Europe.\n\nVanArsdel is building a new e-commerce platform named **HomeCanvas** on Azure. HomeCanvas will run in **East US 2** and **West Europe**. A team of 30 developers builds the platform. The developers are experienced with containers but have no Kubernetes operations experience, and the company does not want to hire a platform team to run clusters."
+        },
+        {
+          "title": "Planned solution",
+          "body": "**Storefront**\n\nA server-side rendered web front end and 14 microservices, all packaged as Linux containers. The services communicate over HTTP and by using Dapr publish/subscribe. Several services must scale based on the length of Azure Service Bus queues. Development and test environments must scale to zero when idle.\n\n**Product imaging**\n\nWhen merchandisers upload product photos to Azure Blob Storage, Python code creates six image renditions. Activity is bursty: thousands of photos arrive after each catalog drop, and then there is no activity for days. The code must access the storage account only through private endpoints.\n\n**Catalog import**\n\nEvery night, a containerized task downloads supplier feeds, updates the catalog for about 40 minutes and then exits.\n\n**Orders**\n\n- Each order produces commands that the fulfillment service processes. Commands for the same order must be processed in sequence, and duplicate commands must be discarded.\n- The inventory, email and loyalty systems each need their own copy of order-placed events, filtered by order type.\n\n**Clickstream**\n\nUp to 80,000 events per second at peak. The analytics team reads the stream with existing Apache Kafka clients and must be able to replay the last seven days.\n\n**Data**\n\nThe product catalog and inventory reservations are stored in Azure Cosmos DB for NoSQL."
+        },
+        {
+          "title": "Requirements",
+          "body": "**Technical requirements**\n\n- Minimize operational overhead. Prefer serverless and managed services.\n- Pay only for compute that is used wherever possible.\n\n**Global access requirements**\n\n- Customers in North America and Europe use one hostname, www.vanarsdel.com.\n- Requests must pass through a web application firewall, and static assets must be cached close to customers.\n- The Container Apps environments are internal and must not have public IP addresses.\n- If one region fails, traffic must move to the other region automatically.\n\n**Data requirements**\n\n- Inventory reservations are written in both regions. Each region must accept writes locally with low latency.\n- If both regions update the same item at the same time, the latest update must win, without custom code.\n\n**Identity requirements**\n\n- Customers must be able to create their own accounts by using an email address or a Google or Facebook account, on branded sign-in pages.\n- VanArsdel has never used Azure AD B2C.\n- Services must not store secrets in code or configuration."
+        }
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "id": "s1",
+      "kind": "standard",
+      "title": "Section 1",
+      "questions": [
+        {
+          "id": "az305-m06-q001",
+          "type": "dropdown",
+          "domain": "identity",
+          "skill": "Design solutions for logging and monitoring",
+          "difficulty": 2,
+          "stem": "Margie's Travel sends all operational logs to one Log Analytics workspace. Three new data sources are being onboarded. Each is ingested through a data collection rule (DCR) into its own DCR-based custom table.\n\n| Data | Usage |\n|---|---|\n| Firewall threat logs | Security analysts run log search alerts every five minutes and use workbooks and insights. |\n| Booking-engine debug logs | Developers query them a few times each month during incident troubleshooting. Queries must return quickly. No alerting is required. |\n| Web proxy audit logs | Kept for seven years for compliance. Read only during an audit. Slow queries are acceptable. |\n\nYou need to recommend a table plan for each table. The solution must minimize cost.\n\nWhat should you recommend? To answer, select the appropriate options in the answer area.\n\n- Firewall threat logs: [[1]]\n- Booking-engine debug logs: [[2]]\n- Web proxy audit logs: [[3]]",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "Analytics",
+                "Basic",
+                "Auxiliary"
+              ],
+              "answer": "Analytics"
+            },
+            {
+              "id": "2",
+              "options": [
+                "Analytics",
+                "Basic",
+                "Auxiliary"
+              ],
+              "answer": "Basic"
+            },
+            {
+              "id": "3",
+              "options": [
+                "Analytics",
+                "Basic",
+                "Auxiliary"
+              ],
+              "answer": "Auxiliary"
+            }
+          ],
+          "explanation": "Log Analytics **table plans** let you pay less for data that you use less.\n\n**Firewall threat logs: Analytics.** This is high-value data for continuous monitoring. Only the Analytics plan supports every alert type, insights and resource-scoped queries, and its query cost is included in the ingestion price. Basic tables support only simple log alerts, and Auxiliary tables support no alerts at all.\n\n**Debug logs: Basic.** Medium-touch troubleshooting data fits the Basic plan. Ingestion is cheaper than Analytics, queries are still performance-optimized and support full KQL, and you pay per query. Because the data is queried only a few times a month, that trade-off is cheaper overall.\n\n**Proxy audit logs: Auxiliary.** Low-touch, verbose compliance data fits the Auxiliary plan. It has the lowest ingestion cost and supports total retention of up to 12 years. Queries are slower and billed per query, which the requirements accept.\n\n**Key concept:** Analytics = monitor and alert, Basic = troubleshoot occasionally, Auxiliary = keep cheaply for audit. All three plans can live in the same workspace.",
+          "refs": [
+            {
+              "title": "Azure Monitor Logs overview: table plans",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-platform-logs"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q002",
+          "type": "single",
+          "domain": "identity",
+          "skill": "Design solutions for logging and monitoring",
+          "difficulty": 2,
+          "stem": "Contoso, Ltd. has 300 Azure VMs in eight subscriptions. Metric alert rules notify the operations team through an action group when CPU or disk thresholds are exceeded.\n\nEvery Saturday from 01:00 to 05:00, the VMs are patched and rebooted, which triggers many alerts. You need to recommend a solution that meets the following requirements:\n\n- Notifications must not be sent during the patch window.\n- Alerts must still fire and be recorded so that they can be reviewed later.\n- The existing alert rules must not be modified.\n- Administrative effort must be minimized.\n\nWhat should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "An alert processing rule scoped to the subscriptions that suppresses action groups on a weekly schedule"
+            },
+            {
+              "id": "B",
+              "text": "An Azure Automation runbook that disables the alert rules at 01:00 and enables them at 05:00"
+            },
+            {
+              "id": "C",
+              "text": "A second action group with no receivers that is assigned to the alert rules during the patch window"
+            },
+            {
+              "id": "D",
+              "text": "An Azure Service Health alert for planned maintenance"
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: alert processing rules can suppress notifications on a recurring schedule across many alert rules while alerts are still created.",
+            "B": "Wrong: disabling the rules stops alerts from firing at all, so nothing is recorded, and the runbook is extra work to maintain.",
+            "C": "Wrong: swapping action groups means modifying every alert rule twice a week.",
+            "D": "Wrong: Service Health reports Azure platform maintenance, not your own patching, and it does not suppress other alerts."
+          },
+          "explanation": "**Alert processing rules** act on alerts after they fire. One rule can apply to a whole scope (subscriptions, resource groups or resources) and can either add action groups or **suppress** them. A rule can have a **recurring schedule**, such as every Saturday 01:00 to 05:00.\n\nWhen the suppression rule is active, the alerts are still created and appear in the alerts view with their full history, but no emails, SMS or webhooks are sent. The alert rules themselves are untouched.\n\nA runbook that disables rules loses the alert records and adds custom automation. Reassigning action groups changes the rules. Service Health alerts are about Microsoft's maintenance, not yours.\n\n**Key concept:** to silence notifications during planned maintenance without changing alert rules, use an alert processing rule with a suppression schedule.",
+          "refs": [
+            {
+              "title": "Alert processing rules",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-processing-rules"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q003",
+          "type": "single",
+          "domain": "identity",
+          "skill": "Design authentication and authorization solutions",
+          "difficulty": 2,
+          "stem": "Fabrikam, Inc. has a Microsoft Entra tenant with Microsoft Entra ID P2 licenses. Users currently sign in with Microsoft Authenticator push notifications for multifactor authentication (MFA).\n\nThe security team has the following requirements:\n\n- Users who hold privileged Microsoft Entra roles must use FIDO2 security keys or Windows Hello for Business when they access the Azure portal and other Azure management endpoints.\n- All other users must be able to continue to use Microsoft Authenticator.\n- The solution must not require a different sign-in process for non-privileged users.\n\nWhat should you include in the recommendation?",
+          "options": [
+            {
+              "id": "A",
+              "text": "A Conditional Access policy that targets the privileged directory roles and the Windows Azure Service Management API, with the grant control Require authentication strength set to Phishing-resistant MFA"
+            },
+            {
+              "id": "B",
+              "text": "Security defaults"
+            },
+            {
+              "id": "C",
+              "text": "Per-user MFA enforced for the privileged users"
+            },
+            {
+              "id": "D",
+              "text": "A Microsoft Entra ID Protection sign-in risk policy that requires MFA for medium and high risk"
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: authentication strengths let a Conditional Access policy require specific methods (phishing-resistant MFA) for selected users and apps only.",
+            "B": "Wrong: security defaults apply one baseline to everybody and cannot require specific MFA methods for specific roles.",
+            "C": "Wrong: per-user MFA is legacy and cannot restrict which methods are accepted, so Authenticator push would still satisfy it.",
+            "D": "Wrong: risk policies react to risky sign-ins. Plain MFA would still accept Authenticator push, and low-risk sign-ins are not covered."
+          },
+          "explanation": "**Conditional Access authentication strengths** define which authentication method combinations satisfy a policy. The built-in **Phishing-resistant MFA** strength accepts FIDO2 security keys, Windows Hello for Business and certificate-based MFA. It does not accept push notifications, SMS or OTP codes.\n\nTargeting the policy at the privileged **directory roles** and at the Azure management app (*Windows Azure Service Management API*) applies the stronger requirement only where it is needed. Everyone else keeps using Authenticator unchanged.\n\nSecurity defaults and per-user MFA can only say \"do MFA\". They cannot say *which* MFA method. ID Protection risk policies are about risk, not method strength.\n\n**Key concept:** when the requirement is \"these users must use these specific methods\", use Conditional Access with an authentication strength.",
+          "refs": [
+            {
+              "title": "Conditional Access authentication strengths",
+              "url": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-authentication-strengths"
+            },
+            {
+              "title": "What is Conditional Access?",
+              "url": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q004",
+          "type": "multi",
+          "domain": "identity",
+          "skill": "Design authentication and authorization solutions",
+          "difficulty": 2,
+          "select": 2,
+          "stem": "Adatum Corporation runs six apps on Azure App Service and Azure Functions. All six apps read blobs from one storage account and query one Azure SQL database.\n\nThe design must meet the following requirements:\n\n- No passwords, keys or client secrets may be stored in app settings, code or Azure Key Vault.\n- The apps must use a single identity so that permissions are granted only once.\n- The identity must continue to exist when apps are deleted and redeployed by the CI/CD pipeline.\n- Permissions must follow the principle of least privilege.\n\nWhich two actions should you recommend? Each correct answer presents part of the solution.\n\nNOTE: Each correct selection is worth one point.",
+          "options": [
+            {
+              "id": "A",
+              "text": "Create one user-assigned managed identity and assign it to all six apps."
+            },
+            {
+              "id": "B",
+              "text": "Enable a system-assigned managed identity on each app."
+            },
+            {
+              "id": "C",
+              "text": "Grant the identity the Storage Blob Data Reader role on the storage account and create a contained database user for it in the database FROM EXTERNAL PROVIDER with read permissions."
+            },
+            {
+              "id": "D",
+              "text": "Register an application in Microsoft Entra ID and store its client secret in Key Vault."
+            },
+            {
+              "id": "E",
+              "text": "Store the storage account access key and a SQL login in App Service app settings."
+            }
+          ],
+          "answer": [
+            "A",
+            "C"
+          ],
+          "optionNotes": {
+            "A": "Correct: a user-assigned managed identity is a standalone resource that can be shared by many apps and survives app deletion.",
+            "B": "Wrong: system-assigned identities are one per app, so permissions must be granted six times, and each identity is deleted with its app.",
+            "C": "Correct: data-plane RBAC on storage and a Microsoft Entra contained user in SQL give least-privilege, secretless access.",
+            "D": "Wrong: a client secret is a secret that has to be stored and rotated, which the requirements forbid.",
+            "E": "Wrong: account keys and SQL passwords are secrets, and an account key grants full access to the account."
+          },
+          "explanation": "**Managed identities** remove secrets entirely: Azure issues tokens to the app, and the app uses them to call Microsoft Entra-protected services.\n\n- A **user-assigned** managed identity is its own Azure resource. You can attach it to many apps, and it keeps its role assignments when apps are deleted and redeployed. This matches *one identity* and *survives redeployment*.\n- A **system-assigned** identity is created with, and deleted with, each app. Six apps means six identities and six sets of permissions.\n\nThen grant only what is needed:\n\n- **Storage Blob Data Reader** (a data-plane role) on the storage account, instead of keys.\n- In Azure SQL Database, `CREATE USER [identity-name] FROM EXTERNAL PROVIDER` and add it to a read role such as **db_datareader**.\n\nApp registrations with secrets, account keys and SQL logins all leave secrets to store and rotate.\n\n**Key concept:** shared identity with independent lifecycle = user-assigned managed identity; per-resource identity tied to the resource = system-assigned.",
+          "refs": [
+            {
+              "title": "Managed identity best practice recommendations",
+              "url": "https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/managed-identity-best-practice-recommendations"
+            },
+            {
+              "title": "What are managed identities for Azure resources?",
+              "url": "https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/overview"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q005",
+          "type": "single",
+          "domain": "identity",
+          "skill": "Design authentication and authorization solutions",
+          "difficulty": 3,
+          "stem": "Wide World Importers uses Azure Application Gateway v2 to publish a web app. The TLS certificate for the HTTPS listener is stored in an Azure key vault that has the following configuration:\n\n- Permission model: Azure role-based access control (RBAC)\n- Public network access: disabled; the vault is reachable through a private endpoint\n\nThe security team requires that the certificate is renewed in Key Vault and picked up by Application Gateway automatically, and that no certificate files are exported or uploaded manually.\n\nWhat should you recommend to allow Application Gateway to retrieve the certificate?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Assign a user-assigned managed identity to the application gateway, grant it the Key Vault Secrets User role on the vault, and reference the versionless secret identifier of the certificate."
+            },
+            {
+              "id": "B",
+              "text": "Enable a system-assigned managed identity on the application gateway and grant it the Key Vault Certificates Officer role."
+            },
+            {
+              "id": "C",
+              "text": "Export the certificate as a PFX file from Key Vault and upload it to the listener each time it is renewed."
+            },
+            {
+              "id": "D",
+              "text": "Create a Key Vault access policy that grants the Application Gateway service principal Get permission on certificates."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: Application Gateway retrieves Key Vault certificates with a user-assigned managed identity. With RBAC, Key Vault Secrets User is the needed role, and a versionless ID enables automatic rotation.",
+            "B": "Wrong: Application Gateway uses a user-assigned managed identity for Key Vault integration, and Certificates Officer is a management role that grants far more than needed.",
+            "C": "Wrong: manual upload is exactly what the security team wants to avoid, and it breaks automatic renewal.",
+            "D": "Wrong: the vault uses the RBAC permission model, so access policies do not apply, and there is no Application Gateway service principal to grant."
+          },
+          "explanation": "Application Gateway v2 can reference certificates stored in Key Vault for HTTPS listeners:\n\n1. Assign a **user-assigned managed identity** to the gateway (only one managed identity can be used per gateway).\n2. Give that identity access to the vault. With the **RBAC** permission model, assign **Key Vault Secrets User**. With the access-policy model, grant *Get* on secrets. The gateway reads the certificate through the secret endpoint, which returns the private key.\n3. Reference the certificate by its **versionless secret identifier**. Gateway instances poll Key Vault every four hours and pick up a renewed version automatically.\n\nBecause public network access is disabled, the gateway reaches the vault through the private endpoint. Link the *privatelink.vaultcore.azure.net* private DNS zone to the gateway's virtual network.\n\n**Key concept:** Application Gateway + Key Vault = user-assigned managed identity + secret read permission + versionless reference.",
+          "refs": [
+            {
+              "title": "TLS termination with Key Vault certificates",
+              "url": "https://learn.microsoft.com/en-us/azure/application-gateway/key-vault-certs"
+            },
+            {
+              "title": "Azure RBAC for Key Vault",
+              "url": "https://learn.microsoft.com/en-us/azure/key-vault/general/rbac-guide"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q006",
+          "type": "match",
+          "domain": "identity",
+          "skill": "Design governance",
+          "difficulty": 2,
+          "reuse": false,
+          "stem": "Northwind Traders is building Azure landing zones. The platform team plans to use Azure Policy to meet the following network and governance requirements.\n\nYou need to recommend a policy effect for each requirement.\n\nWhich effect should you recommend for each requirement? To answer, drag the appropriate effects to the correct requirements. Each effect may be used once or not at all.",
+          "choices": [
+            {
+              "id": "v1",
+              "text": "Deny"
+            },
+            {
+              "id": "v2",
+              "text": "DeployIfNotExists"
+            },
+            {
+              "id": "v3",
+              "text": "Audit"
+            },
+            {
+              "id": "v4",
+              "text": "Modify"
+            },
+            {
+              "id": "v5",
+              "text": "Append"
+            },
+            {
+              "id": "v6",
+              "text": "Disabled"
+            }
+          ],
+          "targets": [
+            {
+              "id": "t1",
+              "text": "Block the creation of public IP addresses in application landing zone subscriptions."
+            },
+            {
+              "id": "t2",
+              "text": "When a private endpoint for Blob Storage is created, automatically register its DNS record in the central privatelink.blob.core.windows.net zone in the connectivity subscription."
+            },
+            {
+              "id": "t3",
+              "text": "Report storage accounts that allow public network access, without blocking any deployments."
+            },
+            {
+              "id": "t4",
+              "text": "Add the CostCenter tag of the resource group to every resource that is created or updated, overwriting a missing value."
+            }
+          ],
+          "answer": {
+            "t1": "v1",
+            "t2": "v2",
+            "t3": "v3",
+            "t4": "v4"
+          },
+          "explanation": "- **Deny** rejects a create or update request that does not comply, so public IP addresses can never be created in the scope.\n- **DeployIfNotExists (DINE)** deploys a related resource after the target resource is created. The Azure landing zone pattern uses DINE to create a **private DNS zone group** on each new private endpoint, which writes the A record into the central private DNS zone. DINE needs a managed identity, and remediation tasks fix existing resources.\n- **Audit** only creates a compliance record. Nothing is blocked.\n- **Modify** adds, replaces or removes tags (and some properties) during create or update, and can remediate existing resources. The built-in *Inherit a tag from the resource group* definitions use Modify.\n\n**Append** adds fields to a request, but Modify is the effect for managing tags, and Append cannot remediate existing resources. **Disabled** turns the policy off.\n\n**Key concept:** block = Deny, report = Audit, add tags = Modify, deploy a companion resource = DeployIfNotExists.",
+          "refs": [
+            {
+              "title": "Azure Policy effect basics",
+              "url": "https://learn.microsoft.com/en-us/azure/governance/policy/concepts/effect-basics"
+            },
+            {
+              "title": "Private Link and DNS integration at scale",
+              "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/private-link-and-dns-integration-at-scale"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q007",
+          "type": "single",
+          "domain": "identity",
+          "skill": "Design governance",
+          "difficulty": 3,
+          "stem": "Tailspin Toys has 180 virtual networks in 40 subscriptions under one management group. Application teams manage the network security groups (NSGs) on their own subnets.\n\nThe central network team has the following requirements:\n\n- Inbound RDP (TCP 3389) and SSH (TCP 22) from the internet must be blocked in every virtual network, including virtual networks created later.\n- Application teams must not be able to override the block, even if they add an NSG rule that allows the traffic.\n- Application teams must keep control of all other NSG rules.\n\nWhat should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Azure Virtual Network Manager with a network group that includes the virtual networks, and a security admin configuration that contains Deny rules for TCP 3389 and 22 from the internet"
+            },
+            {
+              "id": "B",
+              "text": "An Azure Policy definition that denies NSG rules that allow TCP 3389 and 22 from the internet"
+            },
+            {
+              "id": "C",
+              "text": "Azure Firewall in a hub virtual network with a DNAT rule collection"
+            },
+            {
+              "id": "D",
+              "text": "An application security group that all VMs must join"
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: security admin rules are evaluated before NSG rules, and a Deny admin rule stops the traffic regardless of NSGs.",
+            "B": "Wrong: a Deny policy blocks new matching rules, but other routes to exposure remain (for example, rules using ranges or service tags), and it does not cover subnets that have no NSG at all.",
+            "C": "Wrong: a hub firewall only sees traffic routed through it. A VM with a public IP in a spoke would still be reachable directly.",
+            "D": "Wrong: application security groups are only a way to group NICs inside NSG rules. They do not enforce anything by themselves."
+          },
+          "explanation": "**Azure Virtual Network Manager (AVNM)** lets a central team manage networks across subscriptions and management groups. A **network group** can be populated dynamically (for example, by Azure Policy), so new virtual networks join automatically.\n\nA **security admin configuration** deploys **security admin rules** to every virtual network in the network group:\n\n- Security admin rules are evaluated **before** NSG rules.\n- A **Deny** rule ends evaluation, so an NSG rule that allows the port can never re-open it.\n- An **Allow** rule passes the traffic on to the NSGs, so application teams keep control of everything else.\n\nA Deny policy on NSG rule properties is easy to bypass with equivalent rules and does nothing for subnets without NSGs. A hub firewall cannot filter traffic that does not pass through it.\n\n**Key concept:** organization-wide network guardrails that NSG owners cannot override = AVNM security admin rules.",
+          "refs": [
+            {
+              "title": "Security admin rules in Azure Virtual Network Manager",
+              "url": "https://learn.microsoft.com/en-us/azure/virtual-network-manager/concept-security-admins"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q008",
+          "type": "single",
+          "domain": "identity",
+          "skill": "Design authentication and authorization solutions",
+          "difficulty": 2,
+          "stem": "Proseware, Inc. runs microservices on an Azure Kubernetes Service (AKS) cluster. Pods in the *payments* namespace must read secrets from Azure Key Vault and write messages to Azure Service Bus.\n\nThe security team has the following requirements:\n\n- No client secrets or certificates may be stored in Kubernetes secrets or container images.\n- Only pods that use the *payments-sa* Kubernetes service account may obtain the permissions. Other pods on the same nodes must not.\n- The solution must use a supported, current AKS feature.\n\nWhat should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Microsoft Entra Workload ID: enable the OIDC issuer on the cluster, create a user-assigned managed identity, and add a federated identity credential for the payments-sa service account"
+            },
+            {
+              "id": "B",
+              "text": "Grant the cluster kubelet managed identity access to Key Vault and Service Bus"
+            },
+            {
+              "id": "C",
+              "text": "Microsoft Entra pod-managed identity (preview) with an AzureIdentityBinding for the namespace"
+            },
+            {
+              "id": "D",
+              "text": "A service principal whose client secret is stored in a Kubernetes secret mounted into the pods"
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: Workload ID exchanges the service account token for a Microsoft Entra token through a federated credential, so there are no secrets and access is scoped to one service account.",
+            "B": "Wrong: the kubelet identity is shared by every pod on every node, which breaks least privilege.",
+            "C": "Wrong: pod-managed identity is deprecated and replaced by Workload ID.",
+            "D": "Wrong: a client secret in a Kubernetes secret is exactly what the requirements forbid."
+          },
+          "explanation": "**Microsoft Entra Workload ID** for AKS uses **workload identity federation**:\n\n1. The cluster's **OIDC issuer** signs tokens for Kubernetes service accounts.\n2. A **user-assigned managed identity** (or app registration) gets a **federated identity credential** that trusts tokens for one subject, for example `system:serviceaccount:payments:payments-sa`.\n3. Pods that run as that service account exchange their projected token for a Microsoft Entra access token. Pods running as other service accounts cannot.\n\nThen assign roles such as **Key Vault Secrets User** and **Azure Service Bus Data Sender** to the managed identity.\n\nThe kubelet identity is node-wide. Pod-managed identity was deprecated in favor of Workload ID. Secrets in Kubernetes secrets have to be stored and rotated.\n\n**Key concept:** AKS pod-level, secretless access to Azure = Workload ID (federated credential on a managed identity).",
+          "refs": [
+            {
+              "title": "Use Microsoft Entra Workload ID with AKS",
+              "url": "https://learn.microsoft.com/en-us/azure/aks/workload-identity-overview"
+            },
+            {
+              "title": "Workload identity federation",
+              "url": "https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q009",
+          "type": "single",
+          "domain": "data",
+          "skill": "Design data storage solutions for relational data",
+          "difficulty": 2,
+          "stem": "Coho Winery is moving a self-managed PostgreSQL 16 database from on-premises servers to Azure. The database supports an online ordering app in the Azure region East US 2.\n\nThe design must meet the following requirements:\n\n- If an availability zone fails, the database must fail over automatically with no data loss.\n- A read-only copy of the database must exist in Central US for reporting and for disaster recovery.\n- Patching, backups and failover must be managed by Azure.\n- The app must keep using standard PostgreSQL drivers and extensions without code changes.\n\nWhat should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Azure Database for PostgreSQL flexible server with zone-redundant high availability and a cross-region read replica in Central US"
+            },
+            {
+              "id": "B",
+              "text": "Azure Database for PostgreSQL flexible server with same-zone high availability and geo-redundant backup"
+            },
+            {
+              "id": "C",
+              "text": "PostgreSQL on Azure VMs in two availability zones with Patroni, and log shipping to a VM in Central US"
+            },
+            {
+              "id": "D",
+              "text": "Azure Cosmos DB for NoSQL with multi-region writes"
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: zone-redundant HA keeps a synchronous standby in another zone with automatic failover and zero data loss, and a read replica provides a readable copy in another region.",
+            "B": "Wrong: same-zone HA puts the standby in the same zone, so a zone outage takes down both servers, and backups are not a readable copy.",
+            "C": "Wrong: it works technically, but you would manage patching, backups and failover yourself.",
+            "D": "Wrong: this is a different data model and API, so the app would need to be rewritten."
+          },
+          "explanation": "**Azure Database for PostgreSQL flexible server** is the managed PostgreSQL service that keeps community PostgreSQL compatibility.\n\n- **Zone-redundant high availability** places a hot standby in a different availability zone and replicates **synchronously**. If the primary or its zone fails, the service fails over automatically to the standby with **zero data loss**. The connection endpoint stays the same.\n- **Same-zone HA** protects against server failures but not zone failures.\n- **Read replicas**, including **cross-region** replicas, use asynchronous replication. They provide read-only copies for reporting and can be promoted for disaster recovery.\n\nRunning PostgreSQL yourself on VMs means you own patching, backup and failover tooling. Cosmos DB for NoSQL is not PostgreSQL.\n\n**Key concept:** zone failure with no data loss = zone-redundant HA (synchronous). Regional DR or reporting copy = cross-region read replica (asynchronous).",
+          "refs": [
+            {
+              "title": "High availability in Azure Database for PostgreSQL",
+              "url": "https://learn.microsoft.com/en-us/azure/postgresql/high-availability/concepts-high-availability"
+            },
+            {
+              "title": "Read replicas in Azure Database for PostgreSQL",
+              "url": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-read-replicas"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q010",
+          "type": "dropdown",
+          "domain": "data",
+          "skill": "Design data storage solutions for relational data",
+          "difficulty": 2,
+          "stem": "Woodgrove Insurance is designing data protection for a claims database in Azure SQL Database. The database has the following requirements:\n\n| Requirement | Detail |\n|---|---|\n| R1 | Policy holders' national ID numbers must be encrypted in client apps so that database administrators can never see the plaintext values. |\n| R2 | Call-center staff must see only the last four digits of a phone number. The app must not change. |\n| R3 | Data at rest must be encrypted with a key that Woodgrove creates and can revoke. |\n| R4 | Auditors must be able to cryptographically verify that rows in the Payments table were not tampered with, even by privileged users. |\n\nYou need to recommend a feature for each requirement.\n\nWhat should you recommend? To answer, select the appropriate options in the answer area.\n\n- R1: [[1]]\n- R2: [[2]]\n- R3: [[3]]\n- R4: [[4]]",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "Always Encrypted",
+                "Dynamic data masking",
+                "Transparent data encryption (TDE) with a customer-managed key",
+                "Ledger tables"
+              ],
+              "answer": "Always Encrypted"
+            },
+            {
+              "id": "2",
+              "options": [
+                "Always Encrypted",
+                "Dynamic data masking",
+                "Transparent data encryption (TDE) with a customer-managed key",
+                "Ledger tables"
+              ],
+              "answer": "Dynamic data masking"
+            },
+            {
+              "id": "3",
+              "options": [
+                "Always Encrypted",
+                "Dynamic data masking",
+                "Transparent data encryption (TDE) with a customer-managed key",
+                "Ledger tables"
+              ],
+              "answer": "Transparent data encryption (TDE) with a customer-managed key"
+            },
+            {
+              "id": "4",
+              "options": [
+                "Always Encrypted",
+                "Dynamic data masking",
+                "Transparent data encryption (TDE) with a customer-managed key",
+                "Ledger tables"
+              ],
+              "answer": "Ledger tables"
+            }
+          ],
+          "explanation": "**R1 – Always Encrypted.** Columns are encrypted and decrypted by the client driver. The column master key is held outside the database (for example, in Key Vault), so DBAs and the database engine see only ciphertext.\n\n**R2 – Dynamic data masking.** A masking rule (for example, a partial mask that shows the last four digits) is applied to query results for users without the UNMASK permission. The stored data and the app do not change. Masking is not encryption, so it is not suitable for R1.\n\n**R3 – TDE with a customer-managed key (BYOK).** TDE encrypts the database, logs and backups at rest. With a key in Key Vault or Managed HSM, Woodgrove controls the key and can revoke access, which makes the database inaccessible.\n\n**R4 – Ledger tables.** Ledger keeps a cryptographic hash chain of every change. Database digests can be stored in immutable storage, and auditors can run verification to prove that data was not altered, even by DBAs.\n\n**Key concept:** hide from DBAs = Always Encrypted; hide from app users = masking; control the at-rest key = TDE with CMK; prove no tampering = ledger.",
+          "refs": [
+            {
+              "title": "Always Encrypted",
+              "url": "https://learn.microsoft.com/en-us/sql/relational-databases/security/encryption/always-encrypted-database-engine"
+            },
+            {
+              "title": "Dynamic data masking",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/dynamic-data-masking-overview"
+            },
+            {
+              "title": "TDE with customer-managed key",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/transparent-data-encryption-byok-overview"
+            },
+            {
+              "title": "Ledger overview",
+              "url": "https://learn.microsoft.com/en-us/sql/relational-databases/security/ledger/ledger-overview"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q011",
+          "type": "match",
+          "domain": "data",
+          "skill": "Design data storage solutions for semi-structured and unstructured data",
+          "difficulty": 2,
+          "reuse": false,
+          "stem": "Litware, Inc. is moving four file-based workloads to Azure.\n\nYou need to recommend a storage solution for each workload. The solution must meet the requirements and minimize administrative effort.\n\nWhich solution should you recommend for each workload? To answer, drag the appropriate solutions to the correct workloads. Each solution may be used once or not at all.",
+          "choices": [
+            {
+              "id": "v1",
+              "text": "Azure Files SMB shares with identity-based authentication for AD DS"
+            },
+            {
+              "id": "v2",
+              "text": "Azure NetApp Files"
+            },
+            {
+              "id": "v3",
+              "text": "Azure File Sync"
+            },
+            {
+              "id": "v4",
+              "text": "Azure Data Lake Storage (storage account with hierarchical namespace)"
+            },
+            {
+              "id": "v5",
+              "text": "Azure Blob Storage with a flat namespace"
+            }
+          ],
+          "targets": [
+            {
+              "id": "t1",
+              "text": "A departmental Windows file server. Users map drives with their AD DS accounts, and the existing NTFS permissions must keep working."
+            },
+            {
+              "id": "t2",
+              "text": "A Linux electronic design automation (EDA) workload that needs NFS file shares with sub-millisecond latency and very high throughput."
+            },
+            {
+              "id": "t3",
+              "text": "Twelve branch offices must keep fast local access to a central file share, while infrequently used files are tiered to the cloud."
+            },
+            {
+              "id": "t4",
+              "text": "A Spark analytics platform that needs directory-level POSIX-style ACLs and atomic directory renames."
+            }
+          ],
+          "answer": {
+            "t1": "v1",
+            "t2": "v2",
+            "t3": "v3",
+            "t4": "v4"
+          },
+          "explanation": "- **Azure Files (SMB) with AD DS authentication**: a managed SMB share. Domain-joined clients use Kerberos with their AD DS identities, and NTFS ACLs on files and folders are honored. This is the standard lift-and-shift target for Windows file servers.\n- **Azure NetApp Files**: enterprise NFS and SMB file service on NetApp hardware with very low latency and high throughput. It is built for HPC and EDA, SAP and other latency-sensitive Linux workloads.\n- **Azure File Sync**: installs an agent on Windows Servers in the branches. The servers become caches of an Azure file share, and **cloud tiering** keeps only hot files locally.\n- **Data Lake Storage (hierarchical namespace)**: real directories with POSIX-style ACLs and atomic renames, which Spark and Hadoop need for performance and security.\n\nBlob Storage with a flat namespace has only virtual folders, with no directory ACLs or atomic directory renames.",
+          "refs": [
+            {
+              "title": "Azure Files identity-based authentication",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-active-directory-overview"
+            },
+            {
+              "title": "What is Azure NetApp Files?",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-introduction"
+            },
+            {
+              "title": "What is Azure File Sync?",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-introduction"
+            },
+            {
+              "title": "Data Lake Storage introduction",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/data-lake-storage-introduction"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q012",
+          "type": "single",
+          "domain": "data",
+          "skill": "Design data storage solutions for semi-structured and unstructured data",
+          "difficulty": 3,
+          "stem": "Fourth Coffee stores supplier invoices as block blobs in a general-purpose v2 storage account in Canada Central. The account uses ZRS and contains 20 containers.\n\nA new compliance rule requires the following:\n\n- Blobs in the *invoices* container only must be copied asynchronously to a storage account in East US, which the finance team uses for read-only reporting.\n- New and updated blobs must be copied automatically, without custom code or scheduled jobs.\n- The other 19 containers must not be copied.\n\nWhat should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Configure object replication with a rule from the invoices container to a container in an East US storage account. Enable blob versioning on both accounts and change feed on the source account."
+            },
+            {
+              "id": "B",
+              "text": "Change the redundancy of the account to GZRS."
+            },
+            {
+              "id": "C",
+              "text": "Create a lifecycle management rule that copies blobs to the East US account."
+            },
+            {
+              "id": "D",
+              "text": "Use an Azure Data Factory pipeline with a schedule trigger that runs AzCopy every hour."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: object replication asynchronously copies block blobs between containers in accounts in any region, per container or prefix, with no code.",
+            "B": "Wrong: GZRS replicates the whole account to the paired region (Canada East), not East US, and you cannot select containers.",
+            "C": "Wrong: lifecycle management changes tiers and deletes blobs. It does not copy data to another account.",
+            "D": "Wrong: a scheduled pipeline is custom work and is not automatic per change."
+          },
+          "explanation": "**Object replication** asynchronously copies block blobs from a source container to a destination container in another storage account, which can be in **any region**. Rules can be scoped to a container and optionally to blob prefixes.\n\nPrerequisites:\n\n- **Blob versioning** enabled on both the source and destination accounts.\n- **Change feed** enabled on the source account.\n\nThe destination container is read-only while the policy is in place, which suits a reporting copy.\n\nGeo-redundant storage (GRS/GZRS) always replicates the **entire account** to the **paired region** (Canada East for Canada Central), so it cannot meet the East US or container-only requirements. Lifecycle management only tiers or deletes. Data Factory schedules are extra custom work.\n\n**Key concept:** whole-account copy to the paired region for DR = GRS/GZRS; selected containers to a region you choose = object replication.",
+          "refs": [
+            {
+              "title": "Object replication for block blobs",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/object-replication-overview"
+            },
+            {
+              "title": "Azure Storage redundancy",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-redundancy"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q013",
+          "type": "yesno",
+          "domain": "data",
+          "skill": "Design data storage solutions for semi-structured and unstructured data",
+          "difficulty": 2,
+          "stem": "Relecloud is designing an Azure Cosmos DB for NoSQL account for a loyalty app. The account will have one write region and two read regions.\n\nFor each of the following statements, select Yes if the statement is true. Otherwise, select No.",
+          "statements": [
+            {
+              "text": "With Session consistency, a client always reads its own writes within the same session.",
+              "answer": true
+            },
+            {
+              "text": "Strong consistency can be used if the account is later reconfigured for multi-region writes.",
+              "answer": false
+            },
+            {
+              "text": "With Bounded Staleness consistency, reads in the read regions lag behind writes by no more than a configured number of versions (K) or time interval (T).",
+              "answer": true
+            }
+          ],
+          "explanation": "**Statement 1 – Yes.** **Session** is the default consistency level. Within a session (identified by a session token), a client gets read-your-writes, monotonic reads and monotonic writes. Other clients can see eventually consistent data.\n\n**Statement 2 – No.** **Strong** consistency is not supported for accounts with **multi-region writes**. A system with writes in several regions cannot provide linearizability with low write latency. With multi-region writes, the strongest level available is Bounded Staleness, and conflicts are handled by a conflict resolution policy.\n\n**Statement 3 – Yes.** **Bounded Staleness** guarantees that reads lag behind writes by at most **K** versions or **T** time, whichever is reached first. Within the write region, clients get strong-like consistency.\n\n**Key concept:** the five levels from strongest to weakest are Strong, Bounded Staleness, Session, Consistent Prefix and Eventual. Strong is single-write-region only.",
+          "refs": [
+            {
+              "title": "Consistency levels in Azure Cosmos DB",
+              "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/consistency-levels"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q014",
+          "type": "single",
+          "domain": "data",
+          "skill": "Design data integration",
+          "difficulty": 2,
+          "stem": "Blue Yonder Airlines streams check-in kiosk events from 300 airports to Azure Event Hubs at about 20,000 events per second.\n\nThe operations team has the following requirements:\n\n- Count kiosk failures per airport in five-minute, non-overlapping windows.\n- Write the results to an Azure SQL database and raise an alert within one minute when an airport exceeds a threshold.\n- Use a SQL-like query language. No custom code, clusters or servers may be managed.\n\nWhat should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "An Azure Stream Analytics job that uses a TUMBLINGWINDOW of five minutes, with Event Hubs as input and Azure SQL Database as output"
+            },
+            {
+              "id": "B",
+              "text": "An Azure Data Factory pipeline with a tumbling window trigger that runs every five minutes"
+            },
+            {
+              "id": "C",
+              "text": "Event Hubs Capture to Data Lake Storage and a nightly Azure Databricks job"
+            },
+            {
+              "id": "D",
+              "text": "An Azure Functions app with an Event Hubs trigger that keeps counters in memory"
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: Stream Analytics is serverless real-time processing with a SQL-like language and built-in windowing functions.",
+            "B": "Wrong: Data Factory orchestrates batch movement and transformation. Its tumbling window trigger schedules pipelines; it does not process a live event stream.",
+            "C": "Wrong: a nightly batch job cannot meet the one-minute requirement.",
+            "D": "Wrong: aggregating windows across scaled-out function instances needs custom code and state handling."
+          },
+          "explanation": "**Azure Stream Analytics** is a fully managed, serverless stream processing service. Jobs read from inputs such as Event Hubs or IoT Hub, run a **SQL-like query**, and write to outputs such as Azure SQL Database, Power BI, Event Hubs or Functions.\n\nWindowing functions are built in:\n\n- **Tumbling** – fixed-size, non-overlapping, contiguous windows (this requirement).\n- **Hopping** – fixed-size windows that overlap.\n- **Sliding** – windows that are evaluated when events enter or leave.\n- **Session** – windows that group events separated by gaps.\n\nExample: `SELECT Airport, COUNT(*) FROM input WHERE Status = 'Failed' GROUP BY Airport, TumblingWindow(minute, 5)`.\n\nData Factory is batch orchestration. Capture plus nightly Spark is batch. Functions would require you to build windowing yourself.",
+          "refs": [
+            {
+              "title": "What is Azure Stream Analytics?",
+              "url": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-introduction"
+            },
+            {
+              "title": "Stream Analytics windowing functions",
+              "url": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-window-functions"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q015",
+          "type": "single",
+          "domain": "data",
+          "skill": "Design data storage solutions for relational data",
+          "difficulty": 2,
+          "stem": "Contoso Pharmaceuticals stores clinical trial payments in a table in Azure SQL Database. Regulators require the following:\n\n- Payments can be updated, but every historical version of each row must be kept.\n- An independent auditor must be able to prove cryptographically that no row or history was altered or deleted outside normal transactions, including by database administrators.\n- The evidence used for verification must be stored where it cannot be modified.\n\nWhat should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Convert the table to an updatable ledger table and configure automatic digest storage in immutable Azure Blob Storage."
+            },
+            {
+              "id": "B",
+              "text": "Convert the table to a system-versioned temporal table."
+            },
+            {
+              "id": "C",
+              "text": "Enable Azure SQL auditing and send audit logs to a Log Analytics workspace."
+            },
+            {
+              "id": "D",
+              "text": "Encrypt the payment columns with Always Encrypted."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: updatable ledger tables keep row history in a hash chain, and digests in immutable storage let auditors verify that nothing was tampered with.",
+            "B": "Wrong: temporal tables keep history, but a privileged user can turn off versioning and change the history table, and there is no cryptographic proof.",
+            "C": "Wrong: auditing records activity, but it does not prove that the data itself was not changed, and admins can change audit settings.",
+            "D": "Wrong: Always Encrypted protects confidentiality, not integrity or history."
+          },
+          "explanation": "**Ledger** in Azure SQL Database provides **tamper evidence**:\n\n- An **updatable ledger table** allows updates and deletes, and keeps previous row versions in a history table.\n- Every transaction is hashed into a blockchain-like structure. Periodic **database digests** capture the state of the chain.\n- **Automatic digest storage** writes the digests to **immutable Azure Blob Storage** (or Azure Confidential Ledger), where they cannot be changed.\n- Running the ledger verification procedure recomputes hashes and compares them to the stored digests. Any tampering, even by a DBA editing data files, is detected.\n\n(An **append-only ledger table** would block updates entirely, which the requirements do not allow.)\n\nTemporal tables keep history but not proof of integrity. Auditing records who did what but not that the data is intact. Always Encrypted is about confidentiality.",
+          "refs": [
+            {
+              "title": "Ledger overview",
+              "url": "https://learn.microsoft.com/en-us/sql/relational-databases/security/ledger/ledger-overview"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q016",
+          "type": "multi",
+          "domain": "data",
+          "skill": "Design data storage solutions for relational data",
+          "difficulty": 3,
+          "select": 2,
+          "stem": "Wingtip Toys is moving an order-management database to Azure SQL Database. The database is 25 TB today and grows by 1 TB each month.\n\nThe design must meet the following requirements:\n\n- Restores must complete quickly regardless of database size.\n- A business intelligence team must run heavy reporting queries against a read-only copy of the database in the same region. The copy must be sized independently of the primary and must not affect the primary's performance.\n- No separate copy of the data should be created in another region for this purpose.\n\nWhich two options should you include in the recommendation? Each correct answer presents part of the solution.\n\nNOTE: Each correct selection is worth one point.",
+          "options": [
+            {
+              "id": "A",
+              "text": "The Hyperscale service tier"
+            },
+            {
+              "id": "B",
+              "text": "The Business Critical service tier"
+            },
+            {
+              "id": "C",
+              "text": "A Hyperscale named replica for the BI team"
+            },
+            {
+              "id": "D",
+              "text": "An active geo-replication secondary in a paired region for the BI team"
+            },
+            {
+              "id": "E",
+              "text": "An elastic pool"
+            }
+          ],
+          "answer": [
+            "A",
+            "C"
+          ],
+          "optionNotes": {
+            "A": "Correct: Hyperscale supports databases far larger than the other tiers, and snapshot-based backups make restores fast regardless of size.",
+            "B": "Wrong: Business Critical databases are limited to a few TB, so 25 TB does not fit.",
+            "C": "Correct: a named replica is a read-only replica in the same region that can have its own compute size and its own security settings.",
+            "D": "Wrong: a geo-secondary is in another region, which the requirements rule out for this purpose.",
+            "E": "Wrong: elastic pools share resources across many smaller databases and do not solve size or read scale-out."
+          },
+          "explanation": "**Hyperscale** separates compute from page-server storage. It supports databases of up to 128 TB, and backups are storage snapshots, so restores are fast and largely independent of size. Neither General Purpose nor Business Critical can hold 25 TB growing by 1 TB a month.\n\nHyperscale offers three kinds of secondary replicas:\n\n- **High-availability replicas**: same compute size as the primary, used for failover and optionally for read scale-out.\n- **Named replicas**: up to 30 per primary, in the **same region**, each with its **own compute size**, its own name and optionally its own logins. They are ideal for isolating reporting workloads.\n- **Geo-replicas**: in another region, for disaster recovery.\n\nThe BI requirement (same region, independently sized, no impact on the primary) matches a **named replica**.",
+          "refs": [
+            {
+              "title": "Hyperscale service tier",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/service-tier-hyperscale"
+            },
+            {
+              "title": "Hyperscale secondary replicas",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/service-tier-hyperscale-replicas"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q017",
+          "type": "single",
+          "domain": "continuity",
+          "skill": "Design for high availability",
+          "difficulty": 2,
+          "stem": "Graphic Design Institute hosts a student portal on Azure App Service in West Europe. The app runs in an App Service plan on the Standard S2 tier with one instance.\n\nThe college requires that the portal keeps running if one availability zone in West Europe fails. A full regional outage is out of scope. Costs must be minimized.\n\nWhat should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Scale up the plan to Premium v3, enable zone redundancy, and run at least two instances."
+            },
+            {
+              "id": "B",
+              "text": "Keep the Standard tier and scale out to three instances."
+            },
+            {
+              "id": "C",
+              "text": "Deploy a second Standard plan in North Europe and add Azure Traffic Manager with priority routing."
+            },
+            {
+              "id": "D",
+              "text": "Move the app to an App Service Environment v3."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: zone redundancy is available on Premium v2 to v4 plans and needs at least two instances, which spreads them across zones.",
+            "B": "Wrong: the Standard tier does not support zone redundancy, so the instances are not guaranteed to be in different zones.",
+            "C": "Wrong: this protects against a regional outage, which is out of scope, and doubles the infrastructure cost.",
+            "D": "Wrong: an App Service Environment supports zone redundancy but costs far more than a Premium plan."
+          },
+          "explanation": "For App Service, **zone redundancy** is a property of the App Service plan:\n\n- Supported on the **Premium v2, v3 and v4** tiers (and on App Service Environment v3).\n- The plan must have **at least two instances**. Azure spreads the instances across availability zones, and if a zone fails, the remaining instances keep serving traffic and the platform replaces the lost ones.\n- There is no separate charge for the feature, but the minimum instance count increases cost compared with a single instance.\n- It can be enabled on existing plans if the plan's scale unit supports availability zones.\n\nStandard plans cannot be made zone redundant, so adding instances does not give zone resilience. A second region addresses a different, larger failure and costs more. An ASE is the most expensive option.\n\n**Key concept:** App Service zone resilience = Premium v2–v4 plan + zone redundancy + minimum two instances.",
+          "refs": [
+            {
+              "title": "Reliability in Azure App Service",
+              "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-app-service"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q018",
+          "type": "single",
+          "domain": "continuity",
+          "skill": "Design for high availability",
+          "difficulty": 3,
+          "stem": "A. Datum Corporation connects its main datacenter in Chicago to Azure by using one ExpressRoute circuit at the Chicago peering location. The circuit carries latency-sensitive trading data and nightly transfers of several terabytes.\n\nAfter a power failure at the Chicago peering location caused an outage, management requires the following:\n\n- Connectivity to Azure must survive the complete loss of one ExpressRoute peering location or metro area.\n- Failover must not reduce bandwidth or increase latency significantly.\n- The ExpressRoute gateways in Azure must survive the failure of an availability zone.\n\nWhat should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Add a second ExpressRoute circuit at a peering location in a different metro area, connect both circuits to the virtual network, and use zone-redundant ExpressRoute gateways."
+            },
+            {
+              "id": "B",
+              "text": "Add a site-to-site VPN connection as a backup path for the existing circuit."
+            },
+            {
+              "id": "C",
+              "text": "Upgrade the existing circuit to a higher bandwidth and enable both connections in active-active mode."
+            },
+            {
+              "id": "D",
+              "text": "Replace the circuit with one ExpressRoute Metro circuit in Chicago."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: two circuits in two different peering locations (maximum resiliency) remove the single location as a point of failure, and zone-redundant gateways survive a zone outage.",
+            "B": "Wrong: Microsoft does not recommend VPN as the backup for latency-sensitive or bandwidth-intensive workloads, because VPN throughput and latency are much worse.",
+            "C": "Wrong: both connections of one circuit terminate at the same peering location, so a site failure still breaks connectivity.",
+            "D": "Wrong: ExpressRoute Metro gives site diversity inside one metro area, but it does not survive the loss of the whole metro area."
+          },
+          "explanation": "ExpressRoute offers three resiliency architectures:\n\n- **Standard resiliency**: one circuit, two connections at **one** peering location. A site failure takes everything down. Not recommended for critical workloads.\n- **High resiliency (ExpressRoute Metro)**: one circuit split across two sites in the **same metro area**.\n- **Maximum resiliency**: **two circuits at two different peering locations**. This removes every single point of failure in the Microsoft network path and is what Microsoft recommends for mission-critical workloads.\n\nThe question requires surviving the loss of a whole peering location *or metro area* with no drop in bandwidth, so the answer is maximum resiliency with equally sized circuits.\n\nOn the Azure side, deploy **zone-redundant (AZ) ExpressRoute virtual network gateways** so that a zone failure does not take down the gateway.\n\nMicrosoft's guidance states that a site-to-site VPN backup is **not recommended** for latency-sensitive, mission-critical or bandwidth-intensive workloads. VPN is acceptable only where reduced performance during failover is tolerable.",
+          "refs": [
+            {
+              "title": "Design and architect ExpressRoute for resiliency",
+              "url": "https://learn.microsoft.com/en-us/azure/expressroute/design-architecture-for-resiliency"
+            },
+            {
+              "title": "Designing for disaster recovery with ExpressRoute private peering",
+              "url": "https://learn.microsoft.com/en-us/azure/expressroute/designing-for-disaster-recovery-with-expressroute-privatepeering"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q019",
+          "type": "single",
+          "domain": "continuity",
+          "skill": "Design solutions for backup and disaster recovery",
+          "difficulty": 3,
+          "stem": "Woodgrove Bank processes payment instructions through an Azure Service Bus Premium namespace in Canada Central. Producers and consumers connect by using the namespace's fully qualified domain name.\n\nYou need to recommend a disaster recovery design for a regional outage of Canada Central. The design must meet the following requirements:\n\n- Messages that were accepted by the namespace must not be lost when the service moves to Canada East.\n- Queues, topics, subscriptions and filters must be available in Canada East without manual re-creation.\n- Producer and consumer connection strings must not change.\n- Custom replication code must be avoided.\n\nWhat should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Enable Service Bus Geo-Replication with Canada East as the secondary region and synchronous replication."
+            },
+            {
+              "id": "B",
+              "text": "Pair the namespace with a namespace in Canada East by using Service Bus Geo-Disaster Recovery and an alias."
+            },
+            {
+              "id": "C",
+              "text": "Enable availability zones on the namespace."
+            },
+            {
+              "id": "D",
+              "text": "Create a second Premium namespace in Canada East and update the producers to send every message to both namespaces."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: Geo-Replication copies metadata and message data. Synchronous mode commits every message in both regions before acknowledging it (RPO 0), and the namespace hostname follows the primary after promotion.",
+            "B": "Wrong: Geo-Disaster Recovery replicates metadata only. Messages in the primary are not copied, so accepted messages can be lost.",
+            "C": "Wrong: availability zones protect against a zone failure, not a regional outage.",
+            "D": "Wrong: dual-sending is custom code, consumers would need deduplication, and connection strings differ between namespaces."
+          },
+          "explanation": "Service Bus Premium has two regional resilience features:\n\n| | Geo-Disaster Recovery | Geo-Replication |\n|---|---|---|\n| Replicates | Metadata only (entities, filters, configuration) | Metadata **and** messages, including state changes |\n| Endpoint | Alias name that you point clients at | The namespace hostname always points to the primary |\n| RPO | Messages in the primary are lost | 0 with synchronous replication, or bounded lag with asynchronous |\n\nWith **Geo-Replication**, the secondary is a hot standby. A **customer-initiated promotion** (planned or forced) repoints the namespace hostname to the new primary, so clients reconnect without changes. With **synchronous** replication, every message is committed in both regions before it is acknowledged, so a promotion loses nothing that was accepted. The trade-off is higher latency and dependence on both regions. Geo-Replication cannot be combined with Geo-Disaster Recovery.\n\nAvailability zones handle zone failures only. Dual-sending is custom code.",
+          "refs": [
+            {
+              "title": "Service Bus Geo-Replication",
+              "url": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-geo-replication"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q020",
+          "type": "single",
+          "domain": "continuity",
+          "skill": "Design for high availability",
+          "difficulty": 2,
+          "stem": "Alpine Bikes runs its booking API on an Azure Kubernetes Service (AKS) cluster in Sweden Central. The cluster currently uses the Free tier and one node pool in a single availability zone.\n\nThe company requires the following:\n\n- The API must keep running if one availability zone fails.\n- The Kubernetes API server must be backed by a financially backed uptime SLA.\n- A second region is not required.\n\nWhat should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Upgrade the cluster to the Standard tier and use node pools that span availability zones 1, 2 and 3, with zone-redundant storage for persistent volumes."
+            },
+            {
+              "id": "B",
+              "text": "Keep the Free tier and add more nodes to the existing node pool."
+            },
+            {
+              "id": "C",
+              "text": "Deploy a second AKS cluster in Norway East and route traffic with Azure Traffic Manager."
+            },
+            {
+              "id": "D",
+              "text": "Move the pods to Azure Container Instances."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: the Standard tier adds the uptime SLA for the API server, and nodes spread across zones keep pods running when one zone fails.",
+            "B": "Wrong: the Free tier has no financially backed SLA, and more nodes in one zone do not survive a zone failure.",
+            "C": "Wrong: a second region is not required and adds cost and complexity. The Free tier would still have no SLA.",
+            "D": "Wrong: this abandons the AKS platform and does not by itself provide zone resilience or an AKS SLA."
+          },
+          "explanation": "Two separate settings provide AKS resilience within a region:\n\n- **Pricing tier**: the **Free** tier has no financially backed SLA for the control plane. The **Standard** tier (and Premium) provides an **uptime SLA** for the Kubernetes API server, with higher availability when the cluster uses availability zones.\n- **Availability zones for node pools**: create node pools with nodes in multiple zones (for example, 1, 2 and 3). Combined with pod anti-affinity or topology spread constraints and multiple replicas, workloads survive a zone outage. For persistent volumes, use **zone-redundant storage (ZRS) disks** or Azure Files so that the data is available in the surviving zones.\n\nA multi-region deployment addresses regional failures, which are out of scope here.\n\n**Key concept:** zone resilience for AKS = Standard tier for the SLA + zone-spanning node pools + ZRS storage for stateful pods.",
+          "refs": [
+            {
+              "title": "AKS Free, Standard and Premium pricing tiers",
+              "url": "https://learn.microsoft.com/en-us/azure/aks/free-standard-pricing-tiers"
+            },
+            {
+              "title": "Availability zones in AKS",
+              "url": "https://learn.microsoft.com/en-us/azure/aks/availability-zones"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q021",
+          "type": "single",
+          "domain": "continuity",
+          "skill": "Design solutions for backup and disaster recovery",
+          "difficulty": 2,
+          "stem": "Coho Vineyard runs a three-VM order system on Azure VMs in East US: a web VM, an application VM and a database VM that runs a custom database engine. You are configuring Azure Site Recovery to replicate the VMs to West US.\n\nDuring a failover test, the application failed because the three VMs were recovered from recovery points taken at different times, and the data in them was inconsistent.\n\nYou need to ensure that the three VMs are always recovered to the same consistent point in time.\n\nWhat should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Enable multi-VM consistency and add the three VMs to the same replication group."
+            },
+            {
+              "id": "B",
+              "text": "Create a recovery plan with three groups that start the VMs in order."
+            },
+            {
+              "id": "C",
+              "text": "Increase the frequency of app-consistent snapshots in the replication policy."
+            },
+            {
+              "id": "D",
+              "text": "Back up the three VMs with Azure Backup by using the same backup policy."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: VMs in the same replication group share crash-consistent and app-consistent recovery points, so they are recovered to the same moment.",
+            "B": "Wrong: a recovery plan controls the boot order, not the point in time of each VM recovery point.",
+            "C": "Wrong: more frequent snapshots are still taken per VM unless the VMs are in a replication group.",
+            "D": "Wrong: backup is not disaster recovery replication, and separate VM backups are not coordinated across VMs."
+          },
+          "explanation": "By default, Site Recovery creates recovery points **per VM**, so after a failover each VM can be at a slightly different moment.\n\n**Multi-VM consistency** puts the VMs in a **replication group**. Site Recovery then generates **shared** crash-consistent and app-consistent recovery points across all VMs in the group. During failover, every VM in the group is recovered to the same point, which is essential for applications whose state spans several VMs (for example, a custom database plus an app server with local queues).\n\nMulti-VM consistency is CPU-intensive on the VMs (it uses network communication between them), so enable it only for VMs that really need a common recovery point.\n\nA **recovery plan** is still useful, to start database, then app, then web, but it does not change which recovery point each VM uses.",
+          "refs": [
+            {
+              "title": "Common questions about Azure-to-Azure disaster recovery",
+              "url": "https://learn.microsoft.com/en-us/azure/site-recovery/azure-to-azure-common-questions"
+            },
+            {
+              "title": "Azure to Azure disaster recovery architecture",
+              "url": "https://learn.microsoft.com/en-us/azure/site-recovery/azure-to-azure-architecture"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q022",
+          "type": "multi",
+          "domain": "continuity",
+          "skill": "Design solutions for backup and disaster recovery",
+          "difficulty": 2,
+          "select": 2,
+          "stem": "Lucerne Publishing runs 120 Azure VMs in Switzerland North. You are designing Azure Backup for the VMs. The design must meet the following requirements:\n\n- Each VM must have a recovery point at least every four hours during business hours.\n- If Switzerland North is unavailable, administrators must be able to restore VMs in Switzerland West without waiting for Microsoft to declare a regional disaster.\n\nWhich two actions should you recommend? Each correct answer presents part of the solution.\n\nNOTE: Each correct selection is worth one point.",
+          "options": [
+            {
+              "id": "A",
+              "text": "Use an Enhanced backup policy with an hourly schedule and a four-hour interval."
+            },
+            {
+              "id": "B",
+              "text": "Use a Standard backup policy with a daily schedule."
+            },
+            {
+              "id": "C",
+              "text": "Configure the Recovery Services vault with geo-redundant storage and enable Cross Region Restore."
+            },
+            {
+              "id": "D",
+              "text": "Configure the Recovery Services vault with zone-redundant storage."
+            },
+            {
+              "id": "E",
+              "text": "Configure Azure Site Recovery with a replication policy that creates app-consistent snapshots every four hours."
+            }
+          ],
+          "answer": [
+            "A",
+            "C"
+          ],
+          "optionNotes": {
+            "A": "Correct: the Enhanced policy supports multiple backups per day, with intervals as low as four hours.",
+            "B": "Wrong: the Standard policy allows only one scheduled backup per day.",
+            "C": "Correct: Cross Region Restore lets you restore from the secondary (paired) region at any time, but it requires a GRS vault.",
+            "D": "Wrong: ZRS keeps data within Switzerland North, so a regional outage would make the backups unavailable.",
+            "E": "Wrong: Site Recovery is replication for DR, not backup. It does not create the backup recovery points that the requirement asks for."
+          },
+          "explanation": "**Enhanced backup policy** for Azure VMs supports hourly schedules with backups every 4, 6, 8 or 12 hours, as well as Trusted Launch VMs and other newer VM types. The Standard policy takes one backup a day.\n\n**Cross Region Restore (CRR)** lets you restore Azure VMs into the **secondary (paired) region** whenever you choose, for example for drills or during an outage, instead of waiting for Microsoft to fail over the vault. CRR requires the vault to use **GRS** storage redundancy. Switzerland North's paired region is Switzerland West.\n\nZRS and LRS keep backup data in the primary region only. Site Recovery is a different service for continuous replication and failover. It complements backup but does not replace it.",
+          "refs": [
+            {
+              "title": "Enhanced policy for Azure VM backup",
+              "url": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-vms-enhanced-policy"
+            },
+            {
+              "title": "Cross Region Restore",
+              "url": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-arm-restore-vms#cross-region-restore"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q023",
+          "type": "yesno",
+          "domain": "continuity",
+          "skill": "Design solutions for backup and disaster recovery",
+          "difficulty": 3,
+          "stem": "Humongous Insurance stores policy documents in a general-purpose v2 storage account that uses geo-zone-redundant storage (GZRS). The disaster recovery plan uses customer-managed account failover.\n\nFor each of the following statements, select Yes if the statement is true. Otherwise, select No.",
+          "statements": [
+            {
+              "text": "After a customer-managed unplanned failover, the account in the new primary region is locally redundant (LRS) until geo-redundancy is reconfigured.",
+              "answer": true
+            },
+            {
+              "text": "A customer-managed planned failover can be used for a disaster recovery drill without data loss, and the account keeps geo-redundancy afterwards.",
+              "answer": true
+            },
+            {
+              "text": "After a failover, applications must be reconfigured to use new storage endpoint URLs.",
+              "answer": false
+            }
+          ],
+          "explanation": "**Statement 1 – Yes.** An **unplanned** customer-managed failover is used when the primary endpoints are unavailable. The secondary becomes the primary, the copy in the original primary is deleted, and the account is converted to **LRS**. You must re-enable geo-redundancy afterwards (which incurs replication charges). Any data written after the **Last Sync Time** can be lost.\n\n**Statement 2 – Yes.** A **planned** failover requires both regions to be available. It swaps the primary and secondary roles without data loss, and geo-redundancy is retained (a GZRS account becomes GRS while it runs in the secondary region and returns to GZRS after failback). This makes it suitable for DR drills.\n\n**Statement 3 – No.** During failover, the DNS entries for the account's service endpoints are updated to point to the new primary region. Applications keep using the same endpoint URLs.\n\n**Key concept:** planned failover = drill, no data loss, keeps geo-redundancy. Unplanned failover = outage, possible data loss, becomes LRS.",
+          "refs": [
+            {
+              "title": "Azure Storage disaster recovery planning and failover",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-disaster-recovery-guidance"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q024",
+          "type": "order",
+          "domain": "continuity",
+          "skill": "Design solutions for backup and disaster recovery",
+          "difficulty": 2,
+          "pick": 4,
+          "stem": "Southridge Video runs an Azure SQL Managed Instance named mi-prod in East US 2. The instance is in a virtual network with the address space 10.10.0.0/16.\n\nYou need to configure a failover group so that mi-prod can fail over to Central US and applications connect through a listener endpoint that does not change after failover.\n\nWhich four actions should you perform in sequence? To answer, move the appropriate actions from the list of actions to the answer area and arrange them in the correct order.",
+          "items": [
+            {
+              "id": "a",
+              "text": "In Central US, create a virtual network that uses a non-overlapping address space, and create a secondary managed instance in it that uses the DNS zone of mi-prod."
+            },
+            {
+              "id": "b",
+              "text": "Connect the two virtual networks by using global virtual network peering."
+            },
+            {
+              "id": "c",
+              "text": "Create a failover group on mi-prod and add the secondary managed instance."
+            },
+            {
+              "id": "d",
+              "text": "Change the application connection strings to use the read-write listener endpoint of the failover group."
+            },
+            {
+              "id": "e",
+              "text": "Configure active geo-replication for each user database on mi-prod."
+            },
+            {
+              "id": "f",
+              "text": "Create the secondary virtual network with the same address space as the primary virtual network."
+            }
+          ],
+          "answer": [
+            "a",
+            "b",
+            "c",
+            "d"
+          ],
+          "explanation": "Setting up a SQL Managed Instance failover group follows this order:\n\n1. **Create the secondary instance** in the other region. Its virtual network must **not overlap** with the primary's address space, and the instance must be created with the **DNS zone** of the primary (the *DNS zone partner* setting) so that both instances share a DNS zone for the listener names.\n2. **Connect the networks.** Replication traffic flows between the subnets, so the virtual networks must be connected. Global virtual network peering is the recommended option (VPN gateways are also supported).\n3. **Create the failover group** on the primary instance and select the secondary. All user databases on the instance are replicated together.\n4. **Update connection strings** to the **read-write listener** (`<fog-name>.<zone_id>.database.windows.net`). After a failover, the listener points to the new primary automatically.\n\nActive geo-replication per database is not available for SQL Managed Instance; failover groups are the geo-replication feature for MI. Overlapping address spaces would prevent peering.",
+          "refs": [
+            {
+              "title": "Configure a failover group for SQL Managed Instance",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-sql/managed-instance/failover-group-configure-sql-mi"
+            },
+            {
+              "title": "Failover groups overview for SQL Managed Instance",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-sql/managed-instance/failover-group-sql-mi"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q025",
+          "type": "match",
+          "domain": "infra",
+          "skill": "Design compute solutions",
+          "difficulty": 3,
+          "reuse": false,
+          "stem": "Contoso Energy is moving four groups of Azure Functions code to Azure.\n\nYou need to recommend a hosting option for each group. The solution must meet the requirements and minimize cost.\n\nWhich hosting option should you recommend for each group? To answer, drag the appropriate hosting options to the correct groups. Each hosting option may be used once or not at all.",
+          "choices": [
+            {
+              "id": "v1",
+              "text": "Flex Consumption plan"
+            },
+            {
+              "id": "v2",
+              "text": "Premium plan"
+            },
+            {
+              "id": "v3",
+              "text": "Dedicated (App Service) plan"
+            },
+            {
+              "id": "v4",
+              "text": "Azure Container Apps"
+            },
+            {
+              "id": "v5",
+              "text": "Consumption plan"
+            }
+          ],
+          "targets": [
+            {
+              "id": "t1",
+              "text": "Python functions triggered by Service Bus. Traffic is idle for hours and then bursts. They must reach storage and SQL through private endpoints by using virtual network integration and must scale to zero."
+            },
+            {
+              "id": "t2",
+              "text": "PowerShell functions that run on Windows, must use virtual network integration, and must never have a cold start."
+            },
+            {
+              "id": "t3",
+              "text": "Functions packaged in a custom Linux container image that must run in the same environment as 20 existing microservices that use Dapr."
+            },
+            {
+              "id": "t4",
+              "text": "Functions that run constantly at a steady load and must run on an existing App Service plan that has spare capacity."
+            }
+          ],
+          "answer": {
+            "t1": "v1",
+            "t2": "v2",
+            "t3": "v4",
+            "t4": "v3"
+          },
+          "explanation": "- **Flex Consumption** is the recommended serverless plan for new apps. It runs on Linux, supports **virtual network integration**, scales to zero with per-function scaling, and bills per execution plus any always-ready instances.\n- **Premium** (Elastic Premium) supports **Windows** and Linux, virtual network integration, and **always-ready/prewarmed instances**, so there are no cold starts. You always pay for at least one instance. Flex Consumption runs only on Linux, so it cannot host Windows PowerShell functions.\n- **Azure Container Apps** hosts containerized function apps in a Container Apps environment alongside other microservices, with Dapr, KEDA scaling and optional GPU workload profiles.\n- **Dedicated (App Service) plan** runs functions on an existing plan at regular App Service rates. This is cost-effective when the capacity is already paid for and the load is steady.\n\nThe **Consumption plan** is now a legacy plan. It does not support virtual network integration, and hosting on Linux in the Consumption plan is retiring. New serverless apps should use Flex Consumption.",
+          "refs": [
+            {
+              "title": "Azure Functions hosting options",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-scale"
+            },
+            {
+              "title": "Flex Consumption plan",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-plan"
+            },
+            {
+              "title": "Azure Functions on Azure Container Apps",
+              "url": "https://learn.microsoft.com/en-us/azure/container-apps/functions-overview"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q026",
+          "type": "single",
+          "domain": "infra",
+          "skill": "Design compute solutions",
+          "difficulty": 2,
+          "stem": "Fabrikam Logistics is containerizing a fleet-management platform that has 40 services. The platform team has the following requirements:\n\n- Five legacy services are .NET Framework 4.8 apps that must run in Windows containers.\n- The security team requires custom admission controllers and an Istio-based service mesh.\n- Platform engineers need direct access to the Kubernetes API to install Helm charts and operators.\n\nWhich compute service should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Azure Kubernetes Service (AKS) with Linux and Windows node pools"
+            },
+            {
+              "id": "B",
+              "text": "Azure Container Apps with workload profiles"
+            },
+            {
+              "id": "C",
+              "text": "Azure App Service for Containers"
+            },
+            {
+              "id": "D",
+              "text": "Azure Container Instances"
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: AKS supports Windows node pools, gives full access to the Kubernetes API, and supports admission controllers and the Istio-based service mesh add-on.",
+            "B": "Wrong: Container Apps runs Linux containers only and does not expose the Kubernetes API.",
+            "C": "Wrong: App Service hosts individual containerized web apps. It has no Kubernetes API, admission controllers or service mesh.",
+            "D": "Wrong: Container Instances runs single containers or groups without orchestration features."
+          },
+          "explanation": "Choose between the container platforms by how much Kubernetes control you need:\n\n- **Azure Container Apps**: serverless containers built on Kubernetes, with KEDA scaling, Dapr and revisions, but **no direct Kubernetes API access** and **Linux containers only**. Best when teams want to avoid managing Kubernetes.\n- **AKS**: managed Kubernetes. You get the full Kubernetes API, can install operators, CRDs and Helm charts, run **Windows Server node pools** for Windows containers, and use the **Istio-based service mesh add-on**.\n- **App Service** and **Container Instances** run containers without Kubernetes orchestration.\n\nWindows containers plus custom admission control plus direct API access point clearly to AKS.",
+          "refs": [
+            {
+              "title": "What is Azure Kubernetes Service?",
+              "url": "https://learn.microsoft.com/en-us/azure/aks/what-is-aks"
+            },
+            {
+              "title": "Comparing Container Apps with other Azure container options",
+              "url": "https://learn.microsoft.com/en-us/azure/container-apps/compare-options"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q027",
+          "type": "single",
+          "domain": "infra",
+          "skill": "Design an application architecture",
+          "difficulty": 2,
+          "stem": "Tailspin Toys is publishing 12 REST APIs to retail partners by using Azure API Management. The APIs run on Azure Container Apps in an internal environment in a virtual network in West Europe.\n\nThe design must meet the following requirements:\n\n- Partners call the gateway over the internet.\n- The gateway must reach the internal Container Apps endpoints in the virtual network.\n- The solution must have an SLA and support production traffic.\n- Multi-region deployment and self-hosted gateways are not needed.\n- Costs must be minimized.\n\nWhich API Management tier should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Standard v2 with virtual network integration"
+            },
+            {
+              "id": "B",
+              "text": "Basic v2"
+            },
+            {
+              "id": "C",
+              "text": "Premium v2 with virtual network injection"
+            },
+            {
+              "id": "D",
+              "text": "Developer"
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: Standard v2 is a production tier whose virtual network integration lets the publicly reachable gateway call backends in a virtual network.",
+            "B": "Wrong: Basic v2 does not support virtual network integration, so it cannot reach the internal backends.",
+            "C": "Wrong: Premium v2 works, but full network isolation is not required, so it costs more than needed.",
+            "D": "Wrong: the Developer tier has no SLA and is not for production."
+          },
+          "explanation": "API Management **v2 tiers** networking options:\n\n| Tier | Outbound to private backends | Inbound isolation |\n|---|---|---|\n| Basic v2 | No | No |\n| Standard v2 | **Virtual network integration** | Optional inbound private endpoint |\n| Premium v2 | Virtual network integration or **injection** | Injection gives full isolation (no public IP) |\n\nWith **virtual network integration**, the gateway stays publicly accessible (which the partners need) but sends backend traffic into a virtual network in the same region and subscription. This is the cheapest production tier that meets the requirements.\n\nNote that the v2 tiers currently do not support multi-region deployment or self-hosted gateways. If those were required, the classic **Premium** tier would be needed.",
+          "refs": [
+            {
+              "title": "API Management v2 tiers",
+              "url": "https://learn.microsoft.com/en-us/azure/api-management/v2-service-tiers-overview"
+            },
+            {
+              "title": "Feature-based comparison of API Management tiers",
+              "url": "https://learn.microsoft.com/en-us/azure/api-management/api-management-features"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q028",
+          "type": "dropdown",
+          "domain": "infra",
+          "skill": "Design an application architecture",
+          "difficulty": 2,
+          "stem": "VanArsdel Outdoor is improving the performance of an online store that serves customers worldwide. The store has the following caching needs:\n\n| Data | Requirements |\n|---|---|\n| Product images, CSS and JavaScript files | Served from locations close to customers worldwide. |\n| A GET /exchange-rates API used by partners | Responses are the same for all callers for 10 minutes. Calls must be reduced without changing the backend code. |\n| Shopping-cart state | Shared by 12 container replicas, with sub-millisecond reads and writes. |\n\nYou need to recommend where to cache each type of data.\n\nWhat should you recommend? To answer, select the appropriate options in the answer area.\n\n- Product images, CSS and JavaScript: [[1]]\n- Exchange-rate API responses: [[2]]\n- Shopping-cart state: [[3]]",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "Azure Front Door caching",
+                "Azure API Management response caching",
+                "Azure Managed Redis",
+                "Azure Cosmos DB integrated cache"
+              ],
+              "answer": "Azure Front Door caching"
+            },
+            {
+              "id": "2",
+              "options": [
+                "Azure Front Door caching",
+                "Azure API Management response caching",
+                "Azure Managed Redis",
+                "Azure Cosmos DB integrated cache"
+              ],
+              "answer": "Azure API Management response caching"
+            },
+            {
+              "id": "3",
+              "options": [
+                "Azure Front Door caching",
+                "Azure API Management response caching",
+                "Azure Managed Redis",
+                "Azure Cosmos DB integrated cache"
+              ],
+              "answer": "Azure Managed Redis"
+            }
+          ],
+          "explanation": "**Static assets → Azure Front Door caching.** Front Door caches content at its global edge locations, close to users, and serves repeat requests without going back to the origin.\n\n**API responses → API Management response caching.** The *cache-lookup* and *cache-store* policies cache responses in the gateway for a set duration (here, 10 minutes). The backend is called far less often, and no backend code changes.\n\n**Cart state → Azure Managed Redis.** A shared, in-memory key-value store gives sub-millisecond access for all replicas. Azure Managed Redis is the current Redis offering. Azure Cache for Redis Basic, Standard and Premium retire on September 30, 2028, and the Enterprise tiers on March 31, 2027, so new designs should use Azure Managed Redis.\n\nThe Cosmos DB integrated cache only speeds up reads from Cosmos DB through a dedicated gateway. It is not a general session store.",
+          "refs": [
+            {
+              "title": "Caching with Azure Front Door",
+              "url": "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-caching"
+            },
+            {
+              "title": "Add caching to improve performance in API Management",
+              "url": "https://learn.microsoft.com/en-us/azure/api-management/api-management-howto-cache"
+            },
+            {
+              "title": "What is Azure Managed Redis?",
+              "url": "https://learn.microsoft.com/en-us/azure/redis/overview"
+            },
+            {
+              "title": "Azure Cache for Redis retirement FAQ",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/retirement-faq"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q029",
+          "type": "single",
+          "domain": "infra",
+          "skill": "Design network solutions",
+          "difficulty": 3,
+          "stem": "Bellows College is designing its Azure network in a single region, North Europe. There are no branch offices; the campus connects through one ExpressRoute circuit.\n\nThe design must meet the following requirements:\n\n- Six spoke virtual networks host departmental workloads.\n- All traffic between spokes and to the internet must pass through a third-party next-generation firewall that the security team already licenses and manages, with full control of its routing.\n- Azure Bastion and an Azure DNS Private Resolver must be deployed in the central network and shared by all spokes.\n- Costs must be minimized.\n\nWhat should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "A customer-managed hub virtual network peered to the spokes, with the firewall appliances, Azure Bastion and the DNS Private Resolver in the hub, and user-defined routes in the spokes"
+            },
+            {
+              "id": "B",
+              "text": "An Azure Virtual WAN Standard hub with routing intent"
+            },
+            {
+              "id": "C",
+              "text": "An Azure Virtual WAN Basic hub"
+            },
+            {
+              "id": "D",
+              "text": "Full-mesh virtual network peering between the six spokes"
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: a self-managed hub lets you deploy any resources, including Bastion, the DNS resolver and your own firewall appliances, and control routing with UDRs.",
+            "B": "Wrong: a Virtual WAN hub is Microsoft-managed. You cannot deploy arbitrary resources such as Bastion or a DNS Private Resolver into it, and only supported partner appliances can run in the hub.",
+            "C": "Wrong: Basic Virtual WAN supports only site-to-site VPN, so it cannot even connect the ExpressRoute circuit.",
+            "D": "Wrong: a full mesh has no central inspection point and needs Bastion and DNS in every spoke or extra peering."
+          },
+          "explanation": "**Hub-and-spoke (customer-managed)** and **Azure Virtual WAN** both provide a central hub, but they suit different needs:\n\n| | Customer-managed hub VNet | Virtual WAN (Standard) |\n|---|---|---|\n| Hub contents | Anything you deploy: NVAs, Bastion, DNS resolver, jump boxes | Microsoft-managed: gateways, Azure Firewall, supported partner NVAs/SaaS |\n| Routing | Your UDRs and NVAs | Managed by the hub router (routing intent) |\n| Best for | One or few regions, custom appliances, full control | Many branches/regions, any-to-any transit, minimal routing management |\n\nHere, there is one region, no branches, a third-party firewall that the team wants to control, and shared services (Bastion and DNS resolver) that must sit in the hub. A customer-managed hub VNet fits best and avoids Virtual WAN hub charges. Azure Virtual Network Manager can automate the peering and UDRs if needed.",
+          "refs": [
+            {
+              "title": "Hub-spoke network topology in Azure",
+              "url": "https://learn.microsoft.com/en-us/azure/architecture/networking/architecture/hub-spoke"
+            },
+            {
+              "title": "About Azure Virtual WAN",
+              "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/virtual-wan-about#basic-and-standard-virtual-wans"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q030",
+          "type": "multi",
+          "domain": "infra",
+          "skill": "Design network solutions",
+          "difficulty": 3,
+          "select": 2,
+          "stem": "Trey Research has datacenters in Toronto and Vancouver. Each datacenter has its own ExpressRoute circuit with private peering, and both circuits connect to the same hub virtual network in Canada Central.\n\nThe company has two new requirements:\n\n- The two datacenters must exchange traffic with each other over the Microsoft backbone instead of the existing MPLS link.\n- Traffic from the datacenters to a high-throughput analytics cluster of Azure VMs must bypass the ExpressRoute virtual network gateway in the data path to minimize latency.\n\nWhich two features should you recommend? Each correct answer presents part of the solution.\n\nNOTE: Each correct selection is worth one point.",
+          "options": [
+            {
+              "id": "A",
+              "text": "ExpressRoute Global Reach"
+            },
+            {
+              "id": "B",
+              "text": "ExpressRoute FastPath"
+            },
+            {
+              "id": "C",
+              "text": "Microsoft peering on both circuits"
+            },
+            {
+              "id": "D",
+              "text": "A site-to-site VPN between the two datacenters through an Azure VPN gateway"
+            },
+            {
+              "id": "E",
+              "text": "Gateway transit on the hub virtual network peering"
+            }
+          ],
+          "answer": [
+            "A",
+            "B"
+          ],
+          "optionNotes": {
+            "A": "Correct: Global Reach links two ExpressRoute circuits so that the on-premises sites can reach each other through the Microsoft network.",
+            "B": "Correct: FastPath sends data-path traffic directly to the VMs, bypassing the gateway, while the gateway still exchanges routes.",
+            "C": "Wrong: Microsoft peering is for Microsoft public services such as Microsoft 365. It does not connect the two private networks.",
+            "D": "Wrong: an internet VPN does not use the ExpressRoute circuits and adds latency.",
+            "E": "Wrong: gateway transit lets spokes use the hub gateway, but traffic still passes through the gateway, and it does not link the two datacenters."
+          },
+          "explanation": "**ExpressRoute Global Reach** connects ExpressRoute circuits to each other, so the private networks behind them can exchange traffic across the Microsoft backbone. Without Global Reach, two circuits connected to the same virtual network do **not** route traffic between the two on-premises sites.\n\n**ExpressRoute FastPath** improves data-path performance: the gateway still exchanges routes, but traffic to the VMs bypasses the gateway and goes directly to the VMs. FastPath requires a high-performance gateway SKU (Ultra Performance or ErGw3Az) and has some limitations, so check the supported scenarios for peered virtual networks and private endpoints.\n\nMicrosoft peering is for public Microsoft services. A VPN over the internet does not meet the backbone requirement, and gateway transit does not bypass the gateway.",
+          "refs": [
+            {
+              "title": "ExpressRoute Global Reach",
+              "url": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-global-reach"
+            },
+            {
+              "title": "About ExpressRoute FastPath",
+              "url": "https://learn.microsoft.com/en-us/azure/expressroute/about-fastpath"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q031",
+          "type": "dropdown",
+          "domain": "infra",
+          "skill": "Design network solutions",
+          "difficulty": 3,
+          "stem": "Fourth Coffee is designing traffic distribution for three workloads:\n\n| Workload | Requirements |\n|---|---|\n| W1 | A multiplayer loyalty game backend that uses UDP. It runs in Azure regions in North America, Europe and Asia. Clients must use one static anycast public IP address, and traffic must fail over between regions within seconds. |\n| W2 | A partner SFTP service that runs on VMs in Azure and on servers in an on-premises datacenter. Clients must be sent to Azure by default and to on-premises only if Azure is unavailable. |\n| W3 | An internal HR web app in one region. It needs TLS termination, URL path-based routing and a web application firewall, and must be reachable only from inside the virtual network. |\n\nYou need to recommend a load-balancing service for each workload.\n\nWhat should you recommend? To answer, select the appropriate options in the answer area.\n\n- W1: [[1]]\n- W2: [[2]]\n- W3: [[3]]",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "Azure Front Door",
+                "Azure Traffic Manager",
+                "Azure Load Balancer (global tier, cross-region)",
+                "Azure Application Gateway"
+              ],
+              "answer": "Azure Load Balancer (global tier, cross-region)"
+            },
+            {
+              "id": "2",
+              "options": [
+                "Azure Front Door",
+                "Azure Traffic Manager",
+                "Azure Load Balancer (global tier, cross-region)",
+                "Azure Application Gateway"
+              ],
+              "answer": "Azure Traffic Manager"
+            },
+            {
+              "id": "3",
+              "options": [
+                "Azure Front Door",
+                "Azure Traffic Manager",
+                "Azure Load Balancer (global tier, cross-region)",
+                "Azure Application Gateway"
+              ],
+              "answer": "Azure Application Gateway"
+            }
+          ],
+          "explanation": "**W1 – cross-region (global) Azure Load Balancer.** It is a layer-4 (TCP/UDP) global load balancer with a **static anycast IP** in front of regional Standard load balancers. Clients reach the nearest participating region, and if a regional load balancer fails, traffic moves to the next region quickly because there is no DNS caching involved. Front Door handles only HTTP(S), and Traffic Manager is DNS-based, so failover depends on DNS TTLs and there is no single IP address.\n\n**W2 – Traffic Manager.** SFTP is not HTTP, and one endpoint is on-premises. Traffic Manager is a DNS-based load balancer that works with any protocol and supports **external endpoints** (such as an on-premises public IP). The **priority** routing method sends clients to Azure first and to on-premises only when Azure is unhealthy.\n\n**W3 – Application Gateway.** A regional layer-7 load balancer with TLS termination, path-based routing and WAF. It can use a **private frontend IP** so that it is reachable only from the virtual network and connected networks.\n\n**Key concept:** global + HTTP = Front Door; global + non-HTTP with one IP = cross-region Load Balancer; any protocol, DNS-based, external endpoints = Traffic Manager; regional HTTP with WAF = Application Gateway.",
+          "refs": [
+            {
+              "title": "Cross-region (global) load balancer",
+              "url": "https://learn.microsoft.com/en-us/azure/load-balancer/cross-region-overview"
+            },
+            {
+              "title": "What is Traffic Manager?",
+              "url": "https://learn.microsoft.com/en-us/azure/traffic-manager/traffic-manager-overview"
+            },
+            {
+              "title": "Load-balancing options",
+              "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/technology-choices/load-balancing-overview"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q032",
+          "type": "yesno",
+          "domain": "infra",
+          "skill": "Design network solutions",
+          "difficulty": 1,
+          "stem": "Lucerne Publishing has an ExpressRoute circuit with private peering to a hub virtual network. You are reviewing options for private access to an Azure Storage account from Azure VMs and from on-premises servers.\n\nFor each of the following statements, select Yes if the statement is true. Otherwise, select No.",
+          "statements": [
+            {
+              "text": "On-premises servers can reach a private endpoint of the storage account over ExpressRoute private peering, provided that DNS resolves the account name to the private IP address.",
+              "answer": true
+            },
+            {
+              "text": "A virtual network service endpoint for Microsoft.Storage lets on-premises servers connect to the storage account by using a private IP address.",
+              "answer": false
+            },
+            {
+              "text": "A private endpoint maps to one specific storage account sub-resource, which helps prevent data exfiltration to other storage accounts through that endpoint.",
+              "answer": true
+            }
+          ],
+          "explanation": "**Statement 1 – Yes.** A private endpoint is a NIC with a private IP address in your virtual network. Anything that can route to that virtual network, including on-premises networks over ExpressRoute private peering or VPN, can use it. DNS is the key: on-premises resolvers must forward the public zone (for example, *blob.core.windows.net*) to a resolver in Azure, such as an Azure DNS Private Resolver inbound endpoint, so that the name resolves to the private IP.\n\n**Statement 2 – No.** Service endpoints keep the service's **public** IP address. They only let the service identify traffic from specific Azure subnets. They do not extend to on-premises networks, and the traffic is not addressed to a private IP.\n\n**Statement 3 – Yes.** Each private endpoint connects to one resource and one sub-resource (for example, *blob* of one account). Traffic through it can reach only that resource, which reduces the risk of data being copied to an attacker's storage account.\n\n**Key concept:** private endpoint = private IP for one resource, reachable from peered and on-premises networks. Service endpoint = optimized route from Azure subnets to the public endpoint.",
+          "refs": [
+            {
+              "title": "What is a private endpoint?",
+              "url": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview"
+            },
+            {
+              "title": "Virtual network service endpoints",
+              "url": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-service-endpoints-overview"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q033",
+          "type": "single",
+          "domain": "infra",
+          "skill": "Design migrations",
+          "difficulty": 1,
+          "stem": "Wide World Importers must move 300 TB of design files from an on-premises NAS to Azure Blob Storage within four weeks. The datacenter has a 200-Mbps internet connection, which is also used for business traffic, and no ExpressRoute circuit.\n\nDesigners will keep changing files on the NAS until the cutover weekend. After cutover, Azure must contain every change.\n\nWhat should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Order Azure Data Box devices for the initial bulk copy, and then use Azure Storage Mover to copy the changes online before cutover."
+            },
+            {
+              "id": "B",
+              "text": "Use AzCopy over the internet connection."
+            },
+            {
+              "id": "C",
+              "text": "Order an Azure Data Box Heavy device."
+            },
+            {
+              "id": "D",
+              "text": "Deploy Azure File Sync on the NAS and wait for the initial upload to complete."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: Data Box moves the bulk offline, and Storage Mover performs incremental online catch-up of files changed while the devices were in transit.",
+            "B": "Wrong: 300 TB at 200 Mbps takes about 139 days, even using the full link.",
+            "C": "Wrong: Data Box Heavy has been retired and can no longer be ordered.",
+            "D": "Wrong: File Sync needs a Windows Server and targets Azure Files, and the initial upload would still take months over 200 Mbps."
+          },
+          "explanation": "**Do the arithmetic first.** 300 TB × 8 = 2,400,000 Gb. At 0.2 Gbps that is about 12 million seconds, roughly **139 days**, and the link is shared with business traffic. An online-only copy cannot finish in four weeks.\n\n**Azure Data Box** is designed for transfers larger than about 40 TB where network connectivity is limited. The current Data Box devices hold 120 TB or 525 TB of usable data, so a few devices cover 300 TB. Copy the data, ship the devices back, and Azure uploads them to the storage account.\n\nBecause files keep changing, add an **online catch-up** phase. **Azure Storage Mover** compares the source with the target and transfers only new and changed files (and metadata-only changes), which needs little bandwidth. Run a final sync during the cutover weekend.\n\nData Box Heavy is retired. Azure File Sync is a hybrid caching solution for Windows file servers, not a bulk migration path for a NAS.",
+          "refs": [
+            {
+              "title": "Azure Data Box overview",
+              "url": "https://learn.microsoft.com/en-us/azure/databox/data-box-overview"
+            },
+            {
+              "title": "Introduction to Azure Storage Mover",
+              "url": "https://learn.microsoft.com/en-us/azure/storage-mover/service-overview"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q034",
+          "type": "order",
+          "domain": "infra",
+          "skill": "Design migrations",
+          "difficulty": 2,
+          "pick": 4,
+          "stem": "Lamna Logistics plans to migrate a 3-TB SQL Server 2019 database to Azure SQL Managed Instance by using Azure Database Migration Service in online mode. Application downtime during cutover must be minimal.\n\nWhich four actions should you perform in sequence? To answer, move the appropriate actions from the list of actions to the answer area and arrange them in the correct order.",
+          "items": [
+            {
+              "id": "a",
+              "text": "Provision the target SQL Managed Instance and network connectivity from the source environment."
+            },
+            {
+              "id": "b",
+              "text": "Take a full backup and ongoing transaction log backups of the source database to an Azure Blob Storage container (or an SMB share)."
+            },
+            {
+              "id": "c",
+              "text": "Create an online migration in Azure Database Migration Service that continuously restores the backups to the managed instance."
+            },
+            {
+              "id": "d",
+              "text": "Stop application writes, take a final log backup, wait for it to be restored, complete the cutover, and repoint the application."
+            },
+            {
+              "id": "e",
+              "text": "Export the database to a BACPAC file and import it into the managed instance."
+            },
+            {
+              "id": "f",
+              "text": "Use Azure Data Box to ship the database files to Azure."
+            }
+          ],
+          "answer": [
+            "a",
+            "b",
+            "c",
+            "d"
+          ],
+          "explanation": "An **online** migration to SQL Managed Instance with **Azure Database Migration Service (DMS)** is based on log shipping:\n\n1. **Prepare the target**: create the managed instance and make sure DMS (and, for an SMB share source, a self-hosted integration runtime) can reach the backups and the target.\n2. **Back up**: take a full backup and keep taking log backups to an **Azure Blob Storage** container or an SMB network share.\n3. **Start the online migration** in DMS (Azure portal, PowerShell or Azure CLI). DMS restores the full backup and then keeps restoring new log backups, so the target stays close to the source.\n4. **Cutover**: stop writes, take the final (tail) log backup, let DMS restore it, then complete the cutover and repoint connection strings. Downtime is only this final step.\n\nA BACPAC export/import is an offline method with long downtime for 3 TB and is not the supported MI path. Data Box is for bulk file data, not a live database migration.",
+          "refs": [
+            {
+              "title": "What is Azure Database Migration Service?",
+              "url": "https://learn.microsoft.com/en-us/azure/dms/dms-overview"
+            },
+            {
+              "title": "SQL Server to SQL Managed Instance migration guide",
+              "url": "https://learn.microsoft.com/en-us/data-migration/sql-server/managed-instance/guide"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "kind": "series",
+      "title": "Section 2",
+      "questions": [
+        {
+          "id": "az305-m06-q035",
+          "type": "goal",
+          "series": "s2-a",
+          "domain": "identity",
+          "skill": "Design solutions for logging and monitoring",
+          "difficulty": 2,
+          "stem": "Note: This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution.\n\nAfter you answer a question in this section, you will NOT be able to return to it. As a result, these questions will not appear in the review screen.\n\nWingtip Toys has 220 Azure VMs that run Windows Server and Linux in 12 subscriptions under a management group named WT-Prod. Wingtip also has 90 on-premises servers that are onboarded to Azure Arc. New VMs and servers are added every week.\n\nThe security team requires the following:\n\n- Windows Security events and Linux authentication syslog messages from all Azure VMs and Arc-enabled servers must be collected in one central Log Analytics workspace.\n- New VMs and servers must be covered automatically, without an administrator configuring each machine.\n- Existing machines must be brought into compliance.\n- Administrative effort must be minimized.\n\nYou need to recommend a solution.",
+          "solution": "Solution: You assign a built-in Azure Policy initiative at the WT-Prod management group (and at the scope of the Arc-enabled servers) that deploys the Azure Monitor Agent and associates each machine with a data collection rule that collects the required events and sends them to the workspace. You create remediation tasks for existing machines.",
+          "answer": true,
+          "explanation": "**The solution meets the goal.**\n\n- The **Azure Monitor Agent (AMA)** is the current agent for both Azure VMs and Arc-enabled servers.\n- A **data collection rule (DCR)** defines what to collect (Windows Security events through an XPath filter, Linux syslog for the *auth/authpriv* facilities) and the destination workspace. One DCR can be associated with hundreds of machines.\n- Built-in **Azure Policy** definitions and initiatives deploy AMA and create the DCR association with **DeployIfNotExists**. New machines are handled automatically when they are created, and **remediation tasks** bring existing machines into compliance.\n\nAssigning at the management group covers all 12 subscriptions and any subscriptions added later. Arc-enabled servers are Azure resources, so the same policy approach covers them.",
+          "refs": [
+            {
+              "title": "Azure Monitor Agent overview",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/azure-monitor-agent-overview"
+            },
+            {
+              "title": "Use Azure Policy to install Azure Monitor Agent and associate DCRs",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/azure-monitor-agent-policy"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q036",
+          "type": "goal",
+          "series": "s2-a",
+          "domain": "identity",
+          "skill": "Design solutions for logging and monitoring",
+          "difficulty": 2,
+          "stem": "Note: This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution.\n\nAfter you answer a question in this section, you will NOT be able to return to it. As a result, these questions will not appear in the review screen.\n\nWingtip Toys has 220 Azure VMs that run Windows Server and Linux in 12 subscriptions under a management group named WT-Prod. Wingtip also has 90 on-premises servers that are onboarded to Azure Arc. New VMs and servers are added every week.\n\nThe security team requires the following:\n\n- Windows Security events and Linux authentication syslog messages from all Azure VMs and Arc-enabled servers must be collected in one central Log Analytics workspace.\n- New VMs and servers must be covered automatically, without an administrator configuring each machine.\n- Existing machines must be brought into compliance.\n- Administrative effort must be minimized.\n\nYou need to recommend a solution.",
+          "solution": "Solution: You use Azure Policy to deploy diagnostic settings on every virtual machine and Arc-enabled server resource that send all log categories to the workspace.",
+          "answer": false,
+          "explanation": "**The solution does not meet the goal.**\n\n**Diagnostic settings** route **platform** logs and metrics that Azure itself emits about a resource (resource logs, the activity log, platform metrics). They do not reach inside the guest operating system, so they cannot collect Windows Security event logs or Linux syslog messages. Virtual machines do not expose guest event logs as resource log categories.\n\nGuest OS data is collected by the **Azure Monitor Agent** with a **data collection rule**, which can also be deployed at scale with Azure Policy.",
+          "refs": [
+            {
+              "title": "Diagnostic settings in Azure Monitor",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/data-collection/diagnostic-settings"
+            },
+            {
+              "title": "Azure Monitor Agent overview",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/azure-monitor-agent-overview"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q037",
+          "type": "goal",
+          "series": "s2-a",
+          "domain": "identity",
+          "skill": "Design solutions for logging and monitoring",
+          "difficulty": 1,
+          "stem": "Note: This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution.\n\nAfter you answer a question in this section, you will NOT be able to return to it. As a result, these questions will not appear in the review screen.\n\nWingtip Toys has 220 Azure VMs that run Windows Server and Linux in 12 subscriptions under a management group named WT-Prod. Wingtip also has 90 on-premises servers that are onboarded to Azure Arc. New VMs and servers are added every week.\n\nThe security team requires the following:\n\n- Windows Security events and Linux authentication syslog messages from all Azure VMs and Arc-enabled servers must be collected in one central Log Analytics workspace.\n- New VMs and servers must be covered automatically, without an administrator configuring each machine.\n- Existing machines must be brought into compliance.\n- Administrative effort must be minimized.\n\nYou need to recommend a solution.",
+          "solution": "Solution: You use Azure Policy to deploy the Log Analytics agent (Microsoft Monitoring Agent) extension to every machine and connect each agent to the workspace.",
+          "answer": false,
+          "explanation": "**The solution does not meet the goal.**\n\nThe **Log Analytics agent** (also called MMA or OMS agent) was **retired on August 31, 2024**. It is no longer supported, does not receive security updates, and data ingestion through it is not guaranteed. New designs must not use it.\n\nThe supported replacement is the **Azure Monitor Agent** with **data collection rules**, deployed at scale through Azure Policy. Microsoft provides migration guidance for moving any remaining MMA workloads to AMA.",
+          "refs": [
+            {
+              "title": "Log Analytics agent overview (retired)",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/log-analytics-agent"
+            },
+            {
+              "title": "Migrate to Azure Monitor Agent",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/azure-monitor-agent-migration"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q038",
+          "type": "goal",
+          "series": "s2-b",
+          "domain": "infra",
+          "skill": "Design network solutions",
+          "difficulty": 2,
+          "stem": "Note: This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution.\n\nAfter you answer a question in this section, you will NOT be able to return to it. As a result, these questions will not appear in the review screen.\n\nHumongous Insurance has a hub-and-spoke network in East US. The hub virtual network is connected to the on-premises datacenter by ExpressRoute private peering. On-premises clients use Windows Server DNS servers.\n\nAn Azure SQL Database logical server named sql-claims has public network access disabled and a private endpoint in a spoke virtual network. The private DNS zone privatelink.database.windows.net contains the A record for the private endpoint and is linked to the hub and spoke virtual networks. Azure VMs use Azure-provided DNS and resolve the server to its private IP address.\n\nThe design must meet the following requirements:\n\n- On-premises applications must connect to sql-claims.database.windows.net and resolve it to the private IP address.\n- No virtual machines may be deployed or maintained for DNS.\n- Private endpoints created later for other Azure SQL logical servers must resolve correctly from on-premises without further changes to the on-premises DNS servers.\n\nYou need to recommend a DNS solution.",
+          "solution": "Solution: You deploy an Azure DNS Private Resolver in the hub virtual network with an inbound endpoint. On the on-premises DNS servers, you create a conditional forwarder for database.windows.net that points to the IP address of the inbound endpoint.",
+          "answer": true,
+          "explanation": "**The solution meets the goal.**\n\n- **Azure DNS Private Resolver** is a managed service, so there are no DNS VMs to maintain.\n- Its **inbound endpoint** gets a private IP address in the hub, reachable over ExpressRoute. Queries that arrive there are resolved by Azure DNS **in the context of the hub virtual network**, which is linked to the *privatelink.database.windows.net* zone.\n- The on-premises conditional forwarder is for the **public** zone, **database.windows.net**, as Microsoft recommends. The public name *sql-claims.database.windows.net* is a CNAME to *sql-claims.privatelink.database.windows.net*, which Azure resolves from the private DNS zone to the private IP.\n\nBecause the forwarder covers the whole *database.windows.net* namespace, any new SQL private endpoint whose record is added to the private DNS zone resolves from on-premises with no further changes. Servers without private endpoints still resolve to their public addresses.",
+          "refs": [
+            {
+              "title": "Azure Private Endpoint DNS integration scenarios",
+              "url": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-dns-integration"
+            },
+            {
+              "title": "What is Azure DNS Private Resolver?",
+              "url": "https://learn.microsoft.com/en-us/azure/dns/dns-private-resolver-overview"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q039",
+          "type": "goal",
+          "series": "s2-b",
+          "domain": "infra",
+          "skill": "Design network solutions",
+          "difficulty": 2,
+          "stem": "Note: This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution.\n\nAfter you answer a question in this section, you will NOT be able to return to it. As a result, these questions will not appear in the review screen.\n\nHumongous Insurance has a hub-and-spoke network in East US. The hub virtual network is connected to the on-premises datacenter by ExpressRoute private peering. On-premises clients use Windows Server DNS servers.\n\nAn Azure SQL Database logical server named sql-claims has public network access disabled and a private endpoint in a spoke virtual network. The private DNS zone privatelink.database.windows.net contains the A record for the private endpoint and is linked to the hub and spoke virtual networks. Azure VMs use Azure-provided DNS and resolve the server to its private IP address.\n\nThe design must meet the following requirements:\n\n- On-premises applications must connect to sql-claims.database.windows.net and resolve it to the private IP address.\n- No virtual machines may be deployed or maintained for DNS.\n- Private endpoints created later for other Azure SQL logical servers must resolve correctly from on-premises without further changes to the on-premises DNS servers.\n\nYou need to recommend a DNS solution.",
+          "solution": "Solution: On the on-premises DNS servers, you create a zone named database.windows.net with an A record that maps sql-claims to the private IP address of the private endpoint.",
+          "answer": false,
+          "explanation": "**The solution does not meet the goal.**\n\nA static record would make *sql-claims* resolve on-premises, but:\n\n- It is **manual**. Every new private endpoint (and any IP change) needs another on-premises DNS change, which breaks the third requirement.\n- Hosting the entire **database.windows.net** zone on-premises makes the on-premises servers authoritative for it, so every *other* Azure SQL server name, including servers that use public endpoints, would fail to resolve.\n\nThe supported pattern is a conditional forwarder for the public zone to a resolver in Azure (an Azure DNS Private Resolver inbound endpoint) that can read the linked private DNS zone.",
+          "refs": [
+            {
+              "title": "Azure Private Endpoint DNS integration scenarios",
+              "url": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-dns-integration"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q040",
+          "type": "goal",
+          "series": "s2-b",
+          "domain": "infra",
+          "skill": "Design network solutions",
+          "difficulty": 3,
+          "stem": "Note: This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution.\n\nAfter you answer a question in this section, you will NOT be able to return to it. As a result, these questions will not appear in the review screen.\n\nHumongous Insurance has a hub-and-spoke network in East US. The hub virtual network is connected to the on-premises datacenter by ExpressRoute private peering. On-premises clients use Windows Server DNS servers.\n\nAn Azure SQL Database logical server named sql-claims has public network access disabled and a private endpoint in a spoke virtual network. The private DNS zone privatelink.database.windows.net contains the A record for the private endpoint and is linked to the hub and spoke virtual networks. Azure VMs use Azure-provided DNS and resolve the server to its private IP address.\n\nThe design must meet the following requirements:\n\n- On-premises applications must connect to sql-claims.database.windows.net and resolve it to the private IP address.\n- No virtual machines may be deployed or maintained for DNS.\n- Private endpoints created later for other Azure SQL logical servers must resolve correctly from on-premises without further changes to the on-premises DNS servers.\n\nYou need to recommend a DNS solution.",
+          "solution": "Solution: On the on-premises DNS servers, you create a conditional forwarder for privatelink.database.windows.net that points to 168.63.129.16.",
+          "answer": false,
+          "explanation": "**The solution does not meet the goal.**\n\n**168.63.129.16** is a virtual public IP address that Azure uses to provide DNS (and other platform services) **only to resources inside Azure virtual networks**. It is not reachable from on-premises networks over ExpressRoute or VPN, so the forwarded queries fail.\n\nThe zone is also wrong. Clients query the public name *sql-claims.database.windows.net*, and Microsoft's guidance is to conditionally forward the **public** zone (*database.windows.net*), not the *privatelink* zone.\n\nTo bridge on-premises DNS to Azure DNS without VMs, deploy an **Azure DNS Private Resolver** inbound endpoint and forward to its IP address.",
+          "refs": [
+            {
+              "title": "Azure Private Endpoint DNS integration scenarios",
+              "url": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-dns-integration"
+            },
+            {
+              "title": "What is Azure DNS Private Resolver?",
+              "url": "https://learn.microsoft.com/en-us/azure/dns/dns-private-resolver-overview"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "kind": "case",
+      "caseStudy": "cs1",
+      "title": "Case study: Consolidated Messenger",
+      "questions": [
+        {
+          "id": "az305-m06-q041",
+          "type": "match",
+          "domain": "infra",
+          "skill": "Design migrations",
+          "difficulty": 2,
+          "reuse": false,
+          "stem": "You need to recommend a migration tool for each Consolidated Messenger workload. The solution must meet the migration requirements.\n\nWhich tool should you recommend for each workload? To answer, drag the appropriate tools to the correct workloads. Each tool may be used once or not at all.",
+          "choices": [
+            {
+              "id": "v1",
+              "text": "Azure Migrate (Migration and modernization)"
+            },
+            {
+              "id": "v2",
+              "text": "Azure Database Migration Service"
+            },
+            {
+              "id": "v3",
+              "text": "Azure Storage Mover"
+            },
+            {
+              "id": "v4",
+              "text": "Azure Data Box"
+            },
+            {
+              "id": "v5",
+              "text": "Azure Site Recovery"
+            },
+            {
+              "id": "v6",
+              "text": "Export to BACPAC files"
+            }
+          ],
+          "targets": [
+            {
+              "id": "t1",
+              "text": "Hyper-V VMs, including DepotTrack"
+            },
+            {
+              "id": "t2",
+              "text": "ParcelDB"
+            },
+            {
+              "id": "t3",
+              "text": "Depot file shares"
+            }
+          ],
+          "answer": {
+            "t1": "v1",
+            "t2": "v2",
+            "t3": "v3"
+          },
+          "explanation": "**Hyper-V VMs → Azure Migrate.** The Migration and modernization tool replicates Hyper-V VMs to Azure **agentlessly**: you install the replication provider and agent on the **Hyper-V hosts**, not in each guest. It supports test migrations, migration waves and cutover. Site Recovery is the disaster recovery service; Azure Migrate is the recommended tool for migrations.\n\n**ParcelDB → Azure Database Migration Service.** ParcelDB needs SQL Managed Instance (SQL Agent, cross-database queries, Service Broker) and cutover downtime of 15 minutes or less. DMS **online** migration continuously restores full and log backups, so only the final log backup and cutover cause downtime. BACPAC export/import is offline and slow for 5 TB.\n\n**File shares → Azure Storage Mover.** Storage Mover migrates SMB shares to Azure file shares with full fidelity (NTFS ACLs, timestamps, attributes), over the ExpressRoute circuit, and supports **incremental** copies before the final cutover. 35 TB over ExpressRoute does not need Data Box.\n\n> Note: Azure Migrate was renamed **Azure Catalyst** in November 2026. The exam outline still uses the name Azure Migrate, and the appliance, assessments and migration tools work as described.",
+          "refs": [
+            {
+              "title": "Migrate Hyper-V VMs to Azure",
+              "url": "https://learn.microsoft.com/en-us/azure/migrate/tutorial-migrate-hyper-v"
+            },
+            {
+              "title": "What is Azure Database Migration Service?",
+              "url": "https://learn.microsoft.com/en-us/azure/dms/dms-overview"
+            },
+            {
+              "title": "Introduction to Azure Storage Mover",
+              "url": "https://learn.microsoft.com/en-us/azure/storage-mover/service-overview"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q042",
+          "type": "dropdown",
+          "domain": "infra",
+          "skill": "Design network solutions",
+          "difficulty": 3,
+          "stem": "You need to recommend a network design for Consolidated Messenger that meets the network requirements.\n\nWhat should you recommend? To answer, select the appropriate options in the answer area.\n\n- Topology for depots, datacenters and Azure virtual networks: [[1]]\n- Traffic inspection: [[2]]\n- Datacenter connectivity to Azure: [[3]]",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "Azure Virtual WAN Standard with a virtual hub in Canada Central",
+                "Azure Virtual WAN Basic",
+                "A customer-managed hub virtual network with a site-to-site VPN gateway",
+                "Virtual network peering between all virtual networks"
+              ],
+              "answer": "Azure Virtual WAN Standard with a virtual hub in Canada Central"
+            },
+            {
+              "id": "2",
+              "options": [
+                "Routing intent with private and internet traffic routing policies to Azure Firewall in the virtual hub",
+                "Network security groups on every spoke subnet",
+                "User-defined routes in every spoke that point to Azure Firewall",
+                "Azure Firewall in each spoke virtual network"
+              ],
+              "answer": "Routing intent with private and internet traffic routing policies to Azure Firewall in the virtual hub"
+            },
+            {
+              "id": "3",
+              "options": [
+                "The Toronto and Montreal ExpressRoute circuits, both connected to the virtual hub",
+                "The Toronto circuit with a site-to-site VPN as backup",
+                "One ExpressRoute Metro circuit in Toronto",
+                "Site-to-site VPN from both datacenters"
+              ],
+              "answer": "The Toronto and Montreal ExpressRoute circuits, both connected to the virtual hub"
+            }
+          ],
+          "explanation": "**Topology – Virtual WAN Standard.** The depots already have SD-WAN appliances from a Virtual WAN partner, which can onboard branches to a virtual hub automatically. Virtual WAN **Standard** provides any-to-any transit between branches, ExpressRoute, VPN and virtual networks through the Microsoft-managed hub router. **Basic** supports only site-to-site VPN and has no ExpressRoute or full transit. A self-managed hub with 70 VPN tunnels and manual routing is far more work.\n\n**Inspection – routing intent.** Deploy Azure Firewall in the hub (a *secured virtual hub*) and configure **routing intent** with a **private traffic** policy (branch, ExpressRoute and VNet traffic) and an **internet traffic** policy. The hub then steers all of this traffic through the firewall, including branch-to-branch and branch-to-VNet flows, without maintaining route tables in each spoke. NSGs filter but do not centrally inspect.\n\n**Datacenter connectivity – two circuits at two peering locations.** The circuits terminate in Toronto and Montreal, which are different peering locations (and metro areas). Connecting both to the hub means connectivity survives the loss of an entire peering location. A single circuit, or a Metro circuit in one city, does not, and VPN backup gives much lower performance.",
+          "refs": [
+            {
+              "title": "About Azure Virtual WAN",
+              "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/virtual-wan-about"
+            },
+            {
+              "title": "Configure Virtual WAN routing intent and routing policies",
+              "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/how-to-routing-policies"
+            },
+            {
+              "title": "Design ExpressRoute for resiliency",
+              "url": "https://learn.microsoft.com/en-us/azure/expressroute/design-architecture-for-resiliency"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q043",
+          "type": "dropdown",
+          "domain": "data",
+          "skill": "Design data storage solutions for relational data",
+          "difficulty": 2,
+          "stem": "You need to recommend a target platform for ParcelDB that meets the migration requirements and the business requirements.\n\nWhat should you recommend? To answer, select the appropriate options in the answer area.\n\n- Service: [[1]]\n- Service tier: [[2]]",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "Azure SQL Managed Instance",
+                "Azure SQL Database single database",
+                "SQL Server on an Azure VM",
+                "Azure Database for PostgreSQL flexible server"
+              ],
+              "answer": "Azure SQL Managed Instance"
+            },
+            {
+              "id": "2",
+              "options": [
+                "Business Critical",
+                "General Purpose",
+                "Hyperscale with zero high-availability replicas"
+              ],
+              "answer": "Business Critical"
+            }
+          ],
+          "explanation": "**Service – SQL Managed Instance.** ParcelDB uses **SQL Server Agent jobs**, **cross-database queries** between its three databases and **Service Broker**. These are instance-scoped features that SQL Managed Instance supports and Azure SQL Database does not. MI is PaaS and needs no code changes. SQL Server on a VM would also work but is IaaS, which conflicts with the PaaS requirement. PostgreSQL would require rewriting the app.\n\n**Tier – Business Critical.** The analysts' reporting queries must be offloaded from the primary without paying for another database. Business Critical includes a **built-in read-only replica** at no extra cost. Connections with *ApplicationIntent=ReadOnly* are routed to it (read scale-out). General Purpose has no readable secondary. A Hyperscale replica would need to be provisioned and paid for separately, and with zero HA replicas there is nothing to read from.",
+          "refs": [
+            {
+              "title": "Feature comparison: SQL Database and SQL Managed Instance",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/features-comparison"
+            },
+            {
+              "title": "Read scale-out",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/read-scale-out"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q044",
+          "type": "yesno",
+          "domain": "continuity",
+          "skill": "Design solutions for backup and disaster recovery",
+          "difficulty": 2,
+          "stem": "You are designing business continuity for Consolidated Messenger's workloads after they are migrated to Azure VMs in Canada Central.\n\nFor each of the following statements, select Yes if the statement is true. Otherwise, select No.",
+          "statements": [
+            {
+              "text": "Azure Site Recovery can replicate the DepotTrack VMs to Canada East, and a recovery plan can start the database, application and web tiers in order during failover.",
+              "answer": true
+            },
+            {
+              "text": "The Recovery Services vault that Site Recovery uses to protect the DepotTrack VMs should be created in Canada Central.",
+              "answer": false
+            },
+            {
+              "text": "The Recovery Services vault used for daily VM backups can use locally redundant storage and still meet the backup requirement.",
+              "answer": false
+            }
+          ],
+          "explanation": "**Statement 1 – Yes.** Site Recovery continuously replicates Azure VMs to another region, with crash-consistent recovery points every few minutes, which meets a 15-minute RPO. **Recovery plans** group VMs so that tiers start in order, and **test failovers** into an isolated virtual network prove the plan without affecting production.\n\n**Statement 2 – No.** For Azure-to-Azure disaster recovery, the vault must be in the **target** region (Canada East). If it were in Canada Central, an outage there would also take down the service you need to fail over.\n\n**Statement 3 – No.** The backup requirement says VMs must be restorable in Canada East if Canada Central is unavailable. That needs **Cross Region Restore**, which requires the backup vault to use **geo-redundant storage (GRS)**. LRS keeps all backup data in Canada Central.",
+          "refs": [
+            {
+              "title": "Set up disaster recovery for Azure VMs",
+              "url": "https://learn.microsoft.com/en-us/azure/site-recovery/azure-to-azure-tutorial-enable-replication"
+            },
+            {
+              "title": "About recovery plans",
+              "url": "https://learn.microsoft.com/en-us/azure/site-recovery/recovery-plan-overview"
+            },
+            {
+              "title": "Cross Region Restore",
+              "url": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-arm-restore-vms#cross-region-restore"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q045",
+          "type": "single",
+          "domain": "identity",
+          "skill": "Design solutions for logging and monitoring",
+          "difficulty": 2,
+          "stem": "You need to recommend a monitoring solution that meets Consolidated Messenger's monitoring requirements.\n\nWhat should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Network Watcher connection monitor tests from the Arc-enabled server at each depot to the DepotTrack VMs, with alerts on latency and packet-loss thresholds"
+            },
+            {
+              "id": "B",
+              "text": "VM insights on the DepotTrack VMs"
+            },
+            {
+              "id": "C",
+              "text": "Virtual network flow logs with traffic analytics"
+            },
+            {
+              "id": "D",
+              "text": "Azure Monitor metric alerts on the ExpressRoute circuits"
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: connection monitor runs continuous end-to-end tests from on-premises (Arc-enabled) and Azure endpoints and reports round-trip time and checks failed, with alerting.",
+            "B": "Wrong: VM insights shows guest performance on the VMs. It does not measure the network path from each depot.",
+            "C": "Wrong: flow logs record which flows were allowed or denied and their volumes, but they do not measure latency or packet loss.",
+            "D": "Wrong: depots connect through SD-WAN and Virtual WAN, not through the ExpressRoute circuits, and circuit metrics do not show per-depot end-to-end quality."
+          },
+          "explanation": "**Connection monitor** in Azure Network Watcher provides unified, continuous end-to-end connection monitoring for hybrid networks:\n\n- **Sources** can be Azure VMs, scale sets and **on-premises machines**. On-premises machines run the **Azure Monitor Agent** and are typically **Arc-enabled**, which matches the depot mini-servers.\n- **Destinations** can be Azure VMs, endpoints, URLs or IP addresses.\n- Tests (TCP, HTTP or ICMP) measure **round-trip time** and the **percentage of failed checks** (packet loss). Thresholds raise Azure Monitor alerts, and topology views help locate the failing hop.\n\nVM insights monitors guest performance. Flow logs record traffic flows for security and capacity analysis. ExpressRoute metrics cover the circuits, which the depots do not use.",
+          "refs": [
+            {
+              "title": "Connection monitor overview",
+              "url": "https://learn.microsoft.com/en-us/azure/network-watcher/connection-monitor-overview"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s4",
+      "kind": "case",
+      "caseStudy": "cs2",
+      "title": "Case study: VanArsdel, Ltd.",
+      "questions": [
+        {
+          "id": "az305-m06-q046",
+          "type": "dropdown",
+          "domain": "infra",
+          "skill": "Design compute solutions",
+          "difficulty": 2,
+          "stem": "You need to recommend a compute solution for each HomeCanvas component. The solution must meet the technical requirements and minimize operational overhead and cost.\n\nWhat should you recommend? To answer, select the appropriate options in the answer area.\n\n- Storefront and microservices: [[1]]\n- Product imaging: [[2]]\n- Catalog import: [[3]]",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "Azure Container Apps apps",
+                "Azure Kubernetes Service (AKS)",
+                "Azure App Service",
+                "Azure Container Instances"
+              ],
+              "answer": "Azure Container Apps apps"
+            },
+            {
+              "id": "2",
+              "options": [
+                "Azure Functions in a Flex Consumption plan",
+                "Azure Functions in a Premium plan",
+                "Azure Functions in a Consumption plan",
+                "An Azure VM scale set"
+              ],
+              "answer": "Azure Functions in a Flex Consumption plan"
+            },
+            {
+              "id": "3",
+              "options": [
+                "An Azure Container Apps job with a schedule trigger",
+                "An always-on Azure Container Apps app with minimum replicas set to 1",
+                "An Azure Batch pool",
+                "An Azure VM with a cron job"
+              ],
+              "answer": "An Azure Container Apps job with a schedule trigger"
+            }
+          ],
+          "explanation": "**Storefront and microservices – Container Apps.** The team has no Kubernetes expertise, and the services need Linux containers, **Dapr** pub/sub, **KEDA** scaling on Service Bus queue length, and **scale to zero** in dev/test. Container Apps provides all of these as a serverless platform without managing clusters. AKS would work but adds cluster operations.\n\n**Product imaging – Functions Flex Consumption.** The workload is bursty, event-driven Python code that must reach storage **only through private endpoints**. Flex Consumption supports **virtual network integration**, scales to zero and bills per execution. Premium also supports VNet integration but always bills at least one instance. The legacy Consumption plan has no VNet integration.\n\n**Catalog import – Container Apps job.** **Jobs** run containerized tasks to completion on a **schedule**, an event or manual start, and you pay only while they run. An always-on app with one replica wastes money for a 40-minute nightly task, and a VM or Batch pool adds infrastructure to manage.",
+          "refs": [
+            {
+              "title": "Azure Container Apps overview",
+              "url": "https://learn.microsoft.com/en-us/azure/container-apps/overview"
+            },
+            {
+              "title": "Jobs in Azure Container Apps",
+              "url": "https://learn.microsoft.com/en-us/azure/container-apps/jobs"
+            },
+            {
+              "title": "Flex Consumption plan",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-plan"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q047",
+          "type": "dropdown",
+          "domain": "infra",
+          "skill": "Design an application architecture",
+          "difficulty": 2,
+          "stem": "You need to recommend messaging services for HomeCanvas that meet the technical requirements.\n\nWhat should you recommend? To answer, select the appropriate options in the answer area.\n\n- Order commands and order-placed events: [[1]]\n- Clickstream: [[2]]\n- Photo upload notifications for product imaging: [[3]]",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "Azure Service Bus Premium topics with sessions and duplicate detection",
+                "Azure Storage queues",
+                "Azure Event Hubs",
+                "Azure Event Grid custom topics"
+              ],
+              "answer": "Azure Service Bus Premium topics with sessions and duplicate detection"
+            },
+            {
+              "id": "2",
+              "options": [
+                "Azure Event Hubs",
+                "Azure Service Bus queues",
+                "Azure Event Grid system topics",
+                "Azure Storage queues"
+              ],
+              "answer": "Azure Event Hubs"
+            },
+            {
+              "id": "3",
+              "options": [
+                "Azure Event Grid system topic for the storage account",
+                "Azure Event Hubs",
+                "Azure Service Bus queue polled by a timer function",
+                "Azure Storage queue"
+              ],
+              "answer": "Azure Event Grid system topic for the storage account"
+            }
+          ],
+          "explanation": "**Orders – Service Bus topics with sessions and duplicate detection.** Commands for the same order must be processed **in sequence**: messages with the same **session ID** (the order ID) are processed in FIFO order by one receiver at a time. **Duplicate detection** discards resends within a time window. **Topics** with filtered **subscriptions** give inventory, email and loyalty their own copy of order-placed events. Premium adds predictable performance and private networking.\n\n**Clickstream – Event Hubs.** About 80,000 events per second, consumers that use **Apache Kafka** clients, and a **7-day replay** window are classic Event Hubs needs. Event Hubs exposes a Kafka endpoint and retains events for replay. Service Bus is a transactional message broker, not a high-volume stream.\n\n**Photo uploads – Event Grid system topic.** Blob Storage publishes **BlobCreated** events to an Event Grid **system topic**. Event Grid pushes them to the function in near real time with no polling. A Flex Consumption function uses the Event Grid-based blob trigger for this.\n\n**Key concept:** messages with ordering and transactions = Service Bus; event streams and telemetry = Event Hubs; discrete reactive notifications = Event Grid.",
+          "refs": [
+            {
+              "title": "Compare Azure messaging services",
+              "url": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/compare-messaging-services"
+            },
+            {
+              "title": "Service Bus message sessions",
+              "url": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/message-sessions"
+            },
+            {
+              "title": "Event Hubs for Apache Kafka",
+              "url": "https://learn.microsoft.com/en-us/azure/event-hubs/azure-event-hubs-apache-kafka-overview"
+            },
+            {
+              "title": "Blob Storage events",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blob-event-overview"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q048",
+          "type": "single",
+          "domain": "infra",
+          "skill": "Design network solutions",
+          "difficulty": 2,
+          "stem": "You need to recommend a global entry point for HomeCanvas that meets the global access requirements.\n\nWhat should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Azure Front Door Premium with a WAF policy, caching for static assets, and Private Link origins to the internal Container Apps environments in both regions"
+            },
+            {
+              "id": "B",
+              "text": "Azure Front Door Standard with public origins restricted by IP address"
+            },
+            {
+              "id": "C",
+              "text": "Azure Traffic Manager with an Application Gateway in each region"
+            },
+            {
+              "id": "D",
+              "text": "A cross-region Azure Load Balancer in front of regional internal load balancers"
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: Front Door Premium is the only Front Door tier that connects to origins through Private Link, and it adds WAF, edge caching and automatic failover between origins.",
+            "B": "Wrong: the Standard tier does not support Private Link origins, and the environments have no public IP addresses.",
+            "C": "Wrong: Traffic Manager is DNS-based without edge caching, and each Application Gateway would need public exposure or extra design to receive traffic.",
+            "D": "Wrong: a cross-region Load Balancer works at layer 4. It has no WAF or HTTP caching, and its backends must be public regional load balancers."
+          },
+          "explanation": "**Azure Front Door Premium** provides:\n\n- **One global hostname** (www.vanarsdel.com) on Microsoft's edge network, with health probes and **automatic failover** between the East US 2 and West Europe origins.\n- A **WAF** with managed rule sets (Premium includes the managed and bot protection rules).\n- **Caching** of static assets at edge locations.\n- **Private Link origins**: Front Door creates a private endpoint to the origin from its managed network, and you approve the connection. Supported origin types include App Service, Storage, internal load balancers, API Management, Application Gateway and **Azure Container Apps**, so the environments can stay internal with no public IP address.\n\nThe Standard tier lacks Private Link. Traffic Manager and the cross-region Load Balancer do not provide WAF or HTTP caching.",
+          "refs": [
+            {
+              "title": "Secure your origin with Private Link in Front Door Premium",
+              "url": "https://learn.microsoft.com/en-us/azure/frontdoor/private-link"
+            },
+            {
+              "title": "Integrate Container Apps with Front Door",
+              "url": "https://learn.microsoft.com/en-us/azure/container-apps/how-to-integrate-with-azure-front-door"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q049",
+          "type": "single",
+          "domain": "data",
+          "skill": "Design data storage solutions for semi-structured and unstructured data",
+          "difficulty": 3,
+          "stem": "You need to recommend an Azure Cosmos DB configuration for inventory reservations that meets the data requirements.\n\nWhat should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Add East US 2 and West Europe as regions, enable multi-region writes, and use the last-writer-wins conflict resolution policy on the _ts property."
+            },
+            {
+              "id": "B",
+              "text": "Use one write region in East US 2 and a read region in West Europe with Strong consistency."
+            },
+            {
+              "id": "C",
+              "text": "Use one write region in East US 2 with service-managed failover to West Europe."
+            },
+            {
+              "id": "D",
+              "text": "Create a separate Cosmos DB account in each region and synchronize them by using the change feed and Azure Functions."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: multi-region writes let each region accept writes locally with low latency, and last-writer-wins on the timestamp resolves concurrent updates automatically.",
+            "B": "Wrong: with one write region, European writes cross the Atlantic, and Strong consistency adds even more write latency.",
+            "C": "Wrong: failover improves availability but still allows writes in only one region at a time.",
+            "D": "Wrong: this is custom replication code and leaves conflict handling to you."
+          },
+          "explanation": "The requirement is **local writes in both regions** with automatic conflict handling, so the account needs **multi-region writes** (multiple write regions):\n\n- Each region accepts writes with single-digit-millisecond latency, and changes replicate to the other region.\n- When two regions update the same item concurrently, a **conflict resolution policy** decides the result. The default **last-writer-wins (LWW)** policy uses the system timestamp property *_ts* (or a custom numeric path), and the highest value wins. That matches \"latest update wins\".\n- A custom stored-procedure policy or the conflicts feed is needed only for application-specific merge logic.\n\nStrong consistency is not available with multi-region writes. Session or Bounded Staleness is typical.\n\nSingle-write-region designs, even with service-managed failover, cannot give low-latency writes in both regions. Two separate accounts require custom synchronization.",
+          "refs": [
+            {
+              "title": "Configure multi-region writes",
+              "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-multi-master"
+            },
+            {
+              "title": "Conflict types and resolution policies",
+              "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/conflict-resolution-policies"
+            }
+          ]
+        },
+        {
+          "id": "az305-m06-q050",
+          "type": "single",
+          "domain": "identity",
+          "skill": "Design authentication and authorization solutions",
+          "difficulty": 2,
+          "stem": "You need to recommend an identity solution for HomeCanvas customers that meets the identity requirements.\n\nWhat should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "A Microsoft Entra External ID external tenant with user flows for email sign-up and Google and Facebook identity providers, and custom company branding"
+            },
+            {
+              "id": "B",
+              "text": "A new Azure AD B2C tenant with custom policies"
+            },
+            {
+              "id": "C",
+              "text": "Microsoft Entra B2B collaboration in the VanArsdel workforce tenant"
+            },
+            {
+              "id": "D",
+              "text": "Guest accounts created by an administrator for each customer in the workforce tenant"
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: External ID in an external tenant is Microsoft's customer identity (CIAM) solution, with self-service sign-up, social identity providers and branded sign-in pages.",
+            "B": "Wrong: since May 1, 2025, Azure AD B2C is no longer available for purchase by new customers, and VanArsdel has no existing B2C tenant.",
+            "C": "Wrong: B2B collaboration is for partners and other business guests in the workforce tenant, not consumer sign-up.",
+            "D": "Wrong: manual guest accounts do not scale to consumers and do not provide self-service sign-up."
+          },
+          "explanation": "**Microsoft Entra External ID** has two configurations:\n\n- **External tenant** (customer scenarios, CIAM): a separate tenant for consumer and business-customer apps. It provides **self-service sign-up and sign-in user flows**, **email with password or one-time passcode**, **social identity providers such as Google and Facebook**, **company branding** of sign-in pages, and custom domains.\n- **Workforce tenant** (B2B collaboration): invites partner users as guests to the company's own tenant.\n\nConsumers creating their own accounts with social logins is the external tenant scenario.\n\n**Azure AD B2C** is the previous CIAM product. Since **May 1, 2025** it is no longer sold to new customers (existing customers are supported until at least May 2030), so a company without a B2C tenant should start with External ID.",
+          "refs": [
+            {
+              "title": "Microsoft Entra External ID overview",
+              "url": "https://learn.microsoft.com/en-us/entra/external-id/external-identities-overview"
+            },
+            {
+              "title": "External ID for customers (CIAM)",
+              "url": "https://learn.microsoft.com/en-us/entra/external-id/customers/overview-customers-ciam"
+            },
+            {
+              "title": "Azure AD B2C FAQ: end of sale",
+              "url": "https://learn.microsoft.com/en-us/azure/active-directory-b2c/faq"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

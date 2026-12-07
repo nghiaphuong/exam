@@ -1,0 +1,2342 @@
+{
+  "id": "pl300-mock-07",
+  "cert": "pl300",
+  "title": "Mock Exam 7",
+  "caseStudies": [
+    {
+      "id": "cs1",
+      "title": "Wingtip Travel",
+      "tabs": [
+        {
+          "title": "Overview",
+          "body": "**Wingtip Travel** is a travel agency with **85 branch offices** in three sales regions: **Europe**, **North America** and **Asia Pacific**. The head office is in Edinburgh.\n\nCustomers book package holidays, flights and hotels through three channels: **Branch**, **Web** and **Phone**.\n\nA BI team of three report developers builds the Power BI content for the branch managers, the three regional directors and the customer experience team. Wingtip Travel wants to redesign its main bookings report so that it is easier to navigate, more accessible, and helps the business understand why bookings are cancelled."
+        },
+        {
+          "title": "Existing environment",
+          "body": "### Data\n\nBooking data is stored in an Azure SQL database named **BookingsDB**:\n\n| Table | Description | Rows |\n|---|---|---|\n| Bookings | One row per booking: BookingID, BookingDate, TravelDate, BranchID, CustomerID, DestinationID, Channel, Status (*Confirmed*, *Completed* or *Cancelled*), Amount | 18 million |\n| Branch | BranchID, BranchName, Region, ManagerEmail | 85 |\n| Destination | DestinationID, Resort, Country | 1,900 |\n| Customer | CustomerID, Segment (*Family*, *Couple*, *Solo*, *Business*) | 2.3 million |\n\n**BookingDate** and **TravelDate** use the **date** data type.\n\n### Semantic model and report\n\n* A semantic model named **Bookings** imports all four tables and a **Date** table. It's refreshed eight times a day. All relationships are one-to-many, single direction, from the dimension tables to **Bookings**.\n* A report named **Bookings Performance** uses the Bookings semantic model. It has an **Overview** page, a page named **All Regions**, and one page for each region, named **Europe**, **North America** and **Asia Pacific**.\n* The Overview page has a single-select **Region** slicer on **Branch[Region]**, a card that shows **Cancellations Today**, a line chart of bookings by month, a decorative background rectangle and the company logo.\n\n### Workspace and security\n\n* The content is in a workspace named **Travel Analytics** that is on an **F64** Fabric capacity.\n* The report is distributed through a workspace app named **Wingtip Insights**. Branch managers have the free Fabric license.\n* The Bookings model uses row-level security (RLS). Each branch manager sees only their own branch. Regional directors see their region."
+        },
+        {
+          "title": "Requirements",
+          "body": "### Business requirements\n\n1. Reports must show **lead time**: the number of whole days between BookingDate and TravelDate.\n2. Reports must show a **Cancellation Rate**: the number of cancelled bookings divided by the number of all bookings, for any filter combination that users select.\n3. The Overview page must have **one** button labelled *Open region page*. When a user selects the button, it must open the page for the region that is selected in the Region slicer. If no region is selected, it must open the **All Regions** page.\n4. The customer experience team uses the **Wingtip Insights** app. They must be able to identify which factors (Channel, lead time band, destination country and customer segment) most increase the likelihood that a booking is cancelled, and which **combinations** of factors have the highest cancellation share.\n5. Two branch staff use screen readers and keyboard navigation. The background rectangle and the logo must not be announced. The screen reader must announce the **current** value of the Cancellations Today card.\n6. Each branch manager wants an email as soon as possible after a data refresh shows that their branch's **Cancellations Today** value is above a threshold that the manager chooses. Different managers want different thresholds.\n\n### Technical requirements\n\n* Row-level columns must be calculated in Power Query. Calculated columns must not be added to the semantic model.\n* The semantic model must stay in Import storage mode.\n* Development effort must be minimized."
+        }
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "id": "s1",
+      "kind": "standard",
+      "title": "Section 1",
+      "questions": [
+        {
+          "id": "pl300-m07-q001",
+          "type": "single",
+          "domain": "prepare",
+          "skill": "Get or connect to data",
+          "difficulty": 2,
+          "stem": "Trey Research has a certified semantic model named **Commercial** in a workspace on a Fabric capacity. You have **Build** permission on Commercial.\n\nIn Power BI Desktop, you create a new report that is **live connected** to Commercial. You now need to add an Excel workbook of quarterly regional targets to your report and relate the targets to the **Region** table in Commercial. Commercial must remain the single source for all other data, and you must not create a copy of the Commercial model.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Select Transform data and add the Excel workbook as a new query in the live-connected report."
+            },
+            {
+              "id": "B",
+              "text": "Select Make changes to this model to switch the report to DirectQuery for Power BI semantic models, and then import the Excel workbook and create the relationship."
+            },
+            {
+              "id": "C",
+              "text": "Download the Commercial .pbix file, add the Excel workbook to it, and publish it as a new semantic model."
+            },
+            {
+              "id": "D",
+              "text": "Create report-level measures in the live-connected report that hard-code the target for each region."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "A live connection has no local Power Query. Transform data isn't available for the published model's tables, so you can't add a source this way.",
+            "B": "Correct: this converts the report into a composite model. Commercial is used through DirectQuery, and the Excel table is imported locally and related to Region.",
+            "C": "This creates a second copy of the Commercial model, which the requirement forbids, and it splits the single source of truth.",
+            "D": "Hard-coded measures aren't a data source. They are hard to maintain and can't be related to Region."
+          },
+          "explanation": "A report that is **live connected** to a published semantic model can't add data. To extend it, select **Make changes to this model** (or add a second data source). Power BI Desktop then turns the report into a **composite model** that uses **DirectQuery for Power BI semantic models**:\n\n- The remote model (Commercial) stays the single source. Its tables are queried through DirectQuery, and you don't copy it.\n- You can import the Excel workbook as a **local** table and create a relationship from it to the remote **Region** table.\n- You need **Build** permission on the remote model, and the tenant must allow DirectQuery connections to Power BI semantic models.\n\nThe other options either aren't possible in a live connection (**Transform data**), copy the model (**download the .pbix**), or avoid the real requirement (**hard-coded measures**).\n\nKey point: live connection = read-only use of the model. Composite model on a semantic model = extend it with your own data.",
+          "refs": [
+            {
+              "title": "Use composite models in Power BI Desktop",
+              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-composite-models"
+            },
+            {
+              "title": "Using DirectQuery for Power BI semantic models and Analysis Services",
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/desktop-directquery-datasets-azure-analysis-services"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q002",
+          "type": "single",
+          "domain": "prepare",
+          "skill": "Get or connect to data",
+          "difficulty": 1,
+          "stem": "A Power BI Desktop file has five queries. Each query starts with the same source step:\n\n```m\nSource = Folder.Files(\"C:\\Exports\\Bookings\")\n```\n\nThe export folder has moved to the network share **\\\\fs02\\finance\\bookings**. The files and their structure are unchanged.\n\nYou need to point all five queries to the new folder with the least effort.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "In Data source settings, select the C:\\Exports\\Bookings source, select Change Source, and enter the new folder path."
+            },
+            {
+              "id": "B",
+              "text": "In Data source settings, select Edit Permissions for the source and update the credentials."
+            },
+            {
+              "id": "C",
+              "text": "Open each query in the Advanced Editor and edit the path in the Source step."
+            },
+            {
+              "id": "D",
+              "text": "Select Clear Permissions for the source and then select Refresh Preview."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: Change Source updates the path in every query that uses this data source, in one action.",
+            "B": "Edit Permissions changes credentials and privacy levels. It doesn't change the folder path.",
+            "C": "This works, but you must edit five queries one by one. It isn't the least effort.",
+            "D": "Clearing permissions only removes the saved credentials. The queries still point to the old folder."
+          },
+          "explanation": "**Transform data > Data source settings** lists each data source that the file uses. When several queries use the **same** source, **Change Source** updates that source in all of them at once. Here all five queries use `Folder.Files(\"C:\\Exports\\Bookings\")`, so one change is enough.\n\n- **Edit Permissions** is for credentials and **privacy levels**, not for the location of the data.\n- **Advanced Editor** edits work, but you repeat the change five times, which can also lead to typos.\n- **Clear Permissions** forgets the stored credentials. The path doesn't change.\n\nTip: to make such moves easier in future, store the folder path in a **Power Query parameter** and reference it in the Source steps.",
+          "refs": [
+            {
+              "title": "Authentication with a data source (Data source settings)",
+              "url": "https://learn.microsoft.com/en-us/power-query/connector-authentication"
+            },
+            {
+              "title": "Using parameters in Power Query",
+              "url": "https://learn.microsoft.com/en-us/power-query/power-query-query-parameters"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q003",
+          "type": "match",
+          "domain": "prepare",
+          "skill": "Get or connect to data",
+          "difficulty": 2,
+          "stem": "You are designing three semantic models for Woodgrove Bank. Each workspace is on an F64 Fabric capacity.\n\nWhich storage mode should you use for the main table of each model? To answer, drag the appropriate storage modes to the correct scenarios. Each storage mode may be used once, more than once, or not at all.\n\nNOTE: Each correct selection is worth one point.",
+          "reuse": true,
+          "choices": [
+            {
+              "id": "s1",
+              "text": "Import"
+            },
+            {
+              "id": "s2",
+              "text": "DirectQuery"
+            },
+            {
+              "id": "s3",
+              "text": "Direct Lake"
+            },
+            {
+              "id": "s4",
+              "text": "Dual"
+            }
+          ],
+          "targets": [
+            {
+              "id": "t1",
+              "text": "A 2-billion-row Delta table in a Fabric lakehouse that is updated every few minutes. Reports need in-memory query speed and must not wait for an import refresh."
+            },
+            {
+              "id": "t2",
+              "text": "A transactional Azure SQL database that is too large to import. A fraud page must show the source data as it is at the moment of each query, and the source DBAs accept the query load."
+            },
+            {
+              "id": "t3",
+              "text": "A 40 MB Excel workbook in SharePoint Online with monthly branch targets. The data needs several Power Query transformations and is combined with a CSV file."
+            }
+          ],
+          "answer": {
+            "t1": "s3",
+            "t2": "s2",
+            "t3": "s1"
+          },
+          "explanation": "**Direct Lake** is designed for large **Delta tables in OneLake**. Queries run in the VertiPaq engine like Import, but there is no data copy. A Direct Lake refresh (framing) only updates metadata, and automatic updates pick up new Delta versions. So it fits the 2-billion-row lakehouse table.\n\n**DirectQuery** sends each visual query to the source, so results are as current as the source at query time. It fits when the data is too large to import or must be current, and the source can handle the load.\n\n**Import** copies the data into the model. It fits small sources that need Power Query transformations and that are combined with other sources (Excel plus CSV). It gives the best query performance and full Power Query and DAX support.\n\n**Dual** is a storage mode for **dimension** tables in composite models. A Dual table acts as Import or DirectQuery depending on the query, so it isn't the right choice for these main tables.",
+          "refs": [
+            {
+              "title": "Direct Lake overview",
+              "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-overview"
+            },
+            {
+              "title": "DirectQuery in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/desktop-directquery-about"
+            },
+            {
+              "title": "Manage storage mode in Power BI Desktop",
+              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-storage-mode"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q004",
+          "type": "dropdown",
+          "domain": "prepare",
+          "skill": "Get or connect to data",
+          "difficulty": 2,
+          "stem": "You are preparing a **Transactions** query for incremental refresh. The **TxnTimestamp** column has the **Date/Time** data type. You have created the two required Power Query parameters.\n\nYou need to complete the filter step so that each row is loaded into exactly one partition, with no duplicates and no missing rows at the partition boundaries.\n\n```m\nFiltered = Table.SelectRows(Source,\n    each [TxnTimestamp] [[1]] RangeStart and [TxnTimestamp] [[2]] RangeEnd)\n```\n\nThe RangeStart and RangeEnd parameters must use the [[3]] data type.\n\nHow should you complete the step and the sentence? To answer, select the appropriate options in the answer area.\n\nNOTE: Each correct selection is worth one point.",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                ">=",
+                ">",
+                "<="
+              ],
+              "answer": ">="
+            },
+            {
+              "id": "2",
+              "options": [
+                "<",
+                "<=",
+                ">="
+              ],
+              "answer": "<"
+            },
+            {
+              "id": "3",
+              "options": [
+                "Date/Time",
+                "Date",
+                "Text",
+                "Decimal Number"
+              ],
+              "answer": "Date/Time"
+            }
+          ],
+          "explanation": "Incremental refresh uses two reserved Power Query parameters, **RangeStart** and **RangeEnd** (names are case-sensitive). They must be of type **Date/Time**. When the service refreshes, it creates partitions and replaces the parameter values for each partition.\n\nThe filter must be **inclusive on one end and exclusive on the other**: `>= RangeStart and < RangeEnd`. Then a row with a timestamp exactly on a boundary (for example, midnight on the first of a month) belongs to only one partition:\n\n- Using `>=` and `<=` would load the boundary row twice (duplicates).\n- Using `>` and `<` would skip it (missing rows).\n\n**Date**, **Text** and **Decimal Number** aren't supported types for these parameters. If the source column is an integer date key, you convert the Date/Time parameter values with a function instead of changing the parameter type.\n\nKey point: RangeStart/RangeEnd are Date/Time, and the filter is >= on one side and < on the other.",
+          "refs": [
+            {
+              "title": "Configure incremental refresh and real-time data",
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/incremental-refresh-configure"
+            },
+            {
+              "title": "Incremental refresh and real-time data for semantic models",
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/incremental-refresh-overview"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q005",
+          "type": "single",
+          "domain": "prepare",
+          "skill": "Profile and clean the data",
+          "difficulty": 2,
+          "stem": "You import a guest survey into Power Query. Guests typed the hotel name themselves, so the **HotelName** column contains values such as *grand plaza hotel*, *Grand Plaza Htl* and *GPH*. A **Hotels** query contains the correct hotel names and a **HotelKey** column.\n\nYou need to add **HotelKey** to each survey row. Misspellings and differences in case must be matched, and the abbreviation **GPH** must be matched to *Grand Plaza Hotel*. Survey rows that can't be matched must be kept.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Merge the survey with Hotels by using an inner join, after you apply Trim, Clean, and Capitalize Each Word to HotelName."
+            },
+            {
+              "id": "B",
+              "text": "Merge the survey with Hotels by using a left outer join with fuzzy matching. Turn on Ignore case and select a transformation table that maps GPH to Grand Plaza Hotel."
+            },
+            {
+              "id": "C",
+              "text": "Merge the survey with Hotels by using a left outer join with fuzzy matching and set the similarity threshold to 0.00."
+            },
+            {
+              "id": "D",
+              "text": "Select HotelName and use Cluster values to standardize the names in the survey query."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "Exact matching can't match typos or the abbreviation GPH, and an inner join drops survey rows that don't match.",
+            "B": "Correct: a fuzzy left outer join matches similar text, keeps unmatched rows, and the transformation table handles mappings that similarity alone can't find.",
+            "C": "A threshold of 0.00 accepts almost any pair as a match, so many survey rows get the wrong hotel. It still might not map GPH correctly.",
+            "D": "Cluster values groups similar values inside one column. It doesn't bring HotelKey from the Hotels query and won't map GPH."
+          },
+          "explanation": "**Fuzzy merge** compares text columns by similarity (Jaccard similarity), so values such as *Grand Plaza Htl* can still match *Grand Plaza Hotel*. Useful **fuzzy matching options**:\n\n- **Similarity threshold**: 0.00 to 1.00, **0.80 by default**. 1.00 is an exact match. Very low values cause false matches.\n- **Ignore case**: matches *grand plaza hotel* with *Grand Plaza Hotel*.\n- **Match by combining text parts**: matches values such as *Grand Plaza* with *GrandPlaza*.\n- **Number of matches**: limits how many rows are returned for each input row.\n- **Transformation table**: a table with **From** and **To** columns that maps values that don't look alike, such as **GPH** to *Grand Plaza Hotel*.\n\nUse a **left outer** join so that survey rows without a match are kept (with null in the expanded columns).\n\nKey point: use fuzzy matching for typos, and a transformation table for abbreviations and synonyms.",
+          "refs": [
+            {
+              "title": "Fuzzy merge",
+              "url": "https://learn.microsoft.com/en-us/power-query/merge-queries-fuzzy-match"
+            },
+            {
+              "title": "Merge queries overview",
+              "url": "https://learn.microsoft.com/en-us/power-query/merge-queries-overview"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q006",
+          "type": "single",
+          "domain": "prepare",
+          "skill": "Profile and clean the data",
+          "difficulty": 2,
+          "stem": "Your Power BI Desktop file uses the **English (United States)** locale. It imports two CSV files:\n\n- **USOrders.csv** stores dates as *MM/dd/yyyy*.\n- **UKOrders.csv**, from a partner in the United Kingdom, stores dates as *dd/MM/yyyy*.\n\nAfter the **Changed Type** step sets **OrderDate** in the UKOrders query to **Date**, Column quality shows errors for values such as *13/02/2026*, and values such as *04/03/2026* are converted to April 3 instead of March 4.\n\nYou need to convert the UK dates correctly without affecting the USOrders query.\n\nWhat should you do in the UKOrders query?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Replace the Changed Type step for OrderDate with Change Type > Using Locale, and select Date with the English (United Kingdom) locale."
+            },
+            {
+              "id": "B",
+              "text": "In Options > Current File > Regional Settings, set the locale for import to English (United Kingdom)."
+            },
+            {
+              "id": "C",
+              "text": "Select OrderDate and use Replace Errors to replace the errors with null."
+            },
+            {
+              "id": "D",
+              "text": "Change the regional format of Windows on your computer to English (United Kingdom)."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: Using Locale tells Power Query how to read this column only, so day and month are interpreted as dd/MM.",
+            "B": "The file-wide import locale also changes how USOrders.csv is read, so the US dates would break.",
+            "C": "This hides the errors but keeps the swapped day and month values, and it loses the dates after the 12th.",
+            "D": "Power Query uses the file locale, not your Windows setting, and refresh in the service doesn't use your computer's settings."
+          },
+          "explanation": "When text dates come from a source with a **different date format**, convert the column with **Change Type > Using Locale**. You choose the target type (**Date**) and the locale of the source (**English (United Kingdom)**). The step generated looks like `Table.TransformColumnTypes(..., {{\"OrderDate\", type date}}, \"en-GB\")`. It affects only this column and query.\n\nWhy the others are wrong:\n\n- The **Regional Settings** locale for import applies to the whole file, so it would break the US file.\n- **Replace Errors** removes the visible errors, but the dates that were silently converted wrong (*04/03* to April 3) stay wrong.\n- Your **Windows regional format** isn't used for this conversion, and scheduled refresh in the service doesn't run on your computer.\n\nKey point: errors plus swapped day/month means a locale problem. Fix it at the column with *Using Locale*.",
+          "refs": [
+            {
+              "title": "Data types in Power Query (document or project locale)",
+              "url": "https://learn.microsoft.com/en-us/power-query/data-types#document-or-project-locale"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q007",
+          "type": "single",
+          "domain": "prepare",
+          "skill": "Transform and load the data",
+          "difficulty": 1,
+          "stem": "A **Bookings** query has a column named **ExtrasCodes**. Each value lists the extras on one booking, separated by semicolons, for example *BRK;TRF;INS*. A booking can have from zero to eight extras.\n\nYou need to create a **BookingExtras** query that has one row for each combination of **BookingID** and extra code, so that it can be used as a bridge table.\n\nWhich transformation should you apply to ExtrasCodes in BookingExtras?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Split Column > By Delimiter, with the semicolon delimiter and Split into Columns"
+            },
+            {
+              "id": "B",
+              "text": "Split Column > By Delimiter, with the semicolon delimiter and, under Advanced options, Split into Rows"
+            },
+            {
+              "id": "C",
+              "text": "Extract > Text Before Delimiter, with the semicolon delimiter"
+            },
+            {
+              "id": "D",
+              "text": "Transform > Transpose"
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "Split into Columns creates ExtrasCodes.1, ExtrasCodes.2 and so on: a wide table with many nulls, not one row per extra.",
+            "B": "Correct: Split into Rows creates one row for each code and repeats BookingID and the other columns on each row.",
+            "C": "This keeps only the first code of each booking and discards the rest.",
+            "D": "Transpose swaps all rows and columns of the table. It doesn't split values."
+          },
+          "explanation": "**Split Column by Delimiter** has an **Advanced options** setting: **Split into Columns** or **Split into Rows**.\n\n**Split into Rows** turns *BRK;TRF;INS* into three rows. The other columns, such as **BookingID**, are repeated on each new row. That gives exactly the grain a bridge table needs: one row per booking and extra code. In M, this splits the text into a list and then expands the list (`Table.ExpandListColumn`).\n\n- **Split into Columns** produces a fixed number of columns and many nulls, because bookings have different numbers of extras.\n- **Text Before Delimiter** keeps only the first value.\n- **Transpose** flips the whole table.\n\nAfter the split, remove the columns that the bridge table doesn't need, and remove rows where ExtrasCodes is empty.",
+          "refs": [
+            {
+              "title": "Split columns by delimiter",
+              "url": "https://learn.microsoft.com/en-us/power-query/split-columns-delimiter"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q008",
+          "type": "dropdown",
+          "domain": "prepare",
+          "skill": "Transform and load the data",
+          "difficulty": 2,
+          "stem": "A **Bookings** query has one row per booking and the columns **BranchID**, **CustomerID** and **Amount**. A customer can make many bookings at the same branch.\n\nYou need a query that returns one row per **BranchID** with the number of **different** customers who booked at that branch.\n\n```m\nByBranch = Table.Group(Bookings, {\"BranchID\"},\n    {{\"Customers\", each [[1]]([[2]]([CustomerID])), Int64.Type}})\n```\n\nHow should you complete the expression? To answer, select the appropriate options in the answer area.\n\nNOTE: Each correct selection is worth one point.",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "List.Count",
+                "Table.RowCount",
+                "List.Sum",
+                "List.Max"
+              ],
+              "answer": "List.Count"
+            },
+            {
+              "id": "2",
+              "options": [
+                "List.Distinct",
+                "Table.Distinct",
+                "List.Sort",
+                "List.Combine"
+              ],
+              "answer": "List.Distinct"
+            }
+          ],
+          "explanation": "In **Table.Group**, each aggregation receives the rows of one group as a table (`_`). `[CustomerID]` returns that column of the group as a **list**.\n\n- **List.Distinct** removes duplicate values from the list, so each customer appears once.\n- **List.Count** counts the items in the remaining list.\n\n`List.Count(List.Distinct([CustomerID]))` is the code that the **Group By** dialog writes when you choose **Count distinct** values for a column.\n\nDistractors:\n\n- **Table.RowCount** and **Table.Distinct** need a table, but `[CustomerID]` is a list. They would return an error.\n- **List.Sum** and **List.Max** add up or find the largest customer ID, which has no meaning.\n- **List.Sort** orders the list but keeps duplicates. **List.Combine** joins several lists into one.\n\nKey point: in Table.Group, `[Column]` is a list of the group's values, so use List functions on it.",
+          "refs": [
+            {
+              "title": "Table.Group",
+              "url": "https://learn.microsoft.com/en-us/powerquery-m/table-group"
+            },
+            {
+              "title": "List.Distinct",
+              "url": "https://learn.microsoft.com/en-us/powerquery-m/list-distinct"
+            },
+            {
+              "title": "Group by or summarize rows",
+              "url": "https://learn.microsoft.com/en-us/power-query/group-by"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q009",
+          "type": "yesno",
+          "domain": "prepare",
+          "skill": "Transform and load the data",
+          "difficulty": 2,
+          "stem": "You have two Power Query queries:\n\n| Query | Columns |\n|---|---|\n| Bookings2025 | BookingID, Amount, Channel |\n| Bookings2026 | BookingID, Amount, SalesChannel |\n\nYou select **Append Queries as New**, with Bookings2025 as the first table and Bookings2026 as the second table.\n\nFor each of the following statements, select **Yes** if the statement is true. Otherwise, select **No**.\n\nNOTE: Each correct selection is worth one point.",
+          "statements": [
+            {
+              "text": "The new query contains both a Channel column and a SalesChannel column, and the rows from Bookings2025 have null in SalesChannel.",
+              "answer": true
+            },
+            {
+              "text": "Append matches columns by their position, so the SalesChannel values are placed in the Channel column.",
+              "answer": false
+            },
+            {
+              "text": "Bookings2025 and Bookings2026 remain unchanged, and the result is created as a separate query.",
+              "answer": true
+            }
+          ],
+          "explanation": "**Append** stacks the rows of tables and matches columns by **name**, not by position.\n\n- **Statement 1 is Yes.** Channel and SalesChannel have different names, so both appear in the result. Rows from Bookings2025 have **null** in SalesChannel, and rows from Bookings2026 have **null** in Channel.\n- **Statement 2 is No.** Columns aren't matched by position. To combine the values into one column, rename SalesChannel to Channel in Bookings2026 **before** you append.\n- **Statement 3 is Yes.** **Append Queries as New** creates a new query that references both inputs (`Table.Combine({Bookings2025, Bookings2026})`). The original queries aren't changed. (**Append Queries** without *as New* adds the step to the current query instead.)\n\nKey point: before appending, make column names and data types the same in all inputs.",
+          "refs": [
+            {
+              "title": "Append queries",
+              "url": "https://learn.microsoft.com/en-us/power-query/append-queries"
+            },
+            {
+              "title": "Table.Combine",
+              "url": "https://learn.microsoft.com/en-us/powerquery-m/table-combine"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q010",
+          "type": "single",
+          "domain": "prepare",
+          "skill": "Transform and load the data",
+          "difficulty": 2,
+          "stem": "A hotel system exports occupancy data in this format:\n\n| HotelID | Date | Metric | Value |\n|---|---|---|---|\n| H01 | 2026-11-01 | RoomsSold | 120 |\n| H01 | 2026-11-01 | Guests | 210 |\n| H01 | 2026-11-01 | RoomsSold | 6 |\n\nLate bookings are sent as **extra rows** for the same hotel, date and metric. These rows must be **added** to the earlier values.\n\nYou select the **Metric** column and select **Pivot Column**, with **Value** as the values column. You need one row per hotel and date, with a **RoomsSold** column and a **Guests** column. For H01 on 2026-11-01, RoomsSold must be 126.\n\nWhich aggregate value function should you select in the Advanced options?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Don't Aggregate"
+            },
+            {
+              "id": "B",
+              "text": "Sum"
+            },
+            {
+              "id": "C",
+              "text": "Count (All)"
+            },
+            {
+              "id": "D",
+              "text": "Maximum"
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "With duplicate HotelID, Date and Metric combinations, Don't Aggregate can't put two values in one cell, so those cells return an error.",
+            "B": "Correct: Sum adds 120 and 6 to give 126 for RoomsSold.",
+            "C": "Count (All) returns the number of rows (2), not the number of rooms.",
+            "D": "Maximum returns 120 and loses the 6 late rooms."
+          },
+          "explanation": "**Pivot Column** turns the values of one column (Metric) into new columns (RoomsSold, Guests). The **aggregate value function** decides what happens when more than one row falls into the same cell:\n\n- **Don't Aggregate** works only when each cell has at most one value. Here H01 / 2026-11-01 / RoomsSold has two rows, so the cell shows an error (*too many elements in the enumeration*).\n- **Sum** adds the values: 120 + 6 = **126**, which matches the business rule that late rows are added.\n- **Count (All)** counts rows, and **Maximum** keeps only the largest value.\n\nKey point: choose the pivot aggregation from the business meaning of duplicates. Use Don't Aggregate only when the key combination is unique.",
+          "refs": [
+            {
+              "title": "Pivot columns",
+              "url": "https://learn.microsoft.com/en-us/power-query/pivot-columns"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q011",
+          "type": "multi",
+          "select": 2,
+          "domain": "prepare",
+          "skill": "Transform and load the data",
+          "difficulty": 2,
+          "stem": "A Power BI Desktop file contains these queries:\n\n| Query | Purpose |\n|---|---|\n| StagingBookings | Connects to the source and cleans the data. It is referenced by the Bookings and Cancellations queries. |\n| Bookings | Fact table used in reports |\n| Cancellations | Fact table used in reports |\n| CurrencyRates | Fixed exchange rates for the year from a static Excel file. Used in measures. |\n\nYou need to meet the following requirements:\n\n- StagingBookings must not appear as a table in the semantic model.\n- When you select **Refresh** in Power BI Desktop, CurrencyRates must not be refreshed, but it must stay in the model.\n\nWhich two actions should you perform? Each correct answer presents part of the solution.\n\nNOTE: Each correct selection is worth one point.",
+          "options": [
+            {
+              "id": "A",
+              "text": "Clear Enable load for StagingBookings."
+            },
+            {
+              "id": "B",
+              "text": "Clear Include in report refresh for CurrencyRates."
+            },
+            {
+              "id": "C",
+              "text": "Clear Enable load for CurrencyRates."
+            },
+            {
+              "id": "D",
+              "text": "Delete StagingBookings and copy its steps into Bookings and Cancellations."
+            },
+            {
+              "id": "E",
+              "text": "Hide the CurrencyRates table in Model view."
+            }
+          ],
+          "answer": [
+            "A",
+            "B"
+          ],
+          "optionNotes": {
+            "A": "Correct: the query still runs as a source for Bookings and Cancellations, but no StagingBookings table is loaded to the model.",
+            "B": "Correct: the table stays in the model with its current data, but a report refresh skips it.",
+            "C": "This removes CurrencyRates from the model, so the measures that use it break.",
+            "D": "This duplicates the cleaning logic in two places and is harder to maintain. Disabling load is enough.",
+            "E": "Hiding only removes the table from the report field list. It's still refreshed."
+          },
+          "explanation": "Each query has two loading options (right-click the query in Power Query Editor):\n\n- **Enable load**: when cleared, the query isn't loaded as a table in the model. It can still be referenced by other queries. This is the standard setting for **staging** queries such as StagingBookings. The query name appears in italics.\n- **Include in report refresh**: when cleared, the table stays in the model with the data it has, but a report refresh skips it. This suits static data such as CurrencyRates.\n\nWhy not the others: clearing Enable load for **CurrencyRates** removes it from the model; copying the staging steps into two queries duplicates logic; and **hiding** a table affects only what report authors see, not refresh.\n\nKey point: Enable load controls whether a query becomes a model table. Include in report refresh controls whether it's refreshed.",
+          "refs": [
+            {
+              "title": "Referencing Power Query queries",
+              "url": "https://learn.microsoft.com/en-us/power-bi/guidance/power-query-referenced-queries"
+            },
+            {
+              "title": "Query overview in Power BI Desktop",
+              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-query-overview"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q012",
+          "type": "dropdown",
+          "domain": "prepare",
+          "skill": "Transform and load the data",
+          "difficulty": 1,
+          "stem": "A **Bookings** query has a whole-number column named **LeadDays**. You need to add a text column named **LeadBand** with these values:\n\n- *Last minute* when LeadDays is less than 7\n- *Standard* when LeadDays is from 7 to 59\n- *Early* when LeadDays is 60 or more\n\n```m\nWithBand = Table.AddColumn(Bookings, \"LeadBand\",\n    each [[1]] [LeadDays] < 7 then \"Last minute\"\n         [[2]] [LeadDays] < 60 then \"Standard\"\n         else \"Early\",\n    [[3]])\n```\n\nHow should you complete the expression? To answer, select the appropriate options in the answer area.\n\nNOTE: Each correct selection is worth one point.",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "if",
+                "when",
+                "case",
+                "switch"
+              ],
+              "answer": "if"
+            },
+            {
+              "id": "2",
+              "options": [
+                "else if",
+                "elseif",
+                "elif",
+                "or if"
+              ],
+              "answer": "else if"
+            },
+            {
+              "id": "3",
+              "options": [
+                "type text",
+                "Text.From",
+                "\"text\"",
+                "Int64.Type"
+              ],
+              "answer": "type text"
+            }
+          ],
+          "explanation": "Power Query M uses `if ... then ... else` for conditions. Extra conditions are written as **`else if`** (two words). M has no `when`, `case`, `switch`, `elseif` or `elif` keywords. This is the code that the **Conditional Column** dialog writes.\n\nThe conditions are checked in order. A value of 3 matches the first condition (*Last minute*). A value of 30 fails the first and matches the second (*Standard*). A value of 90 falls through to `else` (*Early*).\n\nThe optional fourth argument of **Table.AddColumn** is the column **type**. `type text` sets the new column's data type, so you don't need an extra Changed Type step. **Text.From** is a function, not a type. **\"text\"** is a text value, not a type. **Int64.Type** is the whole number type, which doesn't match text values.",
+          "refs": [
+            {
+              "title": "Table.AddColumn",
+              "url": "https://learn.microsoft.com/en-us/powerquery-m/table-addcolumn"
+            },
+            {
+              "title": "Add a conditional column",
+              "url": "https://learn.microsoft.com/en-us/power-query/add-conditional-column"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q013",
+          "type": "match",
+          "domain": "model",
+          "skill": "Design and implement a data model",
+          "difficulty": 1,
+          "stem": "You are preparing a travel semantic model for self-service report authors.\n\nWhich column or measure property should you configure for each requirement? To answer, drag the appropriate properties to the correct requirements. Each property may be used once, more than once, or not at all.\n\nNOTE: Each correct selection is worth one point.",
+          "reuse": true,
+          "choices": [
+            {
+              "id": "p1",
+              "text": "Data category: Image URL"
+            },
+            {
+              "id": "p2",
+              "text": "Data category: Web URL"
+            },
+            {
+              "id": "p3",
+              "text": "Sort by column"
+            },
+            {
+              "id": "p4",
+              "text": "Summarization: Don't summarize"
+            },
+            {
+              "id": "p5",
+              "text": "Display folder"
+            },
+            {
+              "id": "p6",
+              "text": "Hidden"
+            }
+          ],
+          "targets": [
+            {
+              "id": "t1",
+              "text": "A table visual must show a thumbnail picture of each resort from the Destination[PhotoLink] column, which contains https links to JPG files."
+            },
+            {
+              "id": "t2",
+              "text": "Visuals that use the text column Date[MonthName] must list January to December in calendar order."
+            },
+            {
+              "id": "t3",
+              "text": "When authors drag the numeric Branch[BranchNumber] column into a visual, it must show each branch number instead of a total."
+            },
+            {
+              "id": "t4",
+              "text": "The 30 measures in the Bookings table must be grouped into Finance and Operations subfolders in the Data pane."
+            }
+          ],
+          "answer": {
+            "t1": "p1",
+            "t2": "p3",
+            "t3": "p4",
+            "t4": "p5"
+          },
+          "explanation": "- **Data category: Image URL** tells table, matrix, slicer and card visuals to show the picture that a URL points to instead of the URL text. (**Web URL** shows a clickable link, not an image.)\n- **Sort by column** sorts a text column by another column. Sort **MonthName** by a **MonthNumber** column (1 to 12) so that months appear in calendar order instead of alphabetical order (April, August, ...).\n- **Summarization: Don't summarize** stops Power BI from creating an implicit Sum when a numeric attribute, such as a branch number, is added to a visual.\n- **Display folder** groups measures and columns into folders (use a backslash, for example *Finance\\Revenue*, for nested folders) to make a large model easier to use.\n\n**Hidden** removes a field from the report view. It doesn't format, sort or group anything.",
+          "refs": [
+            {
+              "title": "Display images in a table, matrix, or slicer in a report",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/power-bi-images-tables"
+            },
+            {
+              "title": "Sort by column in Power BI Desktop",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-sort-by-column"
+            },
+            {
+              "title": "Work with Model view in Power BI Desktop",
+              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-modeling-view"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q014",
+          "type": "single",
+          "domain": "model",
+          "skill": "Design and implement a data model",
+          "difficulty": 3,
+          "stem": "A semantic model contains these tables:\n\n| Table | Grain | Key columns |\n|---|---|---|\n| Product | One row per product (4,000 products in 25 categories) | ProductID, Category |\n| Sales | One row per order line | ProductID, OrderDate |\n| Budget | One row per **Category** and month | Category, MonthStart |\n\nProduct is related to Sales on ProductID (one-to-many). A report page has a slicer on **Product[Category]**. A matrix must show the budget for the selected categories next to actual sales.\n\nYou must not add tables to the model. Budget values must not be repeated or multiplied.\n\nHow should you relate Budget to the model?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Create a relationship between Product[Category] and Budget[Category] with Many-to-many cardinality and a single cross-filter direction in which Product filters Budget."
+            },
+            {
+              "id": "B",
+              "text": "Create a one-to-many relationship from Product[Category] to Budget[Category]."
+            },
+            {
+              "id": "C",
+              "text": "Create a relationship between Product[Category] and Budget[Category] with Many-to-many cardinality and a Both cross-filter direction."
+            },
+            {
+              "id": "D",
+              "text": "In Power Query, merge Budget into Product on Category and expand the budget columns."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: Category isn't unique on either side, so the relationship must be many-to-many. Single direction from Product lets the Category slicer filter Budget.",
+            "B": "Category isn't unique in Product (many products per category), so it can't be the one side of a one-to-many relationship.",
+            "C": "Both directions would let Budget filter Product and Sales. It isn't needed for this requirement and can cause ambiguity and slower queries.",
+            "D": "Each category's budget would be copied onto every product in the category, so summing it repeats the budget many times."
+          },
+          "explanation": "Budget is stored at a **higher grain** (Category and month) than Product (product). The **Category** column has duplicates in both tables. A one-to-many relationship needs a unique column on the one side, so it isn't possible here.\n\nWhen you can't add a Category dimension table, create a relationship with **Many-to-many** cardinality between Product[Category] and Budget[Category]. Set the cross-filter direction to **Single**, so that **Product filters Budget**. A selection in the Product[Category] slicer then filters the budget rows for those categories, and each budget row is counted once.\n\n- **Both** directions aren't needed and can introduce ambiguous paths and slower queries.\n- **Merging** Budget into Product changes its grain and repeats each budget value for every product.\n\nRemember: the budget can be shown only at Category level or above. At product level it has no meaning. If adding tables were allowed, a separate **Category** dimension table related one-to-many to both Product and Budget would be the classic star-schema design.",
+          "refs": [
+            {
+              "title": "Apply many-to-many relationships in Power BI Desktop",
+              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-many-to-many-relationships"
+            },
+            {
+              "title": "Many-to-many relationship guidance",
+              "url": "https://learn.microsoft.com/en-us/power-bi/guidance/relationships-many-to-many"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q015",
+          "type": "yesno",
+          "domain": "model",
+          "skill": "Design and implement a data model",
+          "difficulty": 2,
+          "stem": "A Power BI Desktop file has the **Auto date/time** option turned on for the current file. The model contains:\n\n- An Import table named **Orders** with the date columns **OrderDate** and **PromisedDate**. **Orders[OrderDate]** is on the many side of a relationship to **'Date'[Date]**. **PromisedDate** isn't used in any relationship.\n- A DirectQuery table named **Shipments** with a **ShipDate** column of type Date.\n\nFor each of the following statements, select **Yes** if the statement is true. Otherwise, select **No**.\n\nNOTE: Each correct selection is worth one point.",
+          "statements": [
+            {
+              "text": "Power BI creates a hidden auto date/time table for Orders[OrderDate].",
+              "answer": false
+            },
+            {
+              "text": "Power BI creates a hidden auto date/time table for Orders[PromisedDate].",
+              "answer": true
+            },
+            {
+              "text": "Power BI creates a hidden auto date/time table for Shipments[ShipDate].",
+              "answer": false
+            }
+          ],
+          "explanation": "When **Auto date/time** is on, Power BI Desktop creates a hidden auto date/time table (with a Year, Quarter, Month, Day hierarchy) for each date column only when **all** of these are true:\n\n1. The table's storage mode is **Import**.\n2. The column data type is **date** or **date/time**.\n3. The column **isn't the many side** of a model relationship.\n\nSo:\n\n- **Orders[OrderDate]: No.** It's on the many side of the relationship to 'Date'[Date]. You use the 'Date' table for its hierarchy instead.\n- **Orders[PromisedDate]: Yes.** It's an Import date column with no relationship, so it gets its own hidden table. Many such columns can make the model much larger.\n- **Shipments[ShipDate]: No.** The table uses DirectQuery.\n\nBest practice for models that have a proper date table: turn off Auto date/time (globally or for the current file in **Options > Data Load**) and use the common date table for all time intelligence.",
+          "refs": [
+            {
+              "title": "Apply auto date/time in Power BI Desktop",
+              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-auto-date-time"
+            },
+            {
+              "title": "Auto date/time guidance in Power BI Desktop",
+              "url": "https://learn.microsoft.com/en-us/power-bi/guidance/auto-date-time"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q016",
+          "type": "single",
+          "domain": "model",
+          "skill": "Create model calculations by using DAX",
+          "difficulty": 1,
+          "stem": "The **BookingLines** table has one row for each traveller on a booking. A booking with four travellers has four rows with the same **BookingID**. BookingID is never blank.\n\nYou need a measure that returns the **number of bookings** in the current filter context.\n\nWhich DAX expression should you use?",
+          "options": [
+            {
+              "id": "A",
+              "text": "COUNTROWS ( BookingLines )"
+            },
+            {
+              "id": "B",
+              "text": "COUNT ( BookingLines[BookingID] )"
+            },
+            {
+              "id": "C",
+              "text": "DISTINCTCOUNT ( BookingLines[BookingID] )"
+            },
+            {
+              "id": "D",
+              "text": "COUNTA ( BookingLines[BookingID] )"
+            }
+          ],
+          "answer": [
+            "C"
+          ],
+          "optionNotes": {
+            "A": "COUNTROWS counts traveller rows, so a four-traveller booking is counted four times.",
+            "B": "COUNT counts non-blank values in the column, which is the same as the number of rows here.",
+            "C": "Correct: DISTINCTCOUNT counts each BookingID once, which is the number of bookings.",
+            "D": "COUNTA also counts non-blank values, so it returns the number of traveller rows."
+          },
+          "explanation": "The table's grain is **booking line (traveller)**, not booking. To count bookings, you must count the **distinct** values of BookingID:\n\n```dax\nBookings = DISTINCTCOUNT ( BookingLines[BookingID] )\n```\n\n- **COUNTROWS**, **COUNT** and **COUNTA** all count rows or non-blank values, so they return the number of travellers.\n- **DISTINCTCOUNT** counts each value once. (It would also count a BLANK as one value if the column had blanks. **DISTINCTCOUNTNOBLANK** ignores blanks, but BookingID is never blank here.)\n\nKey point: before you choose an aggregation, check the grain of the table.",
+          "refs": [
+            {
+              "title": "DISTINCTCOUNT function (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/distinctcount-function-dax"
+            },
+            {
+              "title": "COUNTROWS function (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/countrows-function-dax"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q017",
+          "type": "dropdown",
+          "domain": "model",
+          "skill": "Create model calculations by using DAX",
+          "difficulty": 3,
+          "stem": "Your model has **Sales**, **Product** and **Customer** tables and a measure named **[Sales Amount]**. A report page has slicers on **Product[Category]** and **Customer[Segment]**.\n\nYou need two measures. Both must respect all slicer selections.\n\n- **Premium Sales**: sales of products whose **Product[ListPrice]** is greater than 500.\n- **Loyal Customer Sales**: sales from customers whose own **[Sales Amount]** in the current filter context is greater than 10,000.\n\n```dax\nPremium Sales =\nCALCULATE ( [Sales Amount], [[1]] )\n\nLoyal Customer Sales =\nCALCULATE ( [Sales Amount], [[2]] )\n```\n\nHow should you complete the measures? To answer, select the appropriate options in the answer area.\n\nNOTE: Each correct selection is worth one point.",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "Product[ListPrice] > 500",
+                "FILTER ( ALL ( Product ), Product[ListPrice] > 500 )",
+                "[Sales Amount] > 500",
+                "SUM ( Product[ListPrice] ) > 500"
+              ],
+              "answer": "Product[ListPrice] > 500"
+            },
+            {
+              "id": "2",
+              "options": [
+                "FILTER ( VALUES ( Customer[CustomerKey] ), [Sales Amount] > 10000 )",
+                "FILTER ( ALL ( Customer ), [Sales Amount] > 10000 )",
+                "[Sales Amount] > 10000",
+                "Customer[CustomerKey] > 10000"
+              ],
+              "answer": "FILTER ( VALUES ( Customer[CustomerKey] ), [Sales Amount] > 10000 )"
+            }
+          ],
+          "explanation": "**Premium Sales.** A **Boolean filter** on one column, `Product[ListPrice] > 500`, is short for `FILTER ( ALL ( Product[ListPrice] ), Product[ListPrice] > 500 )`. It replaces filters only on the **ListPrice** column, so the **Category** slicer still applies.\n\n- `FILTER ( ALL ( Product ), ... )` removes **all** Product filters, including the Category slicer.\n- A Boolean filter can't contain a measure (`[Sales Amount] > 500`) or an aggregation (`SUM(...) > 500`). These return an error.\n\n**Loyal Customer Sales.** The condition uses a **measure**, so it must be evaluated **per customer** with an iterator. `FILTER ( VALUES ( Customer[CustomerKey] ), [Sales Amount] > 10000 )` loops over the customers that are visible in the current filter context (so the **Segment** slicer is respected). For each customer, context transition evaluates [Sales Amount] for that customer only. The customers that pass become the filter.\n\n- `ALL ( Customer )` ignores the Segment slicer.\n- `[Sales Amount] > 10000` isn't allowed as a Boolean filter argument.\n- `CustomerKey > 10000` filters on key values, not on sales.\n\nKey point: column condition = Boolean filter. Measure condition = FILTER over the visible values of the column you're testing.",
+          "refs": [
+            {
+              "title": "CALCULATE function (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/calculate-function-dax"
+            },
+            {
+              "title": "FILTER function (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/filter-function-dax"
+            },
+            {
+              "title": "Avoid using FILTER as a filter argument",
+              "url": "https://learn.microsoft.com/en-us/dax/best-practices/dax-avoid-avoid-filter-as-filter-argument"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q018",
+          "type": "dropdown",
+          "domain": "model",
+          "skill": "Create model calculations by using DAX",
+          "difficulty": 2,
+          "stem": "Your model has a **'Date'** table that is marked as a date table and a measure named **[Bookings]**. A line chart shows months on the X-axis.\n\nYou need a measure that returns the bookings for the **three months that end with the last date in the current filter context**. For March 2026, it must return the bookings from January 1, 2026 to March 31, 2026.\n\n```dax\nBookings R3M =\nCALCULATE (\n    [Bookings],\n    [[1]] ( 'Date'[Date], [[2]] ( 'Date'[Date] ), [[3]], MONTH )\n)\n```\n\nHow should you complete the measure? To answer, select the appropriate options in the answer area.\n\nNOTE: Each correct selection is worth one point.",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "DATESINPERIOD",
+                "DATESBETWEEN",
+                "PARALLELPERIOD",
+                "DATEADD"
+              ],
+              "answer": "DATESINPERIOD"
+            },
+            {
+              "id": "2",
+              "options": [
+                "MAX",
+                "MIN",
+                "TODAY",
+                "SELECTEDVALUE"
+              ],
+              "answer": "MAX"
+            },
+            {
+              "id": "3",
+              "options": [
+                "-3",
+                "3",
+                "-2",
+                "-90"
+              ],
+              "answer": "-3"
+            }
+          ],
+          "explanation": "**DATESINPERIOD(dates, start_date, number_of_intervals, interval)** returns a table of dates that starts at *start_date* and moves by the given number of intervals. A **negative** number moves back in time.\n\n- `MAX ( 'Date'[Date] )` returns the last date in the current filter context: March 31, 2026 for the March data point.\n- `-3, MONTH` goes back three months from that date, so the result is January 1 to March 31, 2026.\n\nDistractors:\n\n- **DATESBETWEEN** needs a start date and an end date, not a number of intervals.\n- **PARALLELPERIOD** and **DATEADD** shift the whole period. They don't build a rolling window that ends at the current date.\n- **MIN** would anchor the window on March 1 and go back to December 2, 2025. **TODAY** ignores the filter context. **SELECTEDVALUE** returns blank when more than one date is in context.\n- **3** goes forward in time. **-2** gives only two months. **-90** with MONTH goes back 90 months.\n\nKey point: rolling N periods = DATESINPERIOD(dates, MAX(dates), -N, interval).",
+          "refs": [
+            {
+              "title": "DATESINPERIOD function (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/datesinperiod-function-dax"
+            },
+            {
+              "title": "Time intelligence functions (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/time-intelligence-functions-dax"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q019",
+          "type": "single",
+          "domain": "model",
+          "skill": "Design and implement a data model",
+          "difficulty": 2,
+          "stem": "Finance analysts at Lucerne Publishing want to test revenue scenarios on a report page. They must be able to select a **growth factor** from 0.90 to 1.20 in steps of 0.05 by using a slider slicer. A **Forecast Revenue** measure must multiply **[Revenue]** by the selected factor and use **1.00** when nothing is selected.\n\nYou need to implement the solution with the least development effort.\n\nWhat should you create?",
+          "options": [
+            {
+              "id": "A",
+              "text": "A Power Query parameter of type Decimal Number with a list of allowed values"
+            },
+            {
+              "id": "B",
+              "text": "A numeric range parameter by using Modeling > New parameter > Numeric range"
+            },
+            {
+              "id": "C",
+              "text": "A field parameter by using Modeling > New parameter > Fields"
+            },
+            {
+              "id": "D",
+              "text": "A calculated column in the Revenue table that multiplies each row by 1.05"
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "Power Query parameters are used at refresh time and can't be changed by report readers with a slicer.",
+            "B": "Correct: a numeric range (what-if) parameter creates a calculated table of values, a slicer, and a measure that returns the selected value.",
+            "C": "Field parameters let readers switch which fields a visual uses. They don't provide numeric input values.",
+            "D": "A calculated column is computed at refresh and can't react to a slicer. It also hard-codes one factor."
+          },
+          "explanation": "A **numeric range parameter** (also called a *what-if parameter*) is created in **Modeling > New parameter > Numeric range**. You set the data type, minimum (0.90), maximum (1.20), increment (0.05) and default (1.00). Power BI then creates:\n\n- a **calculated table** built with `GENERATESERIES ( 0.90, 1.20, 0.05 )`,\n- a **measure** such as `Growth Value = SELECTEDVALUE ( 'Growth'[Growth], 1 )` that returns the selected value or the default,\n- optionally, a **single-value slider slicer** on the page.\n\nYou then write `Forecast Revenue = [Revenue] * [Growth Value]`.\n\nThis is a typical use case for a **calculated table**: a disconnected table that supplies values to a slicer. **Power Query parameters** can't be changed by report readers, **field parameters** switch fields, and **calculated columns** are static after refresh.",
+          "refs": [
+            {
+              "title": "Create and use parameters to visualize variables in Power BI Desktop",
+              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-what-if"
+            },
+            {
+              "title": "GENERATESERIES function (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/generateseries-function-dax"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q020",
+          "type": "single",
+          "domain": "model",
+          "skill": "Create model calculations by using DAX",
+          "difficulty": 3,
+          "stem": "You create a calculation group named **Time Calc** with three calculation items:\n\n```dax\nCurrent = SELECTEDMEASURE ()\nPY = CALCULATE ( SELECTEDMEASURE (), SAMEPERIODLASTYEAR ( 'Date'[Date] ) )\nYoY % =\nVAR PY = CALCULATE ( SELECTEDMEASURE (), SAMEPERIODLASTYEAR ( 'Date'[Date] ) )\nRETURN DIVIDE ( SELECTEDMEASURE () - PY, PY )\n```\n\nThe **[Revenue]** measure uses a currency format. In a matrix with Time Calc on columns, the YoY % item for Revenue shows **$0.12** instead of **12.0%**. The Current and PY items must keep the currency format, and the YoY % values must stay numeric so that they can be sorted and charted.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Change the format of the [Revenue] measure to Percentage."
+            },
+            {
+              "id": "B",
+              "text": "Wrap the YoY % expression in FORMAT ( ..., \"0.0%\" )."
+            },
+            {
+              "id": "C",
+              "text": "Set the Format string expression property of the YoY % calculation item to \"0.0%\"."
+            },
+            {
+              "id": "D",
+              "text": "Set the Precedence property of the Time Calc calculation group to 10."
+            }
+          ],
+          "answer": [
+            "C"
+          ],
+          "optionNotes": {
+            "A": "This formats Current and PY as percentages too, which breaks the requirement to keep currency for them.",
+            "B": "FORMAT returns text. The values can no longer be sorted numerically or used in charts.",
+            "C": "Correct: a format string expression on a calculation item overrides the measure's format only when that item is applied.",
+            "D": "Precedence controls the order in which several calculation groups are applied. It doesn't change formatting."
+          },
+          "explanation": "By default, a calculation item returns its result in the **format of the selected measure**. That's right for Current and PY (currency), but wrong for a ratio such as YoY %.\n\nEach calculation item has a **Format string expression** property. It's a DAX expression that returns a format string. Set it to `\"0.0%\"` on the **YoY %** item. When YoY % is applied, the value keeps its numeric data type but is shown as a percentage. The other items still use the measure's own format.\n\n- Changing the base measure's format changes it everywhere.\n- **FORMAT** converts the number to **text**, so sorting, conditional formatting and charts don't work properly.\n- **Precedence** only matters when more than one calculation group applies.\n\nKey point: in calculation groups, use the item's format string expression for items that change the unit (percentages, ratios).",
+          "refs": [
+            {
+              "title": "Create calculation groups",
+              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/calculation-groups"
+            },
+            {
+              "title": "Calculation groups in Analysis Services tabular models",
+              "url": "https://learn.microsoft.com/en-us/analysis-services/tabular-models/calculation-groups"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q021",
+          "type": "single",
+          "domain": "model",
+          "skill": "Optimize model performance",
+          "difficulty": 2,
+          "stem": "An Import semantic model has a **Bookings** fact table with 220 million rows. Each row is one web search event and has the columns **SearchTimestamp** (to the second), **SessionID** (unique per row), **BranchID**, **DestinationID**, **Channel** and **Revenue**.\n\nAll reports analyze revenue and the number of searches by **day**, branch, destination and channel. No report shows individual searches or times of day.\n\nYou need to reduce the model size as much as possible while keeping all report results the same.\n\nWhat should you do in Power Query?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Change the data type of SearchTimestamp to Text."
+            },
+            {
+              "id": "B",
+              "text": "Group the rows by the date of SearchTimestamp, BranchID, DestinationID and Channel, with Sum of Revenue and a row count named Searches, and remove the other columns."
+            },
+            {
+              "id": "C",
+              "text": "Add an index column so that each row has an integer key."
+            },
+            {
+              "id": "D",
+              "text": "Keep all columns and set the table to Dual storage mode."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "A text timestamp still has millions of unique values and compresses worse than a number. It also breaks date logic.",
+            "B": "Correct: summarizing to day grain removes the high-cardinality columns and greatly reduces the row count, while daily totals stay the same.",
+            "C": "An index column adds another unique value per row, which makes the model bigger.",
+            "D": "Dual mode still imports all rows and adds DirectQuery overhead. It doesn't reduce size."
+          },
+          "explanation": "Model size in Import mode depends mostly on the **number of rows** and the **cardinality** (number of unique values) of each column. **SessionID** and **SearchTimestamp** are almost unique per row, so they compress badly.\n\nBecause every report works at **day** grain, you can **reduce the granularity** of the fact table: group by the date (`Date.From([SearchTimestamp])`), BranchID, DestinationID and Channel, and store **Sum of Revenue** and a **row count** (Searches). The summarized table has far fewer rows and no high-cardinality columns. Revenue totals and search counts by day, branch, destination and channel are unchanged.\n\nThe other options don't reduce size: **text timestamps** keep the high cardinality, an **index column** adds a unique column, and **Dual** still imports the full table.\n\nKey point: load only the grain and columns that the reports need.",
+          "refs": [
+            {
+              "title": "Data reduction techniques for Import modeling",
+              "url": "https://learn.microsoft.com/en-us/power-bi/guidance/import-modeling-data-reduction"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q022",
+          "type": "single",
+          "domain": "model",
+          "skill": "Optimize model performance",
+          "difficulty": 2,
+          "stem": "You are improving six existing measures in a Power BI Desktop file. Before you change the model, you want to edit the new formulas, run them grouped by **Branch[Region]**, and check the results in a single grid. After the results are correct, you want to save all six formulas to the model in one action.\n\nWhich feature should you use?",
+          "options": [
+            {
+              "id": "A",
+              "text": "DAX query view: write the formulas in DEFINE MEASURE blocks, run an EVALUATE query, and then select Update model with changes."
+            },
+            {
+              "id": "B",
+              "text": "Performance Analyzer: start recording, refresh the visuals, and copy the queries."
+            },
+            {
+              "id": "C",
+              "text": "Report view: create six new measures, add them to a table visual, then delete the old measures and rename the new ones."
+            },
+            {
+              "id": "D",
+              "text": "Power Query Editor: add custom columns that contain the new formulas."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: query-scoped measures let you test formulas without changing the model, and Update model with changes adds or overwrites the model measures in one step.",
+            "B": "Performance Analyzer shows how long visuals take and captures their queries. It doesn't edit or save measures.",
+            "C": "This changes the model before testing and needs many manual steps (create, delete, rename).",
+            "D": "Power Query uses M, not DAX, and custom columns aren't measures."
+          },
+          "explanation": "In **DAX query view**, measures written in a **DEFINE MEASURE** block are **query-scoped**: they exist only while the query runs. You can:\n\n1. Use **Quick queries > Define with references and evaluate** to load the current formulas.\n2. Edit the formulas and run an `EVALUATE SUMMARIZECOLUMNS ( Branch[Region], ... )` query to see all results in one **results grid**.\n3. When the results are right, select **Update model with changes** to add or overwrite all the model measures at once. (CodeLens links such as *Update model: Overwrite measure* do it one measure at a time.)\n\n**Performance Analyzer** finds slow visuals and lets you copy or run their queries in DAX query view, but it doesn't save formulas. Creating and deleting measures in **Report view** changes the model before you test. **Power Query** doesn't use DAX.",
+          "refs": [
+            {
+              "title": "DAX query view",
+              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/dax-query-view"
+            },
+            {
+              "title": "DAX queries",
+              "url": "https://learn.microsoft.com/en-us/dax/dax-queries"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q023",
+          "type": "match",
+          "domain": "visualize",
+          "skill": "Create reports",
+          "difficulty": 1,
+          "stem": "You are designing a web sales report for an online travel company.\n\nWhich visual should you use for each requirement? To answer, drag the appropriate visuals to the correct requirements. Each visual may be used once or not at all.\n\nNOTE: Each correct selection is worth one point.",
+          "reuse": false,
+          "choices": [
+            {
+              "id": "v1",
+              "text": "Ribbon chart"
+            },
+            {
+              "id": "v2",
+              "text": "Funnel chart"
+            },
+            {
+              "id": "v3",
+              "text": "Line and clustered column chart"
+            },
+            {
+              "id": "v4",
+              "text": "Treemap"
+            },
+            {
+              "id": "v5",
+              "text": "Scatter chart"
+            },
+            {
+              "id": "v6",
+              "text": "Gauge"
+            }
+          ],
+          "targets": [
+            {
+              "id": "t1",
+              "text": "Show how the revenue rank of each booking channel changes from month to month."
+            },
+            {
+              "id": "t2",
+              "text": "Show how many website visitors remain at each step: Search, Select, Pay and Confirmed."
+            },
+            {
+              "id": "t3",
+              "text": "Show monthly revenue as columns and the monthly occupancy percentage as a line on a secondary axis, in one visual."
+            },
+            {
+              "id": "t4",
+              "text": "Show the revenue share of 200 destinations as nested rectangles grouped by country."
+            }
+          ],
+          "answer": {
+            "t1": "v1",
+            "t2": "v2",
+            "t3": "v3",
+            "t4": "v4"
+          },
+          "explanation": "- **Ribbon chart**: shows which category has the highest value in each period. Ribbons connect the categories across periods, so changes in **rank** over time are easy to see. The highest-ranked category is on top in each column.\n- **Funnel chart**: shows a linear process with sequential **stages**, where values usually decrease from stage to stage (conversion and drop-off).\n- **Line and clustered column chart** (a combo chart): combines columns and a line, and can put the line on a **secondary Y-axis** when the measures have different scales (currency and percentage).\n- **Treemap**: shows **part-to-whole** for hierarchical data as nested rectangles sized by value. It works well with many categories.\n\nDistractors: a **scatter chart** shows the relationship between two numeric measures. A **gauge** shows a single value against a target or range.",
+          "refs": [
+            {
+              "title": "Visualization types in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-types-for-reports-and-q-and-a"
+            },
+            {
+              "title": "Use ribbon charts in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/visuals/desktop-ribbon-charts"
+            },
+            {
+              "title": "Create and use funnel charts",
+              "url": "https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-funnel-charts"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q024",
+          "type": "single",
+          "domain": "visualize",
+          "skill": "Create reports",
+          "difficulty": 3,
+          "stem": "A matrix shows hotels and the measure **[Occupancy %]**. The measure returns decimal values, for example 0.85, and is formatted as a percentage (85%). The current values range from **61%** to **93%**.\n\nYou apply background color conditional formatting with **Rules**:\n\n- If value **>= 0 Percent** and **< 80 Percent**: red\n- If value **>= 80 Percent** and **<= 100 Percent**: green\n\nA hotel with **85%** occupancy shows red. Every hotel with an occupancy of 80% or more must show green, no matter which hotels are in the matrix.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Change both rules to use Number, with the boundaries 0 and 80 for red and 80 and 100 for green."
+            },
+            {
+              "id": "B",
+              "text": "Change both rules to use Number, with the boundaries 0 and 0.8 for red and 0.8 and 1 for green."
+            },
+            {
+              "id": "C",
+              "text": "Change the format style from Rules to Gradient, with red as the minimum and green as the maximum."
+            },
+            {
+              "id": "D",
+              "text": "Change the format of [Occupancy %] to Decimal number."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "The measure returns 0.85, not 85. With these boundaries every hotel falls in the red rule.",
+            "B": "Correct: Number compares the actual values. Percentages are stored as decimals, so 0.8 is 80%.",
+            "C": "A gradient colors by position between min and max. It doesn't create a fixed 80% threshold.",
+            "D": "The display format doesn't change how rules are evaluated. The Percent rule type would still be relative to the range."
+          },
+          "explanation": "In rules-based conditional formatting, **Percent** doesn't mean the value is a percentage. It means a **percent of the range from the lowest to the highest value** currently shown. With values from 61% to 93%, \"80 Percent\" is 61 + 0.8 × (93 − 61) = **86.6%**. So 85% falls in the red rule. The result also changes when filters change the minimum or maximum.\n\nFor a fixed threshold on a measure that returns percentages, use the **Number** type and enter the **actual decimal values**: 0 to 0.8 (red) and 0.8 to 1 (green). Microsoft's guidance: enter percentage boundaries as decimals (.25, not 25) and select **Number**, not Percent.\n\nKey point: Percent in rules = relative position in the range. Number = absolute value.",
+          "refs": [
+            {
+              "title": "Apply conditional table formatting in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-conditional-table-formatting"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q025",
+          "type": "yesno",
+          "domain": "visualize",
+          "skill": "Create reports",
+          "difficulty": 2,
+          "stem": "You are applying corporate branding to an existing report in Power BI Desktop. Some visuals in the report were formatted individually in the Format pane:\n\n- The title font of a card was set manually to Segoe UI Bold 16.\n- The data color of a column chart was set by selecting the **third color** in the theme color palette.\n\nYou import a custom report theme JSON file from the brand team.\n\nFor each of the following statements, select **Yes** if the statement is true. Otherwise, select **No**.\n\nNOTE: Each correct selection is worth one point.",
+          "statements": [
+            {
+              "text": "The card keeps its manually set title font until you select Reset to default for the visual.",
+              "answer": true
+            },
+            {
+              "text": "The column chart's data color changes to the third color of the imported theme.",
+              "answer": true
+            },
+            {
+              "text": "If you later apply a built-in theme from the Themes gallery, the settings from the imported custom theme remain and are combined with the built-in theme.",
+              "answer": false
+            }
+          ],
+          "explanation": "**Statement 1 is Yes.** A theme sets the **default** style of visuals. Formatting that you apply to an individual visual in the Format pane isn't overridden by the theme until you select **Reset to default** for that visual (or that formatting section).\n\n**Statement 2 is Yes.** Theme colors in the palette are **relative to the current theme**. If you pick the third color of the palette and then change the theme, the visual uses the third color of the new theme. (Colors picked from **More colors** stay fixed.) That's why using theme colors is the best practice.\n\n**Statement 3 is No.** Applying a built-in theme **replaces** any custom theme in the report. The custom theme layers are removed, not merged. Visuals formatted directly in the Format pane still keep their own formatting.\n\nKey point: theme = defaults; manual formatting wins until reset; switching themes replaces the previous custom theme.",
+          "refs": [
+            {
+              "title": "Use report themes in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-report-themes"
+            },
+            {
+              "title": "Create custom report themes in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/report-themes-create-custom"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q026",
+          "type": "dropdown",
+          "domain": "visualize",
+          "skill": "Enhance reports for usability and storytelling",
+          "difficulty": 2,
+          "stem": "A report page contains these visuals:\n\n- A column chart of **Bookings by Channel** (the source visual)\n- A card that shows **Total Bookings for the year**\n- A line chart of **Bookings by Month**\n- A stacked bar chart of **Bookings by Destination**\n\nWhen a user selects a channel in the column chart, the following must happen:\n\n- The card must keep showing the total for all channels.\n- The line chart must show only the selected channel.\n- The stacked bar chart must keep each destination's full bar and show the selected channel's part of it.\n\nYou select the column chart and select **Format > Edit interactions**. Which interaction should you set on each target visual? To answer, select the appropriate options in the answer area.\n\n- Card: [[1]]\n- Line chart: [[2]]\n- Stacked bar chart: [[3]]\n\nNOTE: Each correct selection is worth one point.",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "Filter",
+                "Highlight",
+                "None"
+              ],
+              "answer": "None"
+            },
+            {
+              "id": "2",
+              "options": [
+                "Filter",
+                "Highlight",
+                "None"
+              ],
+              "answer": "Filter"
+            },
+            {
+              "id": "3",
+              "options": [
+                "Filter",
+                "Highlight",
+                "None"
+              ],
+              "answer": "Highlight"
+            }
+          ],
+          "explanation": "With **Edit interactions** turned on, select the source visual and then choose an icon on each target visual:\n\n- **None**: the selection has no effect on the target. The card keeps showing the total for all channels.\n- **Filter** (cross-filter): the target shows only the data for the selection. A **line chart** can only be cross-filtered (line charts, scatter charts and maps can't be cross-highlighted).\n- **Highlight** (cross-highlight): the target keeps all its data and highlights the part that belongs to the selection, with the rest dimmed. This keeps each destination's full bar and shows the selected channel's share.\n\nInteractions are saved with the report, so all report readers get the same behavior. You need edit permission to change them.",
+          "refs": [
+            {
+              "title": "Change how visuals interact in a report",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/service-reports-visual-interactions"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q027",
+          "type": "single",
+          "domain": "visualize",
+          "skill": "Enhance reports for usability and storytelling",
+          "difficulty": 3,
+          "stem": "A report page has slicers for **Date**, **Region** and **Channel**. The slicers are inside a filter panel group that users show and hide with two bookmarks, **Show filters** and **Hide filters**.\n\nYou need to add a **Reset** button to the page. When a user selects Reset, all three slicers must return to their default selections. The filter panel must stay open or closed, as it was before the user selected Reset.\n\nYou clear all the slicers and add a bookmark named **Reset** that is linked to the button.\n\nHow should you configure the Reset bookmark?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Data selected, Display cleared, Current page selected"
+            },
+            {
+              "id": "B",
+              "text": "Data cleared, Display selected, Current page selected"
+            },
+            {
+              "id": "C",
+              "text": "Data selected, Display selected, Current page selected"
+            },
+            {
+              "id": "D",
+              "text": "Data cleared, Display cleared, Current page selected, Selected visuals with only the filter panel group selected"
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: Data restores the slicer and filter state. With Display cleared, the bookmark doesn't change which objects are visible, so the panel stays as it was.",
+            "B": "Without Data, the bookmark doesn't restore slicer selections, so nothing is reset. Display would also change panel visibility.",
+            "C": "Display restores the visibility captured in the bookmark, so the filter panel would open or close to that saved state.",
+            "D": "With Data cleared, slicers aren't reset at all."
+          },
+          "explanation": "Each bookmark has options that control which properties are captured and restored:\n\n- **Data**: filter and slicer states.\n- **Display**: visibility of objects (from the Selection pane) and spotlight.\n- **Current page**: whether the bookmark navigates to the page it was created on.\n- **All visuals / Selected visuals**: which visuals the bookmark applies to.\n\nFor a **Reset** button, you want the **Data** part only. Clearing **Display** means the bookmark leaves the panel's visibility as it is. This is the same idea that Microsoft recommends the other way round: for view-switching bookmarks (Show filters / Hide filters), turn **off Data** so that switching views doesn't reset the user's filters.\n\nKey point: Data = filters and slicers. Display = what's visible. Choose only what the button should change.",
+          "refs": [
+            {
+              "title": "Create report bookmarks in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-bookmarks"
+            },
+            {
+              "title": "Create buttons in Power BI reports",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-buttons"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q028",
+          "type": "multi",
+          "select": 2,
+          "domain": "visualize",
+          "skill": "Enhance reports for usability and storytelling",
+          "difficulty": 2,
+          "stem": "A workspace named **Commercial** contains two reports:\n\n- **Sales Overview**, built on the Sales semantic model\n- **Customer 360**, built on the Customer semantic model. It has a page named **Customer Profile**.\n\nBoth semantic models contain the column **Customer[CustomerID]** with the **Whole number** data type.\n\nUsers of Sales Overview must be able to right-click a customer in any visual and open the Customer Profile page in Customer 360, filtered to that customer.\n\nWhich two actions should you perform? Each correct answer presents part of the solution.\n\nNOTE: Each correct selection is worth one point.",
+          "options": [
+            {
+              "id": "A",
+              "text": "In Customer 360, add Customer[CustomerID] to the Drillthrough well of the Customer Profile page and set the page to be used for cross-report drillthrough."
+            },
+            {
+              "id": "B",
+              "text": "Turn on the cross-report drillthrough option in the report settings of both reports."
+            },
+            {
+              "id": "C",
+              "text": "Change Customer 360 so that it uses the Sales semantic model."
+            },
+            {
+              "id": "D",
+              "text": "Add a button with a Page navigation action in Sales Overview that points to Customer Profile."
+            },
+            {
+              "id": "E",
+              "text": "Move Customer 360 to a new workspace named Customer Analytics."
+            }
+          ],
+          "answer": [
+            "A",
+            "B"
+          ],
+          "optionNotes": {
+            "A": "Correct: the target page needs the drillthrough field and must be set up as a cross-report drillthrough target.",
+            "B": "Correct: cross-report drillthrough must be turned on in the report settings. Turning it on in both reports covers the source and the target.",
+            "C": "The reports don't need the same semantic model. The field names and data types must match, and they already do.",
+            "D": "Page navigation buttons only go to pages in the same report.",
+            "E": "Cross-report drillthrough works between reports in the same workspace (or app). Moving the report breaks it."
+          },
+          "explanation": "**Cross-report drillthrough** lets a user jump from a visual in one report to a drillthrough page in **another report**:\n\n- Both reports must be in the **same workspace** (or the same app), in the Power BI service.\n- **Cross-report drillthrough** must be turned on in the **report settings**.\n- The target page must have the drillthrough field in its **Drillthrough** well and be enabled as a **cross-report** target.\n- The fields are matched by **table and column name** and data type, so the reports can use **different semantic models**.\n\nPage navigation buttons work only inside one report, and moving a report to another workspace breaks the link. Remember that cross-report drillthrough works only in the Power BI service, not in Power BI Desktop.",
+          "refs": [
+            {
+              "title": "Drillthrough in Power BI reports",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-drillthrough"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q029",
+          "type": "yesno",
+          "domain": "visualize",
+          "skill": "Identify patterns and trends",
+          "difficulty": 2,
+          "stem": "You add a **decomposition tree** to a report. **[Late Arrival %]** is in the **Analyze** well. **Region**, **Airport**, **Aircraft Type** and **Day of Week** are in the **Explain by** well.\n\nFor each of the following statements, select **Yes** if the statement is true. Otherwise, select **No**.\n\nNOTE: Each correct selection is worth one point.",
+          "statements": [
+            {
+              "text": "A report reader can select High value to let the visual choose the next field to split on so that it finds the highest value of Late Arrival %.",
+              "answer": true
+            },
+            {
+              "text": "When the AI split analysis type is set to Relative, the visual picks the field whose top value has the highest absolute Late Arrival %.",
+              "answer": false
+            },
+            {
+              "text": "You can lock the first two levels so that report readers can't change them, while readers can still add more levels below them.",
+              "answer": true
+            }
+          ],
+          "explanation": "**Statement 1 is Yes.** **AI splits** appear at the top of the field list with a light bulb. **High value** (or **Low value**) considers all available fields and drills into the one that gives the highest (or lowest) value of the analyzed measure.\n\n**Statement 2 is No.** The **Absolute** analysis type looks for the highest absolute value. **Relative** looks for values that **stand out compared with the other values in the same column** (for example, four times higher than the average of the split). It doesn't simply pick the highest absolute value.\n\n**Statement 3 is Yes.** Report creators can **lock** levels. Locked levels can't be removed or changed by readers, but readers can explore paths in them and add levels afterwards. You can't have unlocked levels before locked levels.\n\nOther facts: the Analyze field must be a measure or an aggregate, the tree supports up to 50 levels, and AI splits can be turned off in the Analysis formatting options.",
+          "refs": [
+            {
+              "title": "Create and view decomposition tree visuals in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-decomposition-tree"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q030",
+          "type": "single",
+          "domain": "visualize",
+          "skill": "Create reports",
+          "difficulty": 2,
+          "stem": "Lucerne Publishing has a **Book Sales** report in a workspace on an F64 Fabric capacity in a supported region. Copilot is enabled in the tenant. Report readers have Viewer access.\n\nReaders want to type questions in natural language, such as *Which authors sold the most e-books in Germany last quarter?*, and get answers about the data in the report. A developer proposes to add a **Q&A visual** to each page and to teach Q&A synonyms.\n\nYou need to recommend a solution that will remain supported and requires the least maintenance.\n\nWhat should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Add a Q&A visual to each page and use Q&A setup to add synonyms for author and product names."
+            },
+            {
+              "id": "B",
+              "text": "Have readers use the Copilot pane in the report, and prepare the semantic model for AI (for example, with clear names, descriptions and AI instructions)."
+            },
+            {
+              "id": "C",
+              "text": "Add a narrative visual with Copilot to each page that summarizes the visuals on the page."
+            },
+            {
+              "id": "D",
+              "text": "Turn on the standalone Copilot experience so readers can ask questions across all items in the tenant."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "Power BI Q&A is deprecated. Microsoft has announced that Q&A experiences are going away and recommends Copilot instead.",
+            "B": "Correct: the report Copilot pane answers natural-language questions about the open report's data. It needs a paid capacity (F2 or higher), and preparing the model for AI improves the answers.",
+            "C": "A narrative visual summarizes what the report authors chose. Readers can't use it to ask their own ad hoc questions.",
+            "D": "Standalone Copilot in Power BI is retiring, so it isn't a solution that remains supported."
+          },
+          "explanation": "**Q&A is deprecated.** Microsoft Learn states that Q&A experiences are going away and recommends **Copilot for Power BI** as the replacement for natural-language questions. Building new Q&A visuals and Q&A synonyms creates work that will have to be replaced.\n\nThe **Copilot pane** in a report lets readers ask questions about the report's data and get summaries. Requirements:\n\n- The report is in a workspace on a **paid Fabric capacity (F2 or higher)** or Power BI Premium (P1 or higher). Trial and free SKUs aren't supported.\n- The tenant setting for Copilot and Azure OpenAI features is on, and the capacity is in a supported region.\n- Readers need at least **read** access to the report.\n\nTo get reliable answers, **prepare the semantic model for AI**: use clear names and descriptions, and add AI instructions and verified answers where needed.\n\n- A **narrative visual with Copilot** summarizes page content but doesn't answer readers' own questions.\n- **Standalone Copilot** (and app-scoped Copilot) is retiring. Copilot within reports isn't affected.",
+          "refs": [
+            {
+              "title": "Copilot for Power BI overview",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/copilot-introduction"
+            },
+            {
+              "title": "Use natural language to explore data with Power BI Q&A",
+              "url": "https://learn.microsoft.com/en-us/power-bi/natural-language/q-and-a-intro"
+            },
+            {
+              "title": "Prepare your data for AI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/copilot-prepare-data-ai"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q031",
+          "type": "match",
+          "domain": "visualize",
+          "skill": "Identify patterns and trends",
+          "difficulty": 2,
+          "stem": "You are adding analysis features to the visuals in a bookings report.\n\nWhich feature should you use for each requirement? To answer, drag the appropriate features to the correct requirements. Each feature may be used once or not at all.\n\nNOTE: Each correct selection is worth one point.",
+          "reuse": false,
+          "choices": [
+            {
+              "id": "f1",
+              "text": "Constant line"
+            },
+            {
+              "id": "f2",
+              "text": "Percentile line"
+            },
+            {
+              "id": "f3",
+              "text": "Error bars"
+            },
+            {
+              "id": "f4",
+              "text": "Trend line"
+            },
+            {
+              "id": "f5",
+              "text": "Groups (list) with Include Other group"
+            },
+            {
+              "id": "f6",
+              "text": "Forecast"
+            },
+            {
+              "id": "f7",
+              "text": "Bins"
+            },
+            {
+              "id": "f8",
+              "text": "Clusters"
+            }
+          ],
+          "targets": [
+            {
+              "id": "t1",
+              "text": "On a line chart of daily bookings, show a horizontal line at the fixed target of 1,500 bookings."
+            },
+            {
+              "id": "t2",
+              "text": "On the same line chart, show the level that 90% of the days are below."
+            },
+            {
+              "id": "t3",
+              "text": "On a line chart of planned demand, show the range between the LowerEstimate and UpperEstimate measures around each data point."
+            },
+            {
+              "id": "t4",
+              "text": "On a bar chart of revenue by 45 countries, keep 8 key countries as separate bars and combine all other countries into one bar."
+            },
+            {
+              "id": "t5",
+              "text": "On a line chart of monthly revenue for two years, show the overall straight-line direction of revenue."
+            }
+          ],
+          "answer": {
+            "t1": "f1",
+            "t2": "f2",
+            "t3": "f3",
+            "t4": "f5",
+            "t5": "f4"
+          },
+          "explanation": "- **Constant line** (Analytics pane): a reference line at a fixed value, such as a target of 1,500. You can also base its value on a measure.\n- **Percentile line**: a line at a chosen percentile of the values (90th percentile = the level that 90% of the points are below).\n- **Error bars**: show an upper and lower bound around each data point, taken from fields or measures such as LowerEstimate and UpperEstimate.\n- **Groups** (list type): select the 8 key countries as their own groups (or put each in a group) and turn on **Include Other group** to combine all the remaining values into one *Other* member.\n- **Trend line**: a straight regression line that shows the overall direction of the series.\n\nDistractors: **Forecast** predicts future points, **Bins** group numeric or date values into equal-size ranges, and **Clusters** find groups of similar data points in a scatter chart.",
+          "refs": [
+            {
+              "title": "Use the Analytics pane in Power BI Desktop",
+              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-analytics-pane"
+            },
+            {
+              "title": "Use grouping and binning in Power BI Desktop",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-grouping-and-binning"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q032",
+          "type": "single",
+          "domain": "manage",
+          "skill": "Create and manage workspaces and assets",
+          "difficulty": 2,
+          "stem": "You have edit permission on a report named **Branch Overview** in a workspace. You are building a dashboard for regional directors.\n\nThe dashboard must include the complete **Branch Overview** page. Directors must be able to cross-filter and use the slicers of that page directly on the dashboard. When you later change a visual on the page in the report editor, the dashboard must show the change without being rebuilt.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Pin each visual on the page to the dashboard one at a time."
+            },
+            {
+              "id": "B",
+              "text": "From the report page's More options menu, select Pin to a dashboard and pin the page as a live page."
+            },
+            {
+              "id": "C",
+              "text": "Add a Q&A tile to the dashboard that asks for the same data."
+            },
+            {
+              "id": "D",
+              "text": "Create a subscription to the Branch Overview page for the directors."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "Pinned visual tiles are snapshots of a single visual with the filters at the time of pinning. They aren't interactive and don't include slicers.",
+            "B": "Correct: a live page tile shows the entire page, is interactive on the dashboard, and reflects later changes to the report page.",
+            "C": "Q&A tiles show the answer to one question, and Q&A is deprecated. They don't reproduce the page.",
+            "D": "A subscription emails a snapshot on a schedule. It doesn't add content to the dashboard."
+          },
+          "explanation": "There are two ways to pin report content to a dashboard:\n\n- **Pin a visual**: creates a tile for one visual. Selecting the tile opens the report. The tile isn't interactive on the dashboard.\n- **Pin a live page**: with no visual selected, choose **More options (...) > Pin to a dashboard > Pin live**. The whole page becomes one **live tile**. Users can interact with it on the dashboard (cross-filter, cross-highlight, slicers), and changes that you make to the page in the report editor appear in the tile when the page is refreshed.\n\nYou need **edit permission** to pin from a report. You can't pin from a report that is only shared with you. Live page tiles aren't interactive in the Power BI mobile apps.",
+          "refs": [
+            {
+              "title": "Pin an entire report page to a Power BI dashboard",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/service-dashboard-pin-live-tile-from-report"
+            },
+            {
+              "title": "Pin a tile to a Power BI dashboard from a report",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/service-dashboard-pin-tile-from-report"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q033",
+          "type": "single",
+          "domain": "manage",
+          "skill": "Create and manage workspaces and assets",
+          "difficulty": 2,
+          "stem": "A report named **Branch Scorecard** is in a workspace on an F64 capacity. You have the Member role in the workspace.\n\nEvery Monday, each of the 120 branch managers must receive an email with a PDF of the report filtered to **their own branch**. A semantic model named **HR Directory** contains a **Branches** table with **BranchID** and **ManagerEmail**. You have Build permission on HR Directory. Managers change often, and the managers must not have to set anything up.\n\nYou need to implement the solution with the least ongoing maintenance.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Create 120 standard subscriptions, each with the report filtered to one branch and one manager as the recipient."
+            },
+            {
+              "id": "B",
+              "text": "Create one dynamic per recipient subscription that uses HR Directory, maps ManagerEmail to the recipients and BranchID to the report's branch filter, and sends a PDF weekly."
+            },
+            {
+              "id": "C",
+              "text": "Pin the report's branch card to a dashboard and ask each manager to set a data alert."
+            },
+            {
+              "id": "D",
+              "text": "Share the report with all managers and ask each of them to subscribe to it with their own filter."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "This works today but must be changed by hand every time a manager changes, which is high maintenance.",
+            "B": "Correct: one subscription reads the recipients and their filter values from the HR Directory model each time it runs, so changes in the data are picked up automatically.",
+            "C": "Data alerts notify on thresholds after a refresh. They don't send a weekly PDF, and they need each manager to set them up.",
+            "D": "This requires every manager to do the setup, which the requirements forbid."
+          },
+          "explanation": "**Dynamic per recipient subscriptions** send each recipient a personalized copy of a report. A separate semantic model provides the **email addresses** and the **filter values** for each recipient. Each time the subscription runs, the latest data in that model decides who gets the email and which filters are applied.\n\nPrerequisites:\n\n- The report is in a workspace backed by a **capacity** (Power BI Premium or Fabric capacity).\n- You have **Build** permission on the semantic model that contains the recipient data.\n- You have the **Contributor, Member, or Admin** role in the workspace, and you aren't a guest user.\n\nLimits to remember: up to **1,000 recipient rows**, single-value filters only, and receiving the email doesn't grant access to the report itself.\n\nKey point: one subscription, many personalized copies, driven by data.",
+          "refs": [
+            {
+              "title": "Create a dynamic subscription for a Power BI report",
+              "url": "https://learn.microsoft.com/en-us/power-bi/collaborate-share/power-bi-dynamic-report-subscriptions"
+            },
+            {
+              "title": "Email subscriptions for reports and dashboards in the Power BI service",
+              "url": "https://learn.microsoft.com/en-us/power-bi/collaborate-share/end-user-subscribe"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q034",
+          "type": "yesno",
+          "domain": "manage",
+          "skill": "Secure and govern Power BI items",
+          "difficulty": 2,
+          "stem": "You have a Power BI Pro license. You share a report from a workspace by using **Share** and the **Specific people** link type. You don't change the link's default permission settings.\n\nFor each of the following statements, select **Yes** if the statement is true. Otherwise, select **No**.\n\nNOTE: Each correct selection is worth one point.",
+          "statements": [
+            {
+              "text": "The recipients can share the report with other people.",
+              "answer": true
+            },
+            {
+              "text": "The recipients can connect to the report's semantic model from Power BI Desktop and build their own reports.",
+              "answer": false
+            },
+            {
+              "text": "If you instead send a People with existing access link to a colleague who has no access, the colleague can open the report.",
+              "answer": false
+            }
+          ],
+          "explanation": "Sharing links for **People in your organization** and **Specific people** always include at least **read** access to the report and its underlying semantic model. By default:\n\n- **Reshare** permission is **included**, so recipients can share the report with others. **Statement 1 is Yes.**\n- **Build** permission is **excluded**, so recipients can't build their own content on the semantic model unless you select it. **Statement 2 is No.**\n\nA **People with existing access** link only creates a URL. It **doesn't grant any access**, so a colleague without access can't open the report. **Statement 3 is No.**\n\nRemember: sharing a report also gives read access to its semantic model. Use RLS or OLS to restrict data, because hiding pages or fields isn't a security measure.",
+          "refs": [
+            {
+              "title": "Share Power BI reports and dashboards with coworkers and others",
+              "url": "https://learn.microsoft.com/en-us/power-bi/collaborate-share/service-share-dashboards"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q035",
+          "type": "multi",
+          "select": 2,
+          "domain": "manage",
+          "skill": "Create and manage workspaces and assets",
+          "difficulty": 3,
+          "stem": "A workspace named **Finance** contains six reports. You will distribute them through a **single** workspace app named **Finance Hub**.\n\n- Members of the **Controllers** group must see all six reports.\n- Members of the **BranchManagers** group must see only two of the reports. They must not be able to open the other four reports, even if someone sends them a direct link.\n\nWhich two actions should you perform? Each correct answer presents part of the solution.\n\nNOTE: Each correct selection is worth one point.",
+          "options": [
+            {
+              "id": "A",
+              "text": "In the app, create a Controllers audience and a Branch Managers audience, and hide the four reports from the Branch Managers audience."
+            },
+            {
+              "id": "B",
+              "text": "In the app's advanced settings, make sure that Allow access to hidden content is turned off."
+            },
+            {
+              "id": "C",
+              "text": "Create a second workspace and app for the branch managers."
+            },
+            {
+              "id": "D",
+              "text": "Add the BranchManagers group to the Finance workspace with the Viewer role."
+            },
+            {
+              "id": "E",
+              "text": "Create row-level security roles that hide the four reports from the branch managers."
+            }
+          ],
+          "answer": [
+            "A",
+            "B"
+          ],
+          "optionNotes": {
+            "A": "Correct: an app can have up to 25 audiences, and you show or hide each item per audience.",
+            "B": "Correct: when Allow access to hidden content is on, users with a direct link can open items that are hidden from their audience.",
+            "C": "This breaks the requirement to use a single app and doubles the maintenance.",
+            "D": "The Viewer role gives access to all items in the workspace, including the four reports.",
+            "E": "RLS filters rows of data in a semantic model. It can't hide reports."
+          },
+          "explanation": "**App audiences** let one workspace app show different content to different groups. On the **Audience** tab, create an audience per group and use the show/hide icon to choose the items that each audience sees. An app can have up to **25 audiences**.\n\nHiding an item only removes it from the audience's navigation. In the app's **Advanced settings**, the **Allow access to hidden content** option controls what happens with direct links. When it's **on**, a user with a direct link to an item can open it even if it's hidden from their audience. To meet the \"even with a direct link\" requirement, keep it **off**.\n\nWorkspace roles give access to every item in the workspace, and RLS doesn't hide reports. One app per workspace means a second app needs a second workspace, which isn't wanted here.\n\nRemember: newly added content in an existing app is hidden by default for each audience. You must unhide it and select **Update app**.",
+          "refs": [
+            {
+              "title": "Publish a workspace app in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/collaborate-share/service-create-distribute-apps"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q036",
+          "type": "match",
+          "domain": "manage",
+          "skill": "Create and manage workspaces and assets",
+          "difficulty": 2,
+          "stem": "Your Fabric administrator has enabled certification and master data endorsement and has specified the users who can apply them.\n\nWhich endorsement should be used for each requirement? To answer, drag the appropriate options to the correct requirements. Each option may be used once, more than once, or not at all.\n\nNOTE: Each correct selection is worth one point.",
+          "reuse": true,
+          "choices": [
+            {
+              "id": "e1",
+              "text": "Promoted"
+            },
+            {
+              "id": "e2",
+              "text": "Certified"
+            },
+            {
+              "id": "e3",
+              "text": "Master data"
+            },
+            {
+              "id": "e4",
+              "text": "No endorsement is possible"
+            }
+          ],
+          "targets": [
+            {
+              "id": "t1",
+              "text": "A report author with write permission wants to show that her report is ready for others to reuse, without involving a reviewer."
+            },
+            {
+              "id": "t2",
+              "text": "An authorized reviewer confirms that the Revenue report meets the organization's quality standards and is authoritative."
+            },
+            {
+              "id": "t3",
+              "text": "The Customer semantic model must be labeled as the single source of truth for customer lists."
+            },
+            {
+              "id": "t4",
+              "text": "The Executive dashboard must get an endorsement badge so that it's listed first in search results."
+            }
+          ],
+          "answer": {
+            "t1": "e1",
+            "t2": "e2",
+            "t3": "e3",
+            "t4": "e4"
+          },
+          "explanation": "Fabric and Power BI have three endorsement badges:\n\n- **Promoted**: the creators think the item is ready for sharing and reuse. Any user with **write** permission on the item can promote it. No reviewer is needed.\n- **Certified**: an **organization-authorized reviewer** confirms that the item meets quality standards and is reliable and authoritative. Anyone can request certification, but only users specified by a Fabric administrator can certify.\n- **Master data**: marks an item that **contains data** (for example, a semantic model or lakehouse) as a core, authoritative source, such as customer lists or product codes. Only users specified by the Fabric administrator can apply it. Reports can't be master data because they don't contain data.\n\n**Power BI dashboards can't be endorsed** at all, so no badge is possible for the Executive dashboard.\n\nCertification and master data are available only if a Fabric administrator enables them.",
+          "refs": [
+            {
+              "title": "Endorsement overview",
+              "url": "https://learn.microsoft.com/en-us/fabric/governance/endorsement-overview"
+            },
+            {
+              "title": "Endorse Fabric and Power BI items",
+              "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/endorsement-promote-certify"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q037",
+          "type": "dropdown",
+          "domain": "manage",
+          "skill": "Create and manage workspaces and assets",
+          "difficulty": 2,
+          "stem": "You manage an Import semantic model in a workspace that uses the **Pro** license mode. The model refreshes from an on-premises SQL Server through an on-premises data gateway.\n\nComplete each sentence by selecting the correct option.\n\n- In this workspace, you can schedule up to [[1]] refreshes per day.\n- After [[2]] consecutive refresh failures, Power BI deactivates the refresh schedule.\n- If no one opens a dashboard or report built on the model for [[3]], scheduled refresh is paused.\n\nNOTE: Each correct selection is worth one point.",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "4",
+                "8",
+                "24",
+                "48"
+              ],
+              "answer": "8"
+            },
+            {
+              "id": "2",
+              "options": [
+                "two",
+                "three",
+                "four",
+                "five"
+              ],
+              "answer": "four"
+            },
+            {
+              "id": "3",
+              "options": [
+                "30 days",
+                "two months",
+                "six months",
+                "one year"
+              ],
+              "answer": "two months"
+            }
+          ],
+          "explanation": "**Refresh frequency.** With a Power BI **Pro** license (Pro workspace), you can schedule up to **8** refreshes per day. With Premium Per User or a Premium/Fabric capacity, you can schedule up to **48**.\n\n**Consecutive failures.** Power BI **deactivates** the refresh schedule after **four consecutive failures**, or sooner when it detects an error that needs a configuration change (for example, expired credentials). You can't change this threshold. Fix the cause (credentials, gateway), then turn the schedule back on.\n\n**Inactivity.** After **two months** with no visits to any dashboard or report built on the semantic model, scheduled refresh is paused and the owner gets an email. Any view by any user resets the counter. Open a report or dashboard and re-enable the schedule to resume.\n\nUse **Refresh history** to see the status, duration and error message of each refresh.",
+          "refs": [
+            {
+              "title": "Configure scheduled refresh",
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/refresh-scheduled-refresh"
+            },
+            {
+              "title": "Data refresh in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/refresh-data"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q038",
+          "type": "order",
+          "domain": "manage",
+          "skill": "Secure and govern Power BI items",
+          "difficulty": 2,
+          "stem": "The **Branch** table in a semantic model contains a **ManagerEmail** column with each branch manager's Microsoft Entra user principal name. All branch managers are members of a Microsoft Entra security group named **BranchManagers**.\n\nYou need to implement row-level security (RLS) so that each branch manager sees only their own branch's data. You must use a single role.\n\nWhich four actions should you perform in sequence? To answer, move the appropriate actions from the list of actions to the answer area and arrange them in the correct order.",
+          "pick": 4,
+          "items": [
+            {
+              "id": "a",
+              "text": "In Power BI Desktop, open Manage roles, create a role named Branch Managers, and add the filter [ManagerEmail] = USERPRINCIPALNAME() on the Branch table."
+            },
+            {
+              "id": "b",
+              "text": "In Power BI Desktop, use View as with the Branch Managers role and Other user set to a manager's email address to check the results."
+            },
+            {
+              "id": "c",
+              "text": "Publish the semantic model to the Power BI service."
+            },
+            {
+              "id": "d",
+              "text": "In the service, open the semantic model's Security page and add the BranchManagers group to the Branch Managers role."
+            },
+            {
+              "id": "e",
+              "text": "Add the BranchManagers group to the workspace with the Contributor role."
+            },
+            {
+              "id": "f",
+              "text": "Create one role for each branch, with a filter on that branch's BranchID."
+            }
+          ],
+          "answer": [
+            "a",
+            "b",
+            "c",
+            "d"
+          ],
+          "explanation": "**Dynamic RLS** uses one role whose DAX filter compares a column with the identity of the signed-in user:\n\n1. **Create the role** in Power BI Desktop (**Modeling > Manage roles**) with `[ManagerEmail] = USERPRINCIPALNAME()` on Branch. The filter spreads from Branch to the fact tables through the relationships.\n2. **Validate** with **View as**. Select the role and **Other user** to impersonate a manager.\n3. **Publish** the semantic model.\n4. In the service, open the model's **Security** page and **add the BranchManagers group** to the role. Role membership is managed in the service, not in Desktop.\n\nDistractors:\n\n- **Contributor** (and Admin, Member) workspace roles can edit the model, so **RLS doesn't apply to them**. Report consumers should get Viewer or app access instead.\n- **One role per branch** works but doesn't scale and conflicts with the single-role requirement.\n\nAfter step 4, you can also use **Test as role** in the service to check access again.",
+          "refs": [
+            {
+              "title": "Row-level security (RLS) with Power BI",
+              "url": "https://learn.microsoft.com/en-us/fabric/security/service-admin-row-level-security"
+            },
+            {
+              "title": "Row-level security (RLS) guidance in Power BI Desktop",
+              "url": "https://learn.microsoft.com/en-us/power-bi/guidance/rls-guidance"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q039",
+          "type": "single",
+          "domain": "manage",
+          "skill": "Secure and govern Power BI items",
+          "difficulty": 3,
+          "stem": "A semantic model named **Payroll** has the sensitivity label **General**. Six reports in the same workspace are built on Payroll. You have the Member role in the workspace.\n\n| Report | Current label | How the label was applied |\n|---|---|---|\n| R1 to R4 | General | Inherited from Payroll |\n| R5 | General | Applied manually |\n| R6 | Highly Confidential | Applied manually |\n\nThe tenant uses **fully automated downstream inheritance**. You change the label of Payroll to **Confidential**.\n\nWhich labels do the reports have after the change?",
+          "options": [
+            {
+              "id": "A",
+              "text": "All six reports have Confidential."
+            },
+            {
+              "id": "B",
+              "text": "R1 to R5 have Confidential, and R6 keeps Highly Confidential."
+            },
+            {
+              "id": "C",
+              "text": "R1 to R4 have Confidential, R5 keeps General, and R6 keeps Highly Confidential."
+            },
+            {
+              "id": "D",
+              "text": "All reports keep their current labels until each report owner accepts the change."
+            }
+          ],
+          "answer": [
+            "C"
+          ],
+          "optionNotes": {
+            "A": "Downstream inheritance never overwrites manually applied labels, and never replaces a label with a less restrictive one.",
+            "B": "R5's General label was applied manually, so it isn't overwritten.",
+            "C": "Correct: only the reports whose labels weren't applied manually inherit the new label.",
+            "D": "In fully automated mode, inheritance happens without any consent step."
+          },
+          "explanation": "**Downstream inheritance** applies a label that you set on a semantic model to its **existing** downstream items (reports, dashboards and other semantic models). Two rules always apply:\n\n- It **never overwrites a manually applied label** (R5 and R6 keep their labels).\n- It **never replaces a label with a less restrictive label** (R6 would also be protected by this rule).\n\nSo R1 to R4, whose labels were inherited, change to **Confidential**. R5 stays **General** because it was set manually. R6 stays **Highly Confidential**.\n\nIn **fully automated** mode (tenant setting *Automatically apply sensitivity labels to downstream content*), the label is propagated without a user-consent checkbox. In the default **user consent** mode, the user who changes the label chooses whether to apply it downstream. Downstream inheritance is limited to 80 downstream items.\n\nDon't confuse this with **inheritance upon creation**: a **new** report built on a labeled model always gets the model's label.",
+          "refs": [
+            {
+              "title": "Sensitivity label downstream inheritance in Power BI",
+              "url": "https://learn.microsoft.com/en-us/fabric/governance/service-security-sensitivity-label-downstream-inheritance"
+            },
+            {
+              "title": "Sensitivity labels in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/enterprise/service-security-sensitivity-label-overview"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q040",
+          "type": "single",
+          "domain": "manage",
+          "skill": "Create and manage workspaces and assets",
+          "difficulty": 2,
+          "stem": "You are creating a workspace named **Clinic Analytics** for Lamna Healthcare. The workspace will contain a Direct Lake semantic model and several reports.\n\n- Report authors (5 users) have Power BI Pro licenses.\n- 400 clinic staff have the free Microsoft Fabric license and must view the reports through a workspace app.\n- Report readers must be able to use the Copilot pane in the reports.\n\nYou need to choose the license mode for the workspace that meets the requirements at the lowest cost.\n\nWhich license mode should you choose?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Pro"
+            },
+            {
+              "id": "B",
+              "text": "Premium per-user"
+            },
+            {
+              "id": "C",
+              "text": "Fabric capacity on an F32 capacity"
+            },
+            {
+              "id": "D",
+              "text": "Fabric capacity on an F64 capacity"
+            }
+          ],
+          "answer": [
+            "D"
+          ],
+          "optionNotes": {
+            "A": "A Pro workspace can't host Direct Lake models or Copilot, and free users can't view its content.",
+            "B": "Premium per-user requires every viewer to have a PPU license, and Copilot needs a capacity, not a per-user license.",
+            "C": "F32 supports Direct Lake and Copilot, but on capacities smaller than F64 every viewer needs a Pro or PPU license.",
+            "D": "Correct: F64 or larger lets free-license users view content through apps and sharing, and it supports Direct Lake and Copilot."
+          },
+          "explanation": "Check each requirement against the license modes:\n\n- **Direct Lake** semantic models need a **Fabric capacity**.\n- **Copilot** in Power BI needs a workspace on a **paid Fabric capacity (F2 or higher)** or Power BI Premium (P1 or higher). A Pro or PPU license alone isn't enough.\n- **Free-license viewers** can view Power BI content only when it's on **F64 or larger** (or a P SKU). On F2 to F32, viewers need Pro or PPU licenses.\n\nSo **F64** is the smallest option that meets all three. Report authors still need **Pro** licenses to publish and share content, on any capacity size.\n\nKey point: free viewers = F64+. Copilot = any paid capacity F2+. Direct Lake = Fabric capacity.",
+          "refs": [
+            {
+              "title": "Microsoft Fabric concepts and licenses",
+              "url": "https://learn.microsoft.com/en-us/fabric/enterprise/licenses"
+            },
+            {
+              "title": "Copilot for Power BI overview",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/copilot-introduction"
+            },
+            {
+              "title": "Power BI service per-user and capacity-based licenses",
+              "url": "https://learn.microsoft.com/en-us/power-bi/fundamentals/service-features-license-type"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "kind": "series",
+      "title": "Section 2: Repeated scenarios",
+      "questions": [
+        {
+          "id": "pl300-m07-q041",
+          "type": "goal",
+          "series": "s2-a",
+          "domain": "visualize",
+          "skill": "Enhance reports for usability and storytelling",
+          "difficulty": 2,
+          "stem": "**Note:** This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution.\n\nAfter you answer a question in this section, you will NOT be able to return to it. As a result, these questions will not appear in the review screen.\n\nVanArsdel, Ltd. has a report page named **Trends** that contains one line chart. The chart shows **[Revenue]** by **'Date'[Month]**. The model has three explicit measures: **[Revenue]**, **[Gross Margin]** and **[Units]**.\n\nYou need to meet the following requirements:\n\n- Report readers must choose which **one** of the three measures the line chart shows by using a **slicer on the Trends page**.\n- The Y-axis title and the tooltip must show the name of the selected measure.\n- The page must contain only **one** chart visual.\n- Report readers have only View permission on the report.",
+          "solution": "**Solution:** You create three line charts, one for each measure, and stack them in the same position. You create three bookmarks with the **Display** option that each show one chart and hide the other two. You add a bookmark navigator to the page.\n\nDoes this meet the goal?",
+          "answer": false,
+          "explanation": "**No.** Bookmarks and a bookmark navigator can switch between views, and each chart would have the correct axis title. But this solution has **three chart visuals** on the page, which breaks the requirement for only one chart visual. A bookmark navigator is also a set of buttons, not a **slicer**.\n\nIt also triples the maintenance: every formatting change must be repeated on three charts.\n\nThe feature designed for this requirement is a **field parameter**. It lets readers choose the measure in a slicer, while one visual changes its Y-axis field.",
+          "refs": [
+            {
+              "title": "Use field parameters in Power BI reports",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/power-bi-field-parameters"
+            },
+            {
+              "title": "Create report bookmarks in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-bookmarks"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q042",
+          "type": "goal",
+          "series": "s2-a",
+          "domain": "visualize",
+          "skill": "Create reports",
+          "difficulty": 2,
+          "stem": "**Note:** This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution.\n\nAfter you answer a question in this section, you will NOT be able to return to it. As a result, these questions will not appear in the review screen.\n\nVanArsdel, Ltd. has a report page named **Trends** that contains one line chart. The chart shows **[Revenue]** by **'Date'[Month]**. The model has three explicit measures: **[Revenue]**, **[Gross Margin]** and **[Units]**.\n\nYou need to meet the following requirements:\n\n- Report readers must choose which **one** of the three measures the line chart shows by using a **slicer on the Trends page**.\n- The Y-axis title and the tooltip must show the name of the selected measure.\n- The page must contain only **one** chart visual.\n- Report readers have only View permission on the report.",
+          "solution": "**Solution:** You select **Modeling > New parameter > Fields** and create a field parameter that contains [Revenue], [Gross Margin] and [Units]. You put the field parameter on the Y-axis of the line chart instead of [Revenue]. You add the field parameter to a slicer on the Trends page and turn on **Single select**.\n\nDoes this meet the goal?",
+          "answer": true,
+          "explanation": "**Yes.** A **field parameter** is a calculated table that lists fields (here, three explicit measures). Readers select a field in a **slicer**, and every visual that uses the parameter switches to that field.\n\n- The **one** line chart uses the parameter on the Y-axis, so the page still has a single chart.\n- The axis title and tooltip show the name of the selected field, which you can rename in the parameter dialog.\n- **Single select** makes sure that readers pick exactly one measure. (If no field is selected, the visual behaves as if all fields were selected.)\n- Readers only interact with a slicer, so **View** permission is enough.\n\nLimitations to remember: field parameters can't use implicit measures (create explicit measures), and they aren't supported by AI visuals or Q&A.",
+          "refs": [
+            {
+              "title": "Use field parameters in Power BI reports",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/power-bi-field-parameters"
+            },
+            {
+              "title": "Create report bookmarks in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-bookmarks"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q043",
+          "type": "goal",
+          "series": "s2-a",
+          "domain": "visualize",
+          "skill": "Enhance reports for usability and storytelling",
+          "difficulty": 2,
+          "stem": "**Note:** This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution.\n\nAfter you answer a question in this section, you will NOT be able to return to it. As a result, these questions will not appear in the review screen.\n\nVanArsdel, Ltd. has a report page named **Trends** that contains one line chart. The chart shows **[Revenue]** by **'Date'[Month]**. The model has three explicit measures: **[Revenue]**, **[Gross Margin]** and **[Units]**.\n\nYou need to meet the following requirements:\n\n- Report readers must choose which **one** of the three measures the line chart shows by using a **slicer on the Trends page**.\n- The Y-axis title and the tooltip must show the name of the selected measure.\n- The page must contain only **one** chart visual.\n- Report readers have only View permission on the report.",
+          "solution": "**Solution:** In the report settings, you turn on **Personalize visuals**. You tell readers to use the personalize icon on the line chart to swap [Revenue] for another measure.\n\nDoes this meet the goal?",
+          "answer": false,
+          "explanation": "**No.** **Personalize visuals** lets readers with View permission change the fields and visual type of a visual for themselves, and save the change as a personal bookmark. But they make the change in the **personalize pane** of the visual, not with a **slicer on the page**. The requirement says readers must choose the measure by using a slicer.\n\nPersonalization is also free-form: readers can add any field, which doesn't limit the choice to the three measures.\n\nUse a **field parameter** with a single-select slicer to meet this goal.",
+          "refs": [
+            {
+              "title": "Let users personalize visuals in a report",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/power-bi-personalize-visuals"
+            },
+            {
+              "title": "Use field parameters in Power BI reports",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/power-bi-field-parameters"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q044",
+          "type": "goal",
+          "series": "s2-b",
+          "domain": "model",
+          "skill": "Create model calculations by using DAX",
+          "difficulty": 2,
+          "stem": "**Note:** This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution.\n\nAfter you answer a question in this section, you will NOT be able to return to it. As a result, these questions will not appear in the review screen.\n\nFourth Coffee has a semantic model that contains these tables:\n\n| Table | Columns |\n|---|---|\n| Orders | OrderLineID, OrderDate, CustomerKey, StoreKey, Amount (one row per order line) |\n| Customer | CustomerKey, Segment |\n| Store | StoreKey, Region |\n\nThe model has the measure `Total Amount = SUM ( Orders[Amount] )`.\n\nYou need to create a measure named **Median Customer Spend** that returns the **median of the total amount per customer**, for the customers who have at least one order in the current filter context. For example, if three customers in the selected region spent 100, 200 and 900 in total, the measure must return **200**.",
+          "solution": "**Solution:** You create the following measure:\n\n```dax\nMedian Customer Spend =\nMEDIAN ( Orders[Amount] )\n```\n\nDoes this meet the goal?",
+          "answer": false,
+          "explanation": "**No.** **MEDIAN(column)** returns the median of the values in a column. Orders has one row per **order line**, so this returns the median **order line amount**, not the median of each customer's total.\n\nFor example, a customer with ten small order lines and a customer with one large line are treated as eleven separate values. The result has nothing to do with spend per customer.\n\nTo compute a statistic over a **calculated** value per customer, use an iterator: `MEDIANX ( VALUES ( Orders[CustomerKey] ), [Total Amount] )`.",
+          "refs": [
+            {
+              "title": "MEDIANX function (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/medianx-function-dax"
+            },
+            {
+              "title": "Statistical functions (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/statistical-functions-dax"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q045",
+          "type": "goal",
+          "series": "s2-b",
+          "domain": "model",
+          "skill": "Create model calculations by using DAX",
+          "difficulty": 2,
+          "stem": "**Note:** This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution.\n\nAfter you answer a question in this section, you will NOT be able to return to it. As a result, these questions will not appear in the review screen.\n\nFourth Coffee has a semantic model that contains these tables:\n\n| Table | Columns |\n|---|---|\n| Orders | OrderLineID, OrderDate, CustomerKey, StoreKey, Amount (one row per order line) |\n| Customer | CustomerKey, Segment |\n| Store | StoreKey, Region |\n\nThe model has the measure `Total Amount = SUM ( Orders[Amount] )`.\n\nYou need to create a measure named **Median Customer Spend** that returns the **median of the total amount per customer**, for the customers who have at least one order in the current filter context. For example, if three customers in the selected region spent 100, 200 and 900 in total, the measure must return **200**.",
+          "solution": "**Solution:** You create the following measure:\n\n```dax\nMedian Customer Spend =\nAVERAGEX ( VALUES ( Orders[CustomerKey] ), [Total Amount] )\n```\n\nDoes this meet the goal?",
+          "answer": false,
+          "explanation": "**No.** The table argument is correct: `VALUES ( Orders[CustomerKey] )` returns the customers who have orders in the current filter context, and [Total Amount] is evaluated for each customer through context transition.\n\nBut **AVERAGEX** returns the **mean**, not the median. In the example, the customers spent 100, 200 and 900, so AVERAGEX returns (100 + 200 + 900) / 3 = **400**, not 200. A few large customers pull the mean up, which is why the business asked for the median.\n\nReplace AVERAGEX with **MEDIANX**.",
+          "refs": [
+            {
+              "title": "MEDIANX function (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/medianx-function-dax"
+            },
+            {
+              "title": "Statistical functions (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/statistical-functions-dax"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q046",
+          "type": "goal",
+          "series": "s2-b",
+          "domain": "model",
+          "skill": "Create model calculations by using DAX",
+          "difficulty": 2,
+          "stem": "**Note:** This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution.\n\nAfter you answer a question in this section, you will NOT be able to return to it. As a result, these questions will not appear in the review screen.\n\nFourth Coffee has a semantic model that contains these tables:\n\n| Table | Columns |\n|---|---|\n| Orders | OrderLineID, OrderDate, CustomerKey, StoreKey, Amount (one row per order line) |\n| Customer | CustomerKey, Segment |\n| Store | StoreKey, Region |\n\nThe model has the measure `Total Amount = SUM ( Orders[Amount] )`.\n\nYou need to create a measure named **Median Customer Spend** that returns the **median of the total amount per customer**, for the customers who have at least one order in the current filter context. For example, if three customers in the selected region spent 100, 200 and 900 in total, the measure must return **200**.",
+          "solution": "**Solution:** You create the following measure:\n\n```dax\nMedian Customer Spend =\nMEDIANX ( VALUES ( Orders[CustomerKey] ), [Total Amount] )\n```\n\nDoes this meet the goal?",
+          "answer": true,
+          "explanation": "**Yes.** **MEDIANX(table, expression)** evaluates the expression for each row of the table and returns the median of the results.\n\n- `VALUES ( Orders[CustomerKey] )` returns one row for each customer who has at least one order in the current filter context (for example, the selected region and dates).\n- `[Total Amount]` is a measure, so for each row **context transition** filters Orders to that customer and returns the customer's total.\n- MEDIANX returns the middle value: for 100, 200 and 900 it returns **200**.\n\nUsing Orders[CustomerKey] (rather than Customer[CustomerKey]) keeps customers with no orders out of the calculation, as the goal requires.\n\nKey point: use the X version of a statistical function (MEDIANX, AVERAGEX, PERCENTILEX.INC) when the statistic must be computed over values calculated per item.",
+          "refs": [
+            {
+              "title": "MEDIANX function (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/medianx-function-dax"
+            },
+            {
+              "title": "Statistical functions (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/statistical-functions-dax"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "kind": "case",
+      "caseStudy": "cs1",
+      "title": "Case study: Wingtip Travel",
+      "questions": [
+        {
+          "id": "pl300-m07-q047",
+          "type": "dropdown",
+          "domain": "prepare",
+          "skill": "Transform and load the data",
+          "difficulty": 2,
+          "stem": "You need to add the lead time to the **Bookings** query to meet business requirement 1 and the technical requirements.\n\n```m\nWithLeadTime = Table.AddColumn(Bookings, \"LeadTimeDays\",\n    each [[1]]([TravelDate] - [BookingDate]),\n    [[2]])\n```\n\nHow should you complete the expression? To answer, select the appropriate options in the answer area.\n\nNOTE: Each correct selection is worth one point.",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "Duration.Days",
+                "Date.Day",
+                "Duration.TotalHours",
+                "Date.From"
+              ],
+              "answer": "Duration.Days"
+            },
+            {
+              "id": "2",
+              "options": [
+                "Int64.Type",
+                "type duration",
+                "type date",
+                "type text"
+              ],
+              "answer": "Int64.Type"
+            }
+          ],
+          "explanation": "The technical requirements say that row-level columns must be built in **Power Query**, not as DAX calculated columns. So you add the column with **Table.AddColumn**.\n\nIn M, subtracting one **date** from another returns a **duration**. **Duration.Days** returns the days component of the duration as a whole number. For a booking made on 2026-03-01 for travel on 2026-03-15, it returns **14**.\n\n- **Date.Day** returns the day of the month of a date (1 to 31) and needs a date, not a duration.\n- **Duration.TotalHours** returns hours (336 for the example), not days.\n- **Date.From** converts a value to a date.\n\nThe column type **Int64.Type** (Whole number) matches *the number of whole days* in requirement 1 and is efficient in the model. **type duration** would store a duration, which Power BI loads as a decimal number of days and isn't what reports should show.",
+          "refs": [
+            {
+              "title": "Duration.Days",
+              "url": "https://learn.microsoft.com/en-us/powerquery-m/duration-days"
+            },
+            {
+              "title": "Table.AddColumn",
+              "url": "https://learn.microsoft.com/en-us/powerquery-m/table-addcolumn"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q048",
+          "type": "dropdown",
+          "domain": "model",
+          "skill": "Create model calculations by using DAX",
+          "difficulty": 2,
+          "stem": "You need to create the **Cancellation Rate** measure to meet business requirement 2.\n\n```dax\nCancellation Rate =\n[[1]] (\n    CALCULATE ( COUNTROWS ( Bookings ), [[2]] ),\n    COUNTROWS ( Bookings )\n)\n```\n\nHow should you complete the measure? To answer, select the appropriate options in the answer area.\n\nNOTE: Each correct selection is worth one point.",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "DIVIDE",
+                "SUMX",
+                "AVERAGEX",
+                "IFERROR"
+              ],
+              "answer": "DIVIDE"
+            },
+            {
+              "id": "2",
+              "options": [
+                "Bookings[Status] = \"Cancelled\"",
+                "ALL ( Bookings[Status] )",
+                "FILTER ( ALL ( Bookings ), Bookings[Status] = \"Cancelled\" )",
+                "REMOVEFILTERS ( Bookings )"
+              ],
+              "answer": "Bookings[Status] = \"Cancelled\""
+            }
+          ],
+          "explanation": "**DIVIDE(numerator, denominator)** divides safely: it returns BLANK instead of an error when the denominator is 0 or blank (for example, a branch with no bookings in the selected period).\n\nThe numerator uses **CALCULATE** with the Boolean filter `Bookings[Status] = \"Cancelled\"`. It replaces only the filter on the Status column, so all other filters that users select (dates, branch, region, channel, RLS) still apply. The denominator counts all bookings in the same filter context.\n\nDistractors:\n\n- **ALL ( Bookings[Status] )** removes the Status filter but doesn't select cancelled bookings, so the numerator equals all bookings.\n- **FILTER ( ALL ( Bookings ), ... )** removes every filter on Bookings, so the numerator ignores the user's selections and the rate is wrong for any filter combination.\n- **REMOVEFILTERS ( Bookings )** also removes all filters on the table.\n- **SUMX** and **AVERAGEX** need a table and an expression. **IFERROR** returns the first value unless it is an error.\n\nA measure is the right object here: it's computed at query time for any filter combination, and it doesn't add a calculated column.",
+          "refs": [
+            {
+              "title": "DIVIDE function (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/divide-function-dax"
+            },
+            {
+              "title": "CALCULATE function (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/calculate-function-dax"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q049",
+          "type": "single",
+          "domain": "visualize",
+          "skill": "Enhance reports for usability and storytelling",
+          "difficulty": 3,
+          "stem": "You need to add the *Open region page* button to the Overview page to meet business requirement 3.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Add a blank button with a Page navigation action. Set the Destination by using conditional formatting (fx) based on the field value of a measure: Region Page = SELECTEDVALUE ( Branch[Region], \"All Regions\" )."
+            },
+            {
+              "id": "B",
+              "text": "Insert a Page navigator from Buttons > Navigator, and hide the Overview page from the navigator."
+            },
+            {
+              "id": "C",
+              "text": "Add a button with a Drillthrough action that targets the Europe page, and add Branch[Region] to the Drillthrough well of each region page."
+            },
+            {
+              "id": "D",
+              "text": "Create one bookmark for each region page and insert a Bookmark navigator."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: one button whose destination comes from a measure. The measure returns the selected region's page name, or All Regions when nothing is selected.",
+            "B": "A page navigator creates one button per page. It doesn't follow the slicer selection.",
+            "C": "The destination is fixed to one page, and a drillthrough button needs a single selected value, so it can't open All Regions when nothing is selected.",
+            "D": "A bookmark navigator creates several buttons and doesn't follow the slicer selection."
+          },
+          "explanation": "Buttons with a **Page navigation** (or **Drillthrough**) action can get their **Destination** from **conditional formatting**. Select the **fx** icon next to Destination and choose **Field value** with a measure that returns a **page name** as text.\n\n```dax\nRegion Page = SELECTEDVALUE ( Branch[Region], \"All Regions\" )\n```\n\n- When one region is selected in the slicer, SELECTEDVALUE returns its name (for example, *Europe*). The page names match the region names, so the button opens that page.\n- When nothing is selected (several regions in context), it returns the alternate result **All Regions**, which is also a page name.\n\nThis gives **one** button whose target follows the slicer, as requirement 3 asks. Page and bookmark **navigators** create a set of buttons with fixed targets. A **drillthrough** button with a fixed target can't choose between four pages and is disabled without a single selection.\n\nTip: you can also use conditional formatting on the button **text** or **tooltip** to tell users where it will go.",
+          "refs": [
+            {
+              "title": "Create page and bookmark navigators",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/button-navigators"
+            },
+            {
+              "title": "Create buttons in Power BI reports",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-buttons"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q050",
+          "type": "single",
+          "domain": "visualize",
+          "skill": "Identify patterns and trends",
+          "difficulty": 3,
+          "stem": "You need to recommend a solution for the customer experience team that meets business requirement 4.\n\nWhat should you recommend?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Add a key influencers visual with Bookings[Status] in Analyze, Channel, lead time band, Destination[Country] and Customer[Segment] in Explain by, and use the Key influencers and Top segments tabs with Status set to Cancelled."
+            },
+            {
+              "id": "B",
+              "text": "Train the team to right-click a month in the cancellations line chart and select Analyze > Explain the increase."
+            },
+            {
+              "id": "C",
+              "text": "Add a Q&A visual where the team can ask what drives cancellations."
+            },
+            {
+              "id": "D",
+              "text": "Add a line chart of Cancellation Rate by month and turn on Find anomalies."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: key influencers ranks the factors that increase the likelihood of Status = Cancelled, and Top segments finds the combinations of factors with the highest cancellation share.",
+            "B": "The Analyze (insights) feature isn't supported for reports distributed as an app or for models with RLS, and it only explains a change between two data points.",
+            "C": "Q&A is deprecated and answers questions with simple visuals. It doesn't do driver analysis.",
+            "D": "Anomaly detection flags unexpected points in a time series. It doesn't rank factors or combinations."
+          },
+          "explanation": "The **key influencers** visual answers *what drives a metric to a given value*:\n\n- Put the categorical field **Bookings[Status]** in **Analyze** and choose **Cancelled** in *What influences Status to be*. The analysis runs at the Bookings table level, and every Explain by field (Channel and lead time band on Bookings, Country and Segment on related one-side tables) is defined per booking.\n- The **Key influencers** tab ranks single factors, for example *Channel is Web: 1.9x more likely to be cancelled*.\n- The **Top segments** tab finds **combinations** of factors (for example, Web bookings for Business customers with short lead times) that have a high share of cancellations. This meets the second part of requirement 4.\n\nThe Bookings model uses **Import**, which the visual needs (key influencers doesn't support DirectQuery).\n\nWhy not the others: the **Analyze > Explain the increase** insights feature isn't supported for reports distributed as an **app** or for models that use **RLS**, both true here. **Q&A** is deprecated. **Anomaly detection** finds unusual points in time, not drivers.",
+          "refs": [
+            {
+              "title": "Key influencers visualizations tutorial",
+              "url": "https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-influencers"
+            },
+            {
+              "title": "Apply insights in Power BI to explain fluctuations in visuals",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-insights"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q051",
+          "type": "yesno",
+          "domain": "visualize",
+          "skill": "Enhance reports for usability and storytelling",
+          "difficulty": 2,
+          "stem": "You are configuring the Overview page to meet business requirement 5.\n\nFor each of the following statements, select **Yes** if the statement is true. Otherwise, select **No**.\n\nNOTE: Each correct selection is worth one point.",
+          "statements": [
+            {
+              "text": "In the Selection pane, on the Tab order tab, you can hide the background rectangle and the logo from the tab order so that screen readers don't announce them.",
+              "answer": true
+            },
+            {
+              "text": "You can set the alt text of the Cancellations Today card by using conditional formatting with a measure, so that the screen reader announces the current value.",
+              "answer": true
+            },
+            {
+              "text": "You can put the current value in a report page tooltip on the card, because screen readers read report tooltip content when the card has focus.",
+              "answer": false
+            }
+          ],
+          "explanation": "**Statement 1 is Yes.** The **Selection** pane has a **Tab order** tab. You can reorder objects to match the reading order, and select the number next to an object to **hide it from the tab order**. Microsoft recommends hiding decorative shapes and images so that screen readers don't announce them.\n\n**Statement 2 is Yes.** Alt text (up to 250 characters, in **Format > General**) supports **conditional formatting**. Bind it to a measure, for example `\"Cancellations today: \" & FORMAT ( [Cancellations Today], \"#,0\" )`, so the screen reader announces the current value for the user's filters and RLS.\n\n**Statement 3 is No.** Screen readers **can't read report tooltip content**. Microsoft's accessibility guidance says not to use tooltips for important information, because keyboard and screen reader users can't reliably access them.",
+          "refs": [
+            {
+              "title": "Design Power BI reports for accessibility",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-accessibility-creating-reports"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m07-q052",
+          "type": "single",
+          "domain": "manage",
+          "skill": "Create and manage workspaces and assets",
+          "difficulty": 2,
+          "stem": "You need to meet business requirement 6 for the branch managers.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Pin the Cancellations Today card visual to a dashboard, include the dashboard in the Wingtip Insights app, and have each manager create a data alert on the tile with their own threshold."
+            },
+            {
+              "id": "B",
+              "text": "Pin the entire Overview page as a live page to a dashboard and create one data alert on the live tile with a threshold of 25."
+            },
+            {
+              "id": "C",
+              "text": "Pin the bookings-by-month line chart to a dashboard and set a data alert on the tile."
+            },
+            {
+              "id": "D",
+              "text": "Create a daily email subscription to the Overview page for every branch manager."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: data alerts work on dashboard tiles pinned from card, KPI and gauge visuals. Each user sets their own alerts and thresholds, and alerts are checked after each refresh.",
+            "B": "Alerts can't be set on live page tiles, and one shared threshold doesn't meet the requirement for different thresholds.",
+            "C": "Data alerts aren't supported on line chart tiles, only on cards, KPIs and gauges.",
+            "D": "A subscription sends the report on a schedule, whether or not a threshold is exceeded."
+          },
+          "explanation": "**Data alerts** notify a user when a value on a dashboard tile goes above or below a threshold:\n\n- They can be set only on tiles **pinned from report visuals** of type **card, KPI or gauge** (single-value visuals).\n- **Only the user who creates an alert can see it**, even on a shared dashboard. So each manager sets their own threshold, which meets *different managers want different thresholds*.\n- Alerts are evaluated **when the data refreshes**. With the semantic model refreshing eight times a day, a manager is notified soon after a refresh that crosses the threshold. Notifications go to the Notification center and, optionally, email (and can trigger Power Automate).\n- Because of RLS, each manager's tile shows their own branch's value.\n\nAlerts aren't available in Power BI Desktop, on live page tiles, or on chart tiles such as line charts. A **subscription** sends content on a schedule and doesn't check thresholds.",
+          "refs": [
+            {
+              "title": "Set data alerts in the Power BI service",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/service-set-data-alerts"
+            },
+            {
+              "title": "Pin a tile to a Power BI dashboard from a report",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/service-dashboard-pin-tile-from-report"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
