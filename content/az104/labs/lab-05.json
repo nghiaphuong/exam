@@ -1,0 +1,479 @@
+{
+  "id": "az104-lab-05",
+  "cert": "az104",
+  "title": "Lab 5: Protect the legal document store (versioning, lifecycle, immutability, SAS policies and private endpoints)",
+  "level": "Intermediate",
+  "durationMin": 50,
+  "tenant": "contoso.onmicrosoft.com",
+  "subscriptionName": "Contoso Production",
+  "description": "The Contoso legal department keeps contracts, audit logs and documents it exchanges with partners in the storage account **stlegaldocs2612** in **North Europe**. An internal audit found that deleted or overwritten files cannot be recovered reliably, old contracts stay in the Hot tier for years, and the account is reachable from the internet.\n\nYou must harden the data protection and access configuration of the account. Complete the tasks in order.\n\n**Existing environment**\n\n| Item | Details |\n|---|---|\n| Resource group | rg-legal (North Europe) |\n| stlegaldocs2612 | StorageV2, Standard_GRS, Hot tier. Blob, container and file share soft delete: 7 days. Versioning: off |\n| Blob containers | contracts, audit-logs, partner-exchange (no anonymous access) |\n| File share | legal-team (transaction optimized, 100 GiB) |\n| vnet-legal | 10.60.0.0/16 |\n| Subnet snet-app | 10.60.1.0/24, application servers |\n| Subnet snet-pe | 10.60.2.0/24, reserved for private endpoints |\n\nCreate every new resource in **rg-legal** and in **North Europe** unless a task says otherwise.",
+  "initialState": {
+    "resourceGroups": [
+      {
+        "name": "rg-legal",
+        "location": "northeurope",
+        "tags": {
+          "Workload": "Legal"
+        }
+      }
+    ],
+    "resources": [
+      {
+        "type": "vnet",
+        "name": "vnet-legal",
+        "resourceGroup": "rg-legal",
+        "location": "northeurope",
+        "props": {
+          "addressSpace": [
+            "10.60.0.0/16"
+          ],
+          "subnets": [
+            {
+              "name": "snet-app",
+              "prefix": "10.60.1.0/24"
+            },
+            {
+              "name": "snet-pe",
+              "prefix": "10.60.2.0/24"
+            }
+          ]
+        }
+      },
+      {
+        "type": "storageAccount",
+        "name": "stlegaldocs2612",
+        "resourceGroup": "rg-legal",
+        "location": "northeurope",
+        "props": {
+          "performance": "Standard",
+          "sku": "Standard_GRS",
+          "kind": "StorageV2",
+          "accessTier": "Hot",
+          "allowBlobPublicAccess": false,
+          "blobVersioning": false,
+          "blobSoftDeleteDays": 7,
+          "containerSoftDeleteDays": 7,
+          "shareSoftDeleteDays": 7,
+          "containers": [
+            {
+              "name": "contracts",
+              "publicAccess": "None"
+            },
+            {
+              "name": "audit-logs",
+              "publicAccess": "None"
+            },
+            {
+              "name": "partner-exchange",
+              "publicAccess": "None"
+            }
+          ],
+          "fileShares": [
+            {
+              "name": "legal-team",
+              "tier": "TransactionOptimized",
+              "quotaGiB": 100
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "t1",
+      "title": "Enable recovery for blobs and containers",
+      "text": "Lawyers must be able to recover from accidental deletes, overwrites and bulk mistakes in **stlegaldocs2612**. Configure blob data protection so that:\n\n- Every overwrite of a blob keeps the **previous version** automatically\n- Deleted **blobs** and deleted **containers** can be recovered for **14 days**\n- Every change to blobs is recorded in a **change log** that other tools can read\n- All block blobs in the account can be **restored to their state at any point in the last 7 days**",
+      "checks": [
+        {
+          "label": "Blob versioning is enabled",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.blobVersioning": true
+          }
+        },
+        {
+          "label": "Blob soft delete is 14 days",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.blobSoftDeleteDays": 14
+          }
+        },
+        {
+          "label": "Container soft delete is 14 days",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.containerSoftDeleteDays": 14
+          }
+        },
+        {
+          "label": "Blob change feed is enabled",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.changeFeed": true
+          }
+        },
+        {
+          "label": "Point-in-time restore for containers is enabled for 7 days",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.pointInTimeRestoreDays": 7
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **stlegaldocs2612** > **Data management** > **Data protection**.\n2. Under **Recovery**: select **Enable point-in-time restore for containers** and set the maximum restore point to **7** days. The portal automatically selects the three prerequisites.\n3. Set **Enable soft delete for blobs** and **Enable soft delete for containers** to **14** days, and keep **Enable versioning for blobs** and **Enable blob change feed** selected.\n4. **Save**.\n\nPoint-in-time restore depends on **soft delete, versioning and change feed**: it replays the change feed backwards and uses versions and soft-deleted blobs to rebuild the earlier state. The restore window must be **shorter than the blob soft delete period** (7 < 14). Versioning alone protects against overwrites, container soft delete protects against deleting the whole container. Point-in-time restore is only supported on general-purpose v2 accounts with Standard performance and without a hierarchical namespace, and it does not restore blobs that are in the Archive tier.\n\n**Azure CLI**\n\n```bash\naz storage account blob-service-properties update --resource-group rg-legal \\\n  --account-name stlegaldocs2612 --enable-versioning true --enable-change-feed true \\\n  --enable-delete-retention true --delete-retention-days 14 \\\n  --enable-container-delete-retention true --container-delete-retention-days 14 \\\n  --enable-restore-policy true --restore-days 7\n```",
+      "cli": [
+        "az storage account blob-service-properties update --resource-group rg-legal --account-name stlegaldocs2612 --enable-versioning true --enable-change-feed true --enable-delete-retention true --delete-retention-days 14 --enable-container-delete-retention true --container-delete-retention-days 14 --enable-restore-policy true --restore-days 7"
+      ]
+    },
+    {
+      "id": "t2",
+      "title": "Move old contracts to cheaper tiers",
+      "text": "Signed contracts are read often during the first month and then rarely. Create a lifecycle management rule named **contracts-tiering** that applies only to block blobs in the **contracts** container and:\n\n- Moves a contract to the **Cool** tier **30 days** after it was last modified\n- Moves it to the **Archive** tier **365 days** after it was last modified\n- Deletes **previous versions** **90 days** after they were created\n- Never deletes the current version of a contract",
+      "checks": [
+        {
+          "label": "Rule contracts-tiering filters on the contracts container (prefix contracts/)",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.lifecycleRules": {
+              "$some": {
+                "name": "contracts-tiering",
+                "prefix": "contracts/"
+              }
+            }
+          }
+        },
+        {
+          "label": "Base blobs move to Cool after 30 days and to Archive after 365 days",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.lifecycleRules": {
+              "$some": {
+                "name": "contracts-tiering",
+                "coolAfterDays": 30,
+                "archiveAfterDays": 365
+              }
+            }
+          }
+        },
+        {
+          "label": "Previous versions are deleted after 90 days",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.lifecycleRules": {
+              "$some": {
+                "name": "contracts-tiering",
+                "deleteVersionsAfterDays": 90
+              }
+            }
+          }
+        },
+        {
+          "label": "Current versions are never deleted by the rule",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.lifecycleRules": {
+              "$some": {
+                "name": "contracts-tiering",
+                "deleteAfterDays": 0
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **stlegaldocs2612** > **Data management** > **Lifecycle management** > **Add a rule**.\n2. Rule name `contracts-tiering`, scope **Limit blobs with filters**, blob type **Block blobs**, subtypes **Base blobs** and **Versions**.\n3. **Base blobs** tab: *Last modified* more than **30** days ago > **Move to cool storage**; add a condition: more than **365** days ago > **Move to archive storage**. Do not add a *Delete the blob* action.\n4. **Versions** tab: more than **90** days after creation > **Delete the version**.\n5. **Filter set** tab: blob prefix `contracts/`. **Add**.\n\nA blob prefix filter always starts with the **container name**, so `contracts/` matches every blob in that container. With versioning on, an overwrite turns the old content into a *previous version* that the baseBlob actions never touch; a separate **version** action is needed or old versions are kept (and billed) forever. Archive is supported on LRS, GRS and RA-GRS accounts (not ZRS, GZRS or RA-GZRS), so the Standard_GRS account qualifies. Lifecycle rules can take up to 24 hours to run for the first time.\n\n**Azure CLI**\n\nIn the lab Cloud Shell, pass the JSON inline in single quotes instead of `@policy.json`.\n\n```bash\ncat > policy.json <<'JSON'\n{\n  \"rules\": [{\n    \"enabled\": true, \"name\": \"contracts-tiering\", \"type\": \"Lifecycle\",\n    \"definition\": {\n      \"filters\": { \"blobTypes\": [\"blockBlob\"], \"prefixMatch\": [\"contracts/\"] },\n      \"actions\": {\n        \"baseBlob\": {\n          \"tierToCool\":    { \"daysAfterModificationGreaterThan\": 30 },\n          \"tierToArchive\": { \"daysAfterModificationGreaterThan\": 365 }\n        },\n        \"version\": { \"delete\": { \"daysAfterCreationGreaterThan\": 90 } }\n      }\n    }\n  }]\n}\nJSON\n\naz storage account management-policy create --resource-group rg-legal \\\n  --account-name stlegaldocs2612 --policy @policy.json\n```",
+      "cli": [
+        "az storage account management-policy create --resource-group rg-legal --account-name stlegaldocs2612 --policy '{\"rules\":[{\"enabled\":true,\"name\":\"contracts-tiering\",\"type\":\"Lifecycle\",\"definition\":{\"filters\":{\"blobTypes\":[\"blockBlob\"],\"prefixMatch\":[\"contracts/\"]},\"actions\":{\"baseBlob\":{\"tierToCool\":{\"daysAfterModificationGreaterThan\":30},\"tierToArchive\":{\"daysAfterModificationGreaterThan\":365}},\"version\":{\"delete\":{\"daysAfterCreationGreaterThan\":90}}}}}]}'"
+      ]
+    },
+    {
+      "id": "t3",
+      "title": "Make audit logs tamper-proof",
+      "text": "Regulators require that audit logs cannot be modified or deleted for **7 years** (**2555 days**) after they are written. The logging agent writes to **append blobs** in the **audit-logs** container and must still be able to **append** new entries.\n\nConfigure a **container-level** retention policy on **audit-logs**. Leave the policy **unlocked** so the compliance team can test it before they lock it.",
+      "checks": [
+        {
+          "label": "audit-logs has a time-based retention policy of 2555 days",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.containers": {
+              "$some": {
+                "name": "audit-logs",
+                "immutabilityDays": 2555
+              }
+            }
+          }
+        },
+        {
+          "label": "The policy allows protected append writes",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.containers": {
+              "$some": {
+                "name": "audit-logs",
+                "allowProtectedAppendWrites": true
+              }
+            }
+          }
+        },
+        {
+          "label": "The policy is still unlocked",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.containers": {
+              "$some": {
+                "name": "audit-logs",
+                "immutabilityState": "Unlocked"
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **stlegaldocs2612** > **Data storage** > **Containers** > **audit-logs** > **Access policy**.\n2. Under **Immutable blob storage** select **+ Add policy**: policy type **Time-based retention**, retention period **2555** days, select **Allow additional protected appends writes to append blobs**. **Save**.\n3. Do not select **Lock policy** yet.\n\nA time-based retention policy puts blobs into a WORM (write once, read many) state: they can be created and read but not changed or deleted until the retention period has passed. **Protected append writes** let an append blob grow without changing existing blocks, which is what log writers need. An **unlocked** policy can still be shortened or deleted (useful for testing); once **locked** it can only be extended, never removed. Container-level immutability is compatible with point-in-time restore (protected blobs are simply not changed); version-level immutability is not.\n\n**Azure CLI**\n\n```bash\naz storage container immutability-policy create --resource-group rg-legal \\\n  --account-name stlegaldocs2612 --container-name audit-logs --period 2555 \\\n  --allow-protected-append-writes true\n```",
+      "cli": [
+        "az storage container immutability-policy create --resource-group rg-legal --account-name stlegaldocs2612 --container-name audit-logs --period 2555 --allow-protected-append-writes true"
+      ]
+    },
+    {
+      "id": "t4",
+      "title": "Control shared access signatures",
+      "text": "A partner firm downloads documents from the **partner-exchange** container with a SAS. Today the SAS is ad hoc, so it cannot be revoked without rotating the account keys.\n\n1. Create a stored access policy named **partner-read** on **partner-exchange** that grants only **read** and **list** permissions and expires at **2027-03-31T23:59:59Z**. New partner SAS tokens will reference this policy.\n2. Configure the account so that users are warned when they create SAS tokens valid for more than **7 days** (SAS expiration policy `7.00:00:00`).",
+      "checks": [
+        {
+          "label": "Stored access policy partner-read exists on partner-exchange",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.accessPolicies": {
+              "$some": {
+                "name": "partner-read",
+                "container": "partner-exchange"
+              }
+            }
+          }
+        },
+        {
+          "label": "partner-read grants read and list only (rl)",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.accessPolicies": {
+              "$some": {
+                "name": "partner-read",
+                "permissions": "rl"
+              }
+            }
+          }
+        },
+        {
+          "label": "partner-read expires at 2027-03-31T23:59:59Z",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.accessPolicies": {
+              "$some": {
+                "name": "partner-read",
+                "expiry": "2027-03-31T23:59:59Z"
+              }
+            }
+          }
+        },
+        {
+          "label": "SAS expiration policy is 7.00:00:00",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.sasExpirationPeriod": "7.00:00:00"
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **stlegaldocs2612** > **Containers** > **partner-exchange** > **Access policy** > **Stored access policies** > **+ Add policy**: identifier `partner-read`, permissions **Read** and **List**, expiry time **2027-03-31 23:59:59 UTC**. **OK**, then **Save**. (In the lab portal use **Stored access policies** on the storage account and enter the container name.)\n2. **stlegaldocs2612** > **Settings** > **Configuration** > **Allow recommended upper limit for shared access signature (SAS) expiry interval**: **Enabled**, **7** days **0** hours. **Save**. (In the lab portal: **Configuration** > *SAS expiration policy* = `7.00:00:00`.)\n\nA SAS that references a **stored access policy** inherits its permissions and expiry, so the partner's access can be changed or revoked by editing or deleting the policy instead of rotating account keys. A container can have up to **5** stored access policies. Stored access policies only work with service SAS signed with the account key, so shared key access must stay allowed. The **SAS expiration policy** is a recommended upper limit: by default a longer SAS is still accepted but the request is logged, so you can find and fix such tokens.\n\n**Azure CLI**\n\n```bash\naz storage container policy create --account-name stlegaldocs2612 \\\n  --container-name partner-exchange --name partner-read --permissions rl \\\n  --expiry 2027-03-31T23:59:59Z --auth-mode key\n\naz storage account update --resource-group rg-legal --name stlegaldocs2612 \\\n  --sas-expiration-period 7.00:00:00\n```",
+      "cli": [
+        "az storage container policy create --account-name stlegaldocs2612 --container-name partner-exchange --name partner-read --permissions rl --expiry 2027-03-31T23:59:59Z --auth-mode key",
+        "az storage account update --resource-group rg-legal --name stlegaldocs2612 --sas-expiration-period 7.00:00:00"
+      ]
+    },
+    {
+      "id": "t5",
+      "title": "Encrypt HR records with a dedicated scope",
+      "text": "HR records must be encrypted separately from the rest of the account so their key can be managed independently later.\n\n1. Create an encryption scope named **hrscope** that uses **Microsoft-managed keys**.\n2. Create a container named **hr-records** that uses **hrscope** by default and does **not** allow uploads to choose a different encryption scope.",
+      "checks": [
+        {
+          "label": "Encryption scope hrscope exists (Microsoft.Storage keys)",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.encryptionScopes": {
+              "$some": {
+                "name": "hrscope",
+                "keySource": "Microsoft.Storage"
+              }
+            }
+          }
+        },
+        {
+          "label": "Container hr-records uses hrscope as its default encryption scope",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.containers": {
+              "$some": {
+                "name": "hr-records",
+                "defaultEncryptionScope": "hrscope"
+              }
+            }
+          }
+        },
+        {
+          "label": "hr-records enforces the scope for all blobs",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.containers": {
+              "$some": {
+                "name": "hr-records",
+                "denyEncryptionScopeOverride": true
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **stlegaldocs2612** > **Security + networking** > **Encryption** > **Encryption scopes** > **+ Add**: name `hrscope`, encryption type **Microsoft-managed keys**. **Create**.\n2. **Data storage** > **Containers** > **+ Container**: name `hr-records`; expand **Advanced**, encryption scope **hrscope**, select **Use this encryption scope for all blobs in the container**. **Create**.\n\nEncryption scopes let you encrypt individual containers or blobs with their own key (Microsoft-managed or a customer-managed key in Key Vault) inside one account. The default scope and the *deny override* setting can only be chosen when the container is created; with the override denied, every blob uploaded to the container is encrypted with **hrscope**, whatever the client requests.\n\n**Azure CLI**\n\n```bash\naz storage account encryption-scope create --resource-group rg-legal \\\n  --account-name stlegaldocs2612 --name hrscope --key-source Microsoft.Storage\n\naz storage container-rm create --resource-group rg-legal --storage-account stlegaldocs2612 \\\n  --name hr-records --public-access none --default-encryption-scope hrscope \\\n  --deny-encryption-scope-override true\n```",
+      "cli": [
+        "az storage account encryption-scope create --resource-group rg-legal --account-name stlegaldocs2612 --name hrscope --key-source Microsoft.Storage",
+        "az storage container-rm create --resource-group rg-legal --storage-account stlegaldocs2612 --name hr-records --public-access none --default-encryption-scope hrscope --deny-encryption-scope-override true"
+      ]
+    },
+    {
+      "id": "t6",
+      "title": "Protect the legal team file share",
+      "text": "The **legal-team** Azure file share is almost full and has no recovery options beyond 7 days.\n\n1. Increase the quota of **legal-team** to **512 GiB**.\n2. Keep deleted file shares recoverable for **30 days**.\n3. Take a manual **share snapshot** of **legal-team** before the team starts a large reorganisation.",
+      "checks": [
+        {
+          "label": "legal-team quota is 512 GiB",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.fileShares": {
+              "$some": {
+                "name": "legal-team",
+                "quotaGiB": 512
+              }
+            }
+          }
+        },
+        {
+          "label": "File share soft delete is 30 days",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.shareSoftDeleteDays": 30
+          }
+        },
+        {
+          "label": "legal-team has at least one share snapshot",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.fileShares": {
+              "$some": {
+                "name": "legal-team",
+                "snapshots": {
+                  "$len": {
+                    "$gte": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **stlegaldocs2612** > **Data storage** > **File shares** > **legal-team** > **Change size** (lab portal: **Edit**) > quota `512` GiB.\n2. **File shares** > **Soft delete** (lab portal: **Configuration** > *File share soft delete*): enabled, **30** days. **Save**.\n3. **legal-team** > **Operations** > **Snapshots** > **+ Add snapshot** (lab portal: **File shares** > **Create snapshot**).\n\nSoft delete for file shares protects against deleting the **whole share** (it is an account-level setting). A **share snapshot** is a read-only, point-in-time copy of the share that users can browse via *Previous versions* in Windows; it protects individual files against bad edits during the reorganisation. A share can have up to 200 snapshots, and snapshots are kept when the share is soft-deleted.\n\n**Azure CLI**\n\n```bash\naz storage share-rm update --resource-group rg-legal --storage-account stlegaldocs2612 \\\n  --name legal-team --quota 512\n\naz storage account file-service-properties update --resource-group rg-legal \\\n  --account-name stlegaldocs2612 --enable-delete-retention true --delete-retention-days 30\n\naz storage share-rm snapshot --resource-group rg-legal --storage-account stlegaldocs2612 \\\n  --name legal-team\n```",
+      "cli": [
+        "az storage share-rm update --resource-group rg-legal --storage-account stlegaldocs2612 --name legal-team --quota 512",
+        "az storage account file-service-properties update --resource-group rg-legal --account-name stlegaldocs2612 --enable-delete-retention true --delete-retention-days 30",
+        "az storage share-rm snapshot --resource-group rg-legal --storage-account stlegaldocs2612 --name legal-team"
+      ]
+    },
+    {
+      "id": "t7",
+      "title": "Remove internet exposure with a private endpoint",
+      "text": "The application servers in **snet-app** must reach the blob service of **stlegaldocs2612** over a private IP address, and the account must no longer accept traffic from public networks.\n\n1. Create a private DNS zone **privatelink.blob.core.windows.net** and link it to **vnet-legal** (no auto-registration).\n2. Create a private endpoint named **pe-stlegaldocs-blob** for the **blob** sub-resource in **snet-pe**, integrated with the private DNS zone so that `stlegaldocs2612.blob.core.windows.net` resolves to the private IP address.\n3. Disable **public network access** on the storage account.",
+      "checks": [
+        {
+          "label": "privatelink.blob.core.windows.net is linked to vnet-legal",
+          "resource": "privateDnsZone",
+          "where": {
+            "name": "privatelink.blob.core.windows.net",
+            "props.vnetLinks": {
+              "$some": {
+                "vnet": "vnet-legal"
+              }
+            }
+          }
+        },
+        {
+          "label": "pe-stlegaldocs-blob targets the blob sub-resource of stlegaldocs2612",
+          "resource": "privateEndpoint",
+          "where": {
+            "name": "pe-stlegaldocs-blob",
+            "props.target": "stlegaldocs2612",
+            "props.groupId": "blob"
+          }
+        },
+        {
+          "label": "The private endpoint is in vnet-legal/snet-pe",
+          "resource": "privateEndpoint",
+          "where": {
+            "name": "pe-stlegaldocs-blob",
+            "props.vnet": "vnet-legal",
+            "props.subnet": "snet-pe"
+          }
+        },
+        {
+          "label": "The zone contains an A record for stlegaldocs2612 (DNS zone group)",
+          "resource": "privateDnsZone",
+          "where": {
+            "name": "privatelink.blob.core.windows.net",
+            "props.records": {
+              "$some": {
+                "name": "stlegaldocs2612",
+                "type": "A",
+                "value": {
+                  "$regex": "^10\\.60\\.2\\."
+                }
+              }
+            }
+          }
+        },
+        {
+          "label": "Public network access is disabled",
+          "resource": "storageAccount",
+          "where": {
+            "name": "stlegaldocs2612",
+            "props.publicNetworkAccess": "Disabled"
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **Private DNS zones** > **+ Create**: name `privatelink.blob.core.windows.net`, resource group **rg-legal**. Then **Virtual network links** > **+ Add**: name `link-vnet-legal`, virtual network **vnet-legal**, auto registration off.\n2. **stlegaldocs2612** > **Networking** > **Private endpoint connections** > **+ Private endpoint** (or **Private endpoints** > **+ Create**): name `pe-stlegaldocs-blob`, region **North Europe**; **Resource**: target sub-resource **blob**; **Virtual Network**: **vnet-legal** / **snet-pe**; **DNS**: **Integrate with private DNS zone** = Yes, zone **privatelink.blob.core.windows.net**. **Create**.\n3. **stlegaldocs2612** > **Networking** > **Firewalls and virtual networks** > **Public network access**: **Disabled**. **Save**.\n\nA private endpoint is a NIC with a private IP from **snet-pe** that maps to one sub-resource (here **blob**; files would need a second endpoint for **file**). The **DNS zone group** writes an A record `stlegaldocs2612` into the *privatelink* zone; public DNS returns a CNAME `stlegaldocs2612.privatelink.blob.core.windows.net`, which VMs in linked VNets resolve to the private IP. Turning off public network access blocks every request that does not arrive through a private endpoint; unlike a service endpoint (lab 3) the account is then reachable from peered and on-premises networks too.\n\n**Azure CLI**\n\n```bash\naz network private-dns zone create --resource-group rg-legal \\\n  --name privatelink.blob.core.windows.net\n\naz network private-dns link vnet create --resource-group rg-legal \\\n  --zone-name privatelink.blob.core.windows.net --name link-vnet-legal \\\n  --virtual-network vnet-legal --registration-enabled false\n\naz network private-endpoint create --resource-group rg-legal --name pe-stlegaldocs-blob \\\n  --location northeurope --vnet-name vnet-legal --subnet snet-pe \\\n  --private-connection-resource-id $(az storage account show --resource-group rg-legal \\\n  --name stlegaldocs2612 --query id -o tsv) --group-id blob \\\n  --connection-name pe-stlegaldocs-blob-conn\n\naz network private-endpoint dns-zone-group create --resource-group rg-legal \\\n  --endpoint-name pe-stlegaldocs-blob --name default \\\n  --private-dns-zone privatelink.blob.core.windows.net --zone-name blob\n\naz storage account update --resource-group rg-legal --name stlegaldocs2612 \\\n  --public-network-access Disabled\n```",
+      "cli": [
+        "az network private-dns zone create --resource-group rg-legal --name privatelink.blob.core.windows.net",
+        "az network private-dns link vnet create --resource-group rg-legal --zone-name privatelink.blob.core.windows.net --name link-vnet-legal --virtual-network vnet-legal --registration-enabled false",
+        "az network private-endpoint create --resource-group rg-legal --name pe-stlegaldocs-blob --location northeurope --vnet-name vnet-legal --subnet snet-pe --private-connection-resource-id $(az storage account show --resource-group rg-legal --name stlegaldocs2612 --query id -o tsv) --group-id blob --connection-name pe-stlegaldocs-blob-conn",
+        "az network private-endpoint dns-zone-group create --resource-group rg-legal --endpoint-name pe-stlegaldocs-blob --name default --private-dns-zone privatelink.blob.core.windows.net --zone-name blob",
+        "az storage account update --resource-group rg-legal --name stlegaldocs2612 --public-network-access Disabled"
+      ]
+    }
+  ]
+}

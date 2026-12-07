@@ -1,0 +1,484 @@
+{
+  "id": "az104-lab-06",
+  "cert": "az104",
+  "title": "Lab 6: Run the order platform on containers and VMs (ACR, Container Instances, Container Apps, availability sets, disks and autoscale)",
+  "level": "Intermediate",
+  "durationMin": 55,
+  "tenant": "contoso.onmicrosoft.com",
+  "subscriptionName": "Contoso Production",
+  "description": "Contoso is modernising its order platform in **Sweden Central**. The new order API is shipped as a container image; some legacy components still run on virtual machines, and the existing scale set and web app need to handle the Christmas peak.\n\nComplete the tasks in order.\n\n**Existing environment**\n\n| Item | Details |\n|---|---|\n| Resource group | rg-orders (Sweden Central) |\n| vnet-orders | 10.70.0.0/16 with snet-vm (10.70.1.0/24) and snet-vmss (10.70.2.0/24) |\n| vm-db01 | Ubuntu VM in snet-vm with data disk **vm-db01-data** (128 GiB, Premium SSD) |\n| vmss-web | Flexible scale set in snet-vmss, 2 instances, manual scaling |\n| asp-orders | App Service plan, Linux, **S1**, 1 instance |\n| app-orders-portal-26 | Web app on asp-orders |\n\nCreate every new resource in **rg-orders** and in **Sweden Central**. Do not assign public IP addresses to virtual machines, and do not use registry admin credentials or passwords to pull images.",
+  "initialState": {
+    "resourceGroups": [
+      {
+        "name": "rg-orders",
+        "location": "swedencentral",
+        "tags": {
+          "Workload": "Orders"
+        }
+      }
+    ],
+    "resources": [
+      {
+        "type": "vnet",
+        "name": "vnet-orders",
+        "resourceGroup": "rg-orders",
+        "location": "swedencentral",
+        "props": {
+          "addressSpace": [
+            "10.70.0.0/16"
+          ],
+          "subnets": [
+            {
+              "name": "snet-vm",
+              "prefix": "10.70.1.0/24"
+            },
+            {
+              "name": "snet-vmss",
+              "prefix": "10.70.2.0/24"
+            }
+          ]
+        }
+      },
+      {
+        "type": "vm",
+        "name": "vm-db01",
+        "resourceGroup": "rg-orders",
+        "location": "swedencentral",
+        "props": {
+          "image": "Ubuntu Server 24.04 LTS",
+          "size": "Standard_D4s_v5",
+          "vnet": "vnet-orders",
+          "subnet": "snet-vm",
+          "nicNsg": "None",
+          "nic": "vm-db01-nic",
+          "privateIp": "10.70.1.4",
+          "dataDisks": [
+            {
+              "name": "vm-db01-data",
+              "lun": 0,
+              "sizeGiB": 128,
+              "sku": "Premium_LRS",
+              "caching": "ReadOnly"
+            }
+          ]
+        }
+      },
+      {
+        "type": "vmss",
+        "name": "vmss-web",
+        "resourceGroup": "rg-orders",
+        "location": "swedencentral",
+        "props": {
+          "orchestrationMode": "Flexible",
+          "image": "Ubuntu Server 24.04 LTS",
+          "size": "Standard_D2s_v5",
+          "instanceCount": 2,
+          "scalingPolicy": "Manual",
+          "vnet": "vnet-orders",
+          "subnet": "snet-vmss"
+        }
+      },
+      {
+        "type": "appServicePlan",
+        "name": "asp-orders",
+        "resourceGroup": "rg-orders",
+        "location": "swedencentral",
+        "props": {
+          "os": "Linux",
+          "sku": "S1",
+          "instances": 1
+        }
+      },
+      {
+        "type": "webApp",
+        "name": "app-orders-portal-26",
+        "resourceGroup": "rg-orders",
+        "location": "swedencentral",
+        "props": {
+          "plan": "asp-orders",
+          "runtime": "Node 22 LTS",
+          "alwaysOn": false,
+          "ftpsState": "FTPS only"
+        }
+      }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "t1",
+      "title": "Create a private container registry",
+      "text": "Create an Azure container registry named **acrorders2612** with the **Standard** tier and the **admin user disabled**.\n\nThe developers published the first build of the order API as `mcr.microsoft.com/azuredocs/aci-helloworld:latest`. Import it into the registry as repository **orders-api** with tag **1.0** (without pulling it to a workstation).",
+      "checks": [
+        {
+          "label": "acrorders2612 exists with the Standard tier",
+          "resource": "containerRegistry",
+          "where": {
+            "name": "acrorders2612",
+            "props.sku": "Standard"
+          }
+        },
+        {
+          "label": "The admin user is disabled",
+          "resource": "containerRegistry",
+          "where": {
+            "name": "acrorders2612",
+            "props.adminUser": false
+          }
+        },
+        {
+          "label": "Repository orders-api has tag 1.0",
+          "resource": "containerRegistry",
+          "where": {
+            "name": "acrorders2612",
+            "props.repositories": {
+              "$some": {
+                "name": "orders-api",
+                "tags": {
+                  "$contains": "1.0"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **Container registries** > **+ Create**: resource group **rg-orders**, registry name `acrorders2612`, location **Sweden Central**, pricing plan **Standard**. **Review + create** > **Create**. The admin user is off by default (**Settings** > **Access keys**).\n2. Real portal: there is no import button; use Cloud Shell (`az acr import`). In the lab portal: **acrorders2612** > **Repositories** > **+ Add imported image**: repository `orders-api`, tags `1.0`, source `mcr.microsoft.com/azuredocs/aci-helloworld:latest`.\n\n`az acr import` copies the image server-side from another registry (Docker Hub, MCR, another ACR) into the target registry, so no Docker engine is needed. The admin user is a single shared username/password with push and pull rights; keeping it disabled forces Microsoft Entra authentication (users, service principals or managed identities with Acr* roles). Standard adds more storage and throughput than Basic; Premium is only needed for geo-replication, private endpoints or content trust.\n\n**Azure CLI**\n\n```bash\naz acr create --resource-group rg-orders --name acrorders2612 --location swedencentral \\\n  --sku Standard --admin-enabled false\n\naz acr import --name acrorders2612 \\\n  --source mcr.microsoft.com/azuredocs/aci-helloworld:latest --image orders-api:1.0\n```",
+      "cli": [
+        "az acr create --resource-group rg-orders --name acrorders2612 --location swedencentral --sku Standard --admin-enabled false",
+        "az acr import --name acrorders2612 --source mcr.microsoft.com/azuredocs/aci-helloworld:latest --image orders-api:1.0"
+      ]
+    },
+    {
+      "id": "t2",
+      "title": "Run a batch job in Azure Container Instances",
+      "text": "A nightly batch job must run the order API image in Azure Container Instances.\n\n1. Create a user-assigned managed identity named **id-orders-pull** and give it **only** the permission to pull images from **acrorders2612**.\n2. Create a container group named **aci-orders-batch** that runs `acrorders2612.azurecr.io/orders-api:1.0` on Linux with **1 vCPU** and **1.5 GiB** memory, restarts the container **only when it fails**, and authenticates to the registry with **id-orders-pull**.",
+      "checks": [
+        {
+          "label": "id-orders-pull exists",
+          "resource": "userAssignedIdentity",
+          "where": {
+            "name": "id-orders-pull"
+          }
+        },
+        {
+          "label": "id-orders-pull has AcrPull on acrorders2612",
+          "collection": "roleAssignments",
+          "where": {
+            "principal": "id-orders-pull",
+            "role": "AcrPull",
+            "scope": "res:containerRegistry:rg-orders:acrorders2612"
+          }
+        },
+        {
+          "label": "aci-orders-batch runs orders-api:1.0 from the registry",
+          "resource": "containerInstance",
+          "where": {
+            "name": "aci-orders-batch",
+            "props.image": "acrorders2612.azurecr.io/orders-api:1.0"
+          }
+        },
+        {
+          "label": "1 vCPU, 1.5 GiB memory, restart policy OnFailure",
+          "resource": "containerInstance",
+          "where": {
+            "name": "aci-orders-batch",
+            "props.cpu": 1,
+            "props.memoryGb": 1.5,
+            "props.restartPolicy": "OnFailure"
+          }
+        },
+        {
+          "label": "The image is pulled with the managed identity id-orders-pull",
+          "resource": "containerInstance",
+          "where": {
+            "name": "aci-orders-batch",
+            "props.registryIdentity": "id-orders-pull",
+            "props.identity": "id-orders-pull"
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **Managed Identities** > **+ Create**: rg-orders, Sweden Central, name `id-orders-pull`.\n2. **acrorders2612** > **Access control (IAM)** > **+ Add role assignment**: role **AcrPull**, members: managed identity **id-orders-pull**.\n3. **Container instances** > **+ Create**: name `aci-orders-batch`, image source **Azure Container Registry**, registry **acrorders2612**, image **orders-api**, tag **1.0**, authentication **Managed identity** (select **id-orders-pull**), OS **Linux**, size **1 vCPU / 1.5 GiB**. **Advanced** tab: restart policy **On failure**, managed identity **id-orders-pull**. **Create**.\n\n**AcrPull** is the least-privileged built-in role that can pull images (AcrPush also pushes; Contributor/Owner manage the registry). The role is assigned at the **registry** scope, not the resource group. For Container Instances the identity must be **assigned to the container group** and named as the registry identity (`--acr-identity`). Restart policy **OnFailure** suits batch jobs: the container restarts only when it exits with a non-zero code; *Always* would restart it forever and *Never* would not retry.\n\n**Azure CLI**\n\n```bash\naz identity create --resource-group rg-orders --name id-orders-pull --location swedencentral\n\naz role assignment create --assignee-object-id $(az identity show --resource-group rg-orders \\\n  --name id-orders-pull --query principalId -o tsv) \\\n  --assignee-principal-type ServicePrincipal --role AcrPull --scope $(az acr show \\\n  --name acrorders2612 --query id -o tsv)\n\naz container create --resource-group rg-orders --name aci-orders-batch \\\n  --location swedencentral --image acrorders2612.azurecr.io/orders-api:1.0 --os-type Linux \\\n  --cpu 1 --memory 1.5 --restart-policy OnFailure --assign-identity $(az identity show \\\n  --resource-group rg-orders --name id-orders-pull --query id -o tsv) \\\n  --acr-identity $(az identity show --resource-group rg-orders --name id-orders-pull \\\n  --query id -o tsv)\n```",
+      "cli": [
+        "az identity create --resource-group rg-orders --name id-orders-pull --location swedencentral",
+        "az role assignment create --assignee-object-id $(az identity show --resource-group rg-orders --name id-orders-pull --query principalId -o tsv) --assignee-principal-type ServicePrincipal --role AcrPull --scope $(az acr show --name acrorders2612 --query id -o tsv)",
+        "az container create --resource-group rg-orders --name aci-orders-batch --location swedencentral --image acrorders2612.azurecr.io/orders-api:1.0 --os-type Linux --cpu 1 --memory 1.5 --restart-policy OnFailure --assign-identity $(az identity show --resource-group rg-orders --name id-orders-pull --query id -o tsv) --acr-identity $(az identity show --resource-group rg-orders --name id-orders-pull --query id -o tsv)"
+      ]
+    },
+    {
+      "id": "t3",
+      "title": "Host the order API in Azure Container Apps",
+      "text": "The public order API must scale with HTTP traffic.\n\n1. Create a Container Apps environment named **cae-orders**. Application logs are shipped by another tool, so the environment must **not** send logs anywhere.\n2. Create a container app named **ca-orders-api** in **cae-orders** that:\n   - runs `acrorders2612.azurecr.io/orders-api:1.0`, pulled with **id-orders-pull**\n   - accepts **external** HTTP traffic on target port **80**\n   - always runs at least **1** replica and at most **5**\n   - adds replicas when a replica handles more than **50 concurrent HTTP requests**",
+      "checks": [
+        {
+          "label": "Environment cae-orders exists",
+          "resource": "containerAppEnv",
+          "where": {
+            "name": "cae-orders"
+          }
+        },
+        {
+          "label": "ca-orders-api runs in cae-orders with the orders-api:1.0 image",
+          "resource": "containerApp",
+          "where": {
+            "name": "ca-orders-api",
+            "props.environment": "cae-orders",
+            "props.image": "acrorders2612.azurecr.io/orders-api:1.0"
+          }
+        },
+        {
+          "label": "The registry is accessed with id-orders-pull",
+          "resource": "containerApp",
+          "where": {
+            "name": "ca-orders-api",
+            "props.registryIdentity": "id-orders-pull"
+          }
+        },
+        {
+          "label": "External ingress on target port 80",
+          "resource": "containerApp",
+          "where": {
+            "name": "ca-orders-api",
+            "props.ingress": "Accepting traffic from anywhere",
+            "props.targetPort": 80
+          }
+        },
+        {
+          "label": "Between 1 and 5 replicas",
+          "resource": "containerApp",
+          "where": {
+            "name": "ca-orders-api",
+            "props.minReplicas": 1,
+            "props.maxReplicas": 5
+          }
+        },
+        {
+          "label": "HTTP scale rule with 50 concurrent requests",
+          "resource": "containerApp",
+          "where": {
+            "name": "ca-orders-api",
+            "props.scaleRuleType": "http",
+            "props.scaleRuleHttpConcurrency": 50
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **Container Apps** > **+ Create**: name `ca-orders-api`, region **Sweden Central**, **Create new** environment `cae-orders` (**Monitoring** tab: logs destination **Don't save logs**).\n2. **Container** tab: clear *Use quickstart image*, registry **acrorders2612.azurecr.io**, image **orders-api**, tag **1.0**, authentication **Managed identity** > **id-orders-pull**.\n3. **Ingress** tab: ingress **Enabled**, **Accepting traffic from anywhere**, target port **80**. **Create**.\n4. **ca-orders-api** > **Application** > **Scale**: min replicas **1**, max **5**, **+ Add** scale rule: type **HTTP scaling**, concurrent requests **50**. **Save** (creates a new revision).\n\nContainer Apps scale out with KEDA rules; an **HTTP** rule adds a replica for every *n* concurrent requests per replica and needs ingress enabled. **Min replicas 1** avoids cold starts (with 0 the app scales to zero when idle). With `--logs-destination none` the environment needs no Log Analytics workspace. When a user-assigned identity is given as `--registry-identity`, the CLI also assigns it to the app; it only works because the identity already has **AcrPull** from task 2.\n\n**Azure CLI**\n\n```bash\naz containerapp env create --resource-group rg-orders --name cae-orders \\\n  --location swedencentral --logs-destination none\n\naz containerapp create --resource-group rg-orders --name ca-orders-api \\\n  --environment cae-orders --image acrorders2612.azurecr.io/orders-api:1.0 \\\n  --registry-server acrorders2612.azurecr.io --registry-identity $(az identity show \\\n  --resource-group rg-orders --name id-orders-pull --query id -o tsv) --ingress external \\\n  --target-port 80 --min-replicas 1 --max-replicas 5 --scale-rule-name http-concurrency \\\n  --scale-rule-type http --scale-rule-http-concurrency 50\n```",
+      "cli": [
+        "az containerapp env create --resource-group rg-orders --name cae-orders --location swedencentral --logs-destination none",
+        "az containerapp create --resource-group rg-orders --name ca-orders-api --environment cae-orders --image acrorders2612.azurecr.io/orders-api:1.0 --registry-server acrorders2612.azurecr.io --registry-identity $(az identity show --resource-group rg-orders --name id-orders-pull --query id -o tsv) --ingress external --target-port 80 --min-replicas 1 --max-replicas 5 --scale-rule-name http-concurrency --scale-rule-type http --scale-rule-http-concurrency 50"
+      ]
+    },
+    {
+      "id": "t4",
+      "title": "Deploy legacy VMs in an availability set",
+      "text": "Two legacy reverse-proxy VMs must survive a single rack failure and planned host maintenance in the region (the application does not support availability zones).\n\n1. Create an availability set named **avset-legacy** with **2 fault domains** and **5 update domains**.\n2. Create **vm-legacy01** and **vm-legacy02** in the availability set: Ubuntu Server 24.04 LTS, size **Standard_B2s**, subnet **snet-vm**, **no public IP address**.\n3. Install **nginx** on both VMs with the **Custom Script** extension (`apt-get install -y nginx`).",
+      "checks": [
+        {
+          "label": "avset-legacy has 2 fault domains and 5 update domains",
+          "resource": "availabilitySet",
+          "where": {
+            "name": "avset-legacy",
+            "props.faultDomains": 2,
+            "props.updateDomains": 5
+          }
+        },
+        {
+          "label": "vm-legacy01 and vm-legacy02 are in avset-legacy",
+          "resource": "vm",
+          "count": 2,
+          "where": {
+            "name": {
+              "$in": [
+                "vm-legacy01",
+                "vm-legacy02"
+              ]
+            },
+            "props.availabilitySet": "avset-legacy"
+          }
+        },
+        {
+          "label": "Both VMs: Ubuntu 24.04, Standard_B2s, snet-vm, no public IP",
+          "resource": "vm",
+          "count": 2,
+          "where": {
+            "name": {
+              "$in": [
+                "vm-legacy01",
+                "vm-legacy02"
+              ]
+            },
+            "props.image": "Ubuntu Server 24.04 LTS",
+            "props.size": "Standard_B2s",
+            "props.subnet": "snet-vm",
+            "props.publicIp": {
+              "$in": [
+                "",
+                null
+              ]
+            }
+          }
+        },
+        {
+          "label": "The Custom Script extension installs nginx on both VMs",
+          "resource": "vm",
+          "count": 2,
+          "where": {
+            "name": {
+              "$in": [
+                "vm-legacy01",
+                "vm-legacy02"
+              ]
+            },
+            "props.extensions": {
+              "$some": {
+                "name": "CustomScript",
+                "settings": {
+                  "$regex": "nginx"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **Availability sets** > **+ Create**: name `avset-legacy`, fault domains **2**, update domains **5**.\n2. **Virtual machines** > **+ Create**: name `vm-legacy01`, availability options **Availability set** > **avset-legacy**, image **Ubuntu Server 24.04 LTS**, size **Standard_B2s**; **Networking**: vnet-orders / snet-vm, public IP **None**. Repeat for `vm-legacy02`.\n3. Each VM > **Settings** > **Extensions + applications** > **+ Add** > **Custom Script For Linux**: command `apt-get update && apt-get install -y nginx`.\n\nAn availability set spreads VMs across **fault domains** (separate racks with their own power and network switch) and **update domains** (groups rebooted one at a time during planned maintenance), giving a 99.95% SLA. A VM can only be placed in an availability set **when it is created**, and an availability set cannot be combined with availability zones. The Custom Script extension (publisher `Microsoft.Azure.Extensions`) runs the command as root after deployment.\n\n**Azure CLI**\n\n```bash\naz vm availability-set create --resource-group rg-orders --name avset-legacy \\\n  --location swedencentral --platform-fault-domain-count 2 --platform-update-domain-count 5\n\naz vm create --resource-group rg-orders --name vm-legacy01 --location swedencentral \\\n  --availability-set avset-legacy --image Ubuntu2404 --size Standard_B2s \\\n  --vnet-name vnet-orders --subnet snet-vm --public-ip-address \"\" --admin-username azureuser \\\n  --generate-ssh-keys\n\naz vm create --resource-group rg-orders --name vm-legacy02 --location swedencentral \\\n  --availability-set avset-legacy --image Ubuntu2404 --size Standard_B2s \\\n  --vnet-name vnet-orders --subnet snet-vm --public-ip-address \"\" --admin-username azureuser \\\n  --generate-ssh-keys\n\naz vm extension set --resource-group rg-orders --vm-name vm-legacy01 --name CustomScript \\\n  --publisher Microsoft.Azure.Extensions \\\n  --settings '{\"commandToExecute\":\"apt-get update && apt-get install -y nginx\"}'\n\naz vm extension set --resource-group rg-orders --vm-name vm-legacy02 --name CustomScript \\\n  --publisher Microsoft.Azure.Extensions \\\n  --settings '{\"commandToExecute\":\"apt-get update && apt-get install -y nginx\"}'\n```",
+      "cli": [
+        "az vm availability-set create --resource-group rg-orders --name avset-legacy --location swedencentral --platform-fault-domain-count 2 --platform-update-domain-count 5",
+        "az vm create --resource-group rg-orders --name vm-legacy01 --location swedencentral --availability-set avset-legacy --image Ubuntu2404 --size Standard_B2s --vnet-name vnet-orders --subnet snet-vm --public-ip-address \"\" --admin-username azureuser --generate-ssh-keys",
+        "az vm create --resource-group rg-orders --name vm-legacy02 --location swedencentral --availability-set avset-legacy --image Ubuntu2404 --size Standard_B2s --vnet-name vnet-orders --subnet snet-vm --public-ip-address \"\" --admin-username azureuser --generate-ssh-keys",
+        "az vm extension set --resource-group rg-orders --vm-name vm-legacy01 --name CustomScript --publisher Microsoft.Azure.Extensions --settings '{\"commandToExecute\":\"apt-get update && apt-get install -y nginx\"}'",
+        "az vm extension set --resource-group rg-orders --vm-name vm-legacy02 --name CustomScript --publisher Microsoft.Azure.Extensions --settings '{\"commandToExecute\":\"apt-get update && apt-get install -y nginx\"}'"
+      ]
+    },
+    {
+      "id": "t5",
+      "title": "Snapshot and expand the database disk",
+      "text": "The database on **vm-db01** is running out of space.\n\n1. Before changing anything, take an **incremental** snapshot of the data disk **vm-db01-data** named **snap-db01-data**.\n2. Then expand **vm-db01-data** to **256 GiB** without changing its performance tier.",
+      "checks": [
+        {
+          "label": "snap-db01-data is an incremental snapshot of vm-db01-data",
+          "resource": "snapshot",
+          "where": {
+            "name": "snap-db01-data",
+            "props.sourceDisk": "vm-db01-data",
+            "props.incremental": true
+          }
+        },
+        {
+          "label": "The snapshot was taken before the resize (128 GiB)",
+          "resource": "snapshot",
+          "where": {
+            "name": "snap-db01-data",
+            "props.sizeGiB": 128
+          }
+        },
+        {
+          "label": "vm-db01-data is 256 GiB and still Premium SSD",
+          "resource": "vm",
+          "where": {
+            "name": "vm-db01",
+            "props.dataDisks": {
+              "$some": {
+                "name": "vm-db01-data",
+                "sizeGiB": 256,
+                "sku": "Premium_LRS"
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **Disks** > **vm-db01-data** > **+ Create snapshot**: name `snap-db01-data`, snapshot type **Incremental**. **Create**. (Lab portal: **Snapshots** > **+ Create**, source disk `vm-db01-data`.)\n2. **vm-db01-data** > **Settings** > **Size + performance**: **256 GiB** (Premium SSD P15). **Save**. (Lab portal: **vm-db01** > **Data disks** > **Edit**.)\n\nIncremental snapshots store only the blocks changed since the previous snapshot of the same disk and are billed for used size only, so they are cheaper than full snapshots; they are always stored on Standard HDD (or ZRS). Data disks can be **expanded** while the VM is running (no deallocation for most disk types), but **never shrunk**. After the resize you still have to extend the partition and file system inside the guest OS.\n\n**Azure CLI**\n\n```bash\naz snapshot create --resource-group rg-orders --name snap-db01-data --location swedencentral \\\n  --source vm-db01-data --incremental true\n\naz disk update --resource-group rg-orders --name vm-db01-data --size-gb 256\n```",
+      "cli": [
+        "az snapshot create --resource-group rg-orders --name snap-db01-data --location swedencentral --source vm-db01-data --incremental true",
+        "az disk update --resource-group rg-orders --name vm-db01-data --size-gb 256"
+      ]
+    },
+    {
+      "id": "t6",
+      "title": "Autoscale the web scale set",
+      "text": "Configure autoscale for **vmss-web** with an autoscale setting named **as-vmss-web**:\n\n- Default and minimum instance count **2**, maximum **6**\n- Add **1** instance when the average **Percentage CPU** is **greater than 70%** over **10 minutes**\n- Remove **1** instance when the average **Percentage CPU** is **less than 30%** over **10 minutes**",
+      "checks": [
+        {
+          "label": "vmss-web uses custom autoscale with 2–6 instances",
+          "resource": "vmss",
+          "where": {
+            "name": "vmss-web",
+            "props.scalingPolicy": "Autoscaling",
+            "props.minInstances": 2,
+            "props.maxInstances": 6
+          }
+        },
+        {
+          "label": "Scale out above 70% CPU",
+          "resource": "vmss",
+          "where": {
+            "name": "vmss-web",
+            "props.scaleOutCpu": 70
+          }
+        },
+        {
+          "label": "Scale in below 30% CPU",
+          "resource": "vmss",
+          "where": {
+            "name": "vmss-web",
+            "props.scaleInCpu": 30
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **vmss-web** > **Availability + scale** > **Scaling** > **Custom autoscale**. Autoscale setting name `as-vmss-web`, minimum **2**, maximum **6**, default **2**.\n2. **+ Add a rule**: metric **Percentage CPU**, operator **Greater than**, threshold **70**, duration **10** minutes, time aggregation **Average**, operation **Increase count by 1**.\n3. **+ Add a rule**: Percentage CPU **Less than 30**, 10 minutes, **Decrease count by 1**. **Save**. (Lab portal: **vmss-web** > **Configuration**.)\n\nAlways create a **pair** of scale-out and scale-in rules with a gap between the thresholds (70/30); otherwise autoscale can flap. The **default** count is used when metrics are unavailable. Autoscale never goes below the minimum or above the maximum, and a cool-down (5 minutes by default) prevents back-to-back actions.\n\n**Azure CLI**\n\n```bash\naz monitor autoscale create --resource-group rg-orders --name as-vmss-web \\\n  --resource vmss-web --resource-type Microsoft.Compute/virtualMachineScaleSets \\\n  --min-count 2 --max-count 6 --count 2\n\naz monitor autoscale rule create --resource-group rg-orders --autoscale-name as-vmss-web \\\n  --condition \"Percentage CPU > 70 avg 10m\" --scale out 1\n\naz monitor autoscale rule create --resource-group rg-orders --autoscale-name as-vmss-web \\\n  --condition \"Percentage CPU < 30 avg 10m\" --scale in 1\n```",
+      "cli": [
+        "az monitor autoscale create --resource-group rg-orders --name as-vmss-web --resource vmss-web --resource-type Microsoft.Compute/virtualMachineScaleSets --min-count 2 --max-count 6 --count 2",
+        "az monitor autoscale rule create --resource-group rg-orders --autoscale-name as-vmss-web --condition \"Percentage CPU > 70 avg 10m\" --scale out 1",
+        "az monitor autoscale rule create --resource-group rg-orders --autoscale-name as-vmss-web --condition \"Percentage CPU < 30 avg 10m\" --scale in 1"
+      ]
+    },
+    {
+      "id": "t7",
+      "title": "Prepare the web app for the peak",
+      "text": "For the Christmas peak, the order portal needs more capacity and must stay warm.\n\n1. Scale **asp-orders** up to **Premium v3 P1v3** and out to **2** instances.\n2. On **app-orders-portal-26**: turn on **Always On**, **disable** FTP and FTPS completely, and add the app setting **ORDERS_API_URL** with the value `https://api.orders.contoso.com`.",
+      "checks": [
+        {
+          "label": "asp-orders is P1v3 with 2 instances",
+          "resource": "appServicePlan",
+          "where": {
+            "name": "asp-orders",
+            "props.sku": "P1v3",
+            "props.instances": 2
+          }
+        },
+        {
+          "label": "Always On is enabled",
+          "resource": "webApp",
+          "where": {
+            "name": "app-orders-portal-26",
+            "props.alwaysOn": true
+          }
+        },
+        {
+          "label": "FTP/FTPS is disabled",
+          "resource": "webApp",
+          "where": {
+            "name": "app-orders-portal-26",
+            "props.ftpsState": "Disabled"
+          }
+        },
+        {
+          "label": "App setting ORDERS_API_URL is set",
+          "resource": "webApp",
+          "where": {
+            "name": "app-orders-portal-26",
+            "props.appSettings": {
+              "$some": {
+                "name": "ORDERS_API_URL",
+                "value": "https://api.orders.contoso.com"
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **asp-orders** > **Scale up (App Service plan)**: **Premium v3 P1V3**. **Scale out (App Service plan)**: manual, instance count **2**.\n2. **app-orders-portal-26** > **Settings** > **Configuration** > **General settings**: **Always on** = On, **FTP state** = **Disabled**. **Save**.\n3. **Settings** > **Environment variables** > **App settings** > **+ Add**: `ORDERS_API_URL` = `https://api.orders.contoso.com`. **Apply**.\n\n**Scale up** changes the plan tier (more CPU/memory and features), **scale out** adds instances; both apply to every app in the plan. **Always On** keeps the app loaded so the first request after idle time is not slow (not available on Free/Shared). Disabling FTP/FTPS removes a credential-based deployment channel; deployments should use the Kudu/ZIP or CI/CD endpoints with Entra authentication. App settings are exposed to the code as environment variables.\n\n**Azure CLI**\n\n```bash\naz appservice plan update --resource-group rg-orders --name asp-orders --sku P1V3 \\\n  --number-of-workers 2\n\naz webapp config set --resource-group rg-orders --name app-orders-portal-26 --always-on true \\\n  --ftps-state Disabled\n\naz webapp config appsettings set --resource-group rg-orders --name app-orders-portal-26 \\\n  --settings ORDERS_API_URL=https://api.orders.contoso.com\n```",
+      "cli": [
+        "az appservice plan update --resource-group rg-orders --name asp-orders --sku P1V3 --number-of-workers 2",
+        "az webapp config set --resource-group rg-orders --name app-orders-portal-26 --always-on true --ftps-state Disabled",
+        "az webapp config appsettings set --resource-group rg-orders --name app-orders-portal-26 --settings ORDERS_API_URL=https://api.orders.contoso.com"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,580 @@
+{
+  "id": "az104-lab-07",
+  "cert": "az104",
+  "title": "Lab 7: Publish the retail web tier and connect the Oslo office (load balancer, DNS, VPN gateway and Network Watcher)",
+  "level": "Advanced",
+  "durationMin": 60,
+  "tenant": "contoso.onmicrosoft.com",
+  "subscriptionName": "Contoso Production",
+  "description": "Contoso Retail runs its web servers in **West Europe**. You must publish them to the internet behind a load balancer, fix a connectivity problem, give the site a public DNS name, connect the Oslo office with a site-to-site VPN through the hub, and enable network traffic logging.\n\nComplete the tasks in order.\n\n**Existing environment**\n\n| Item | Details |\n|---|---|\n| Resource group | rg-hybrid (West Europe) |\n| vnet-hub | 10.80.0.0/16, subnet snet-shared 10.80.1.0/24 |\n| vnet-web | 10.81.0.0/16, subnet snet-web 10.81.1.0/24 with NSG **nsg-web** |\n| Peering | vnet-hub ↔ vnet-web (peerings **hub-to-web** and **web-to-hub**), connected |\n| vm-web01 | 10.81.1.4, zone 1, NIC **vm-web01-nic** (IP configuration **ipconfig1**), no NIC-level NSG, nginx on port 80, health page **/health** |\n| vm-web02 | 10.81.1.5, zone 2, NIC **vm-web02-nic** (IP configuration **ipconfig1**), no NIC-level NSG |\n| stflowlogsweu01 | Storage account (StorageV2, Standard_LRS) for logs |\n| law-netops | Log Analytics workspace |\n| Oslo office | VPN device public IP **203.0.113.25**, networks **192.168.10.0/24** and **192.168.20.0/24**, pre-shared key **Contoso-Oslo-2026** |\n\nCreate every new resource in **rg-hybrid** and in **West Europe** unless a task says otherwise.",
+  "initialState": {
+    "resourceGroups": [
+      {
+        "name": "rg-hybrid",
+        "location": "westeurope",
+        "tags": {
+          "Workload": "Retail"
+        }
+      }
+    ],
+    "resources": [
+      {
+        "type": "nsg",
+        "name": "nsg-web",
+        "resourceGroup": "rg-hybrid",
+        "location": "westeurope",
+        "props": {
+          "rules": [
+            {
+              "name": "Deny-HTTP-Legacy",
+              "priority": 200,
+              "direction": "Inbound",
+              "access": "Deny",
+              "protocol": "TCP",
+              "source": "Any",
+              "sourcePorts": "*",
+              "destination": "Any",
+              "destinationPorts": "80"
+            }
+          ]
+        }
+      },
+      {
+        "type": "vnet",
+        "name": "vnet-hub",
+        "resourceGroup": "rg-hybrid",
+        "location": "westeurope",
+        "props": {
+          "addressSpace": [
+            "10.80.0.0/16"
+          ],
+          "subnets": [
+            {
+              "name": "snet-shared",
+              "prefix": "10.80.1.0/24"
+            }
+          ],
+          "peerings": [
+            {
+              "name": "hub-to-web",
+              "remoteVnet": "vnet-web",
+              "allowVnetAccess": true,
+              "allowForwardedTraffic": false,
+              "allowGatewayTransit": false,
+              "useRemoteGateways": false
+            }
+          ]
+        }
+      },
+      {
+        "type": "vnet",
+        "name": "vnet-web",
+        "resourceGroup": "rg-hybrid",
+        "location": "westeurope",
+        "props": {
+          "addressSpace": [
+            "10.81.0.0/16"
+          ],
+          "subnets": [
+            {
+              "name": "snet-web",
+              "prefix": "10.81.1.0/24",
+              "nsg": "nsg-web"
+            }
+          ],
+          "peerings": [
+            {
+              "name": "web-to-hub",
+              "remoteVnet": "vnet-hub",
+              "allowVnetAccess": true,
+              "allowForwardedTraffic": false,
+              "allowGatewayTransit": false,
+              "useRemoteGateways": false
+            }
+          ]
+        }
+      },
+      {
+        "type": "vm",
+        "name": "vm-web01",
+        "resourceGroup": "rg-hybrid",
+        "location": "westeurope",
+        "props": {
+          "availabilityOption": "Availability zone",
+          "zone": "1",
+          "image": "Ubuntu Server 24.04 LTS",
+          "size": "Standard_D2s_v5",
+          "vnet": "vnet-web",
+          "subnet": "snet-web",
+          "nicNsg": "None",
+          "nic": "vm-web01-nic",
+          "privateIp": "10.81.1.4"
+        }
+      },
+      {
+        "type": "vm",
+        "name": "vm-web02",
+        "resourceGroup": "rg-hybrid",
+        "location": "westeurope",
+        "props": {
+          "availabilityOption": "Availability zone",
+          "zone": "2",
+          "image": "Ubuntu Server 24.04 LTS",
+          "size": "Standard_D2s_v5",
+          "vnet": "vnet-web",
+          "subnet": "snet-web",
+          "nicNsg": "None",
+          "nic": "vm-web02-nic",
+          "privateIp": "10.81.1.5"
+        }
+      },
+      {
+        "type": "storageAccount",
+        "name": "stflowlogsweu01",
+        "resourceGroup": "rg-hybrid",
+        "location": "westeurope",
+        "props": {
+          "performance": "Standard",
+          "sku": "Standard_LRS",
+          "kind": "StorageV2"
+        }
+      },
+      {
+        "type": "logAnalytics",
+        "name": "law-netops",
+        "resourceGroup": "rg-hybrid",
+        "location": "westeurope",
+        "props": {
+          "sku": "PerGB2018",
+          "retentionDays": 30
+        }
+      }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "t1",
+      "title": "Create a zone-redundant public load balancer",
+      "text": "Publish the web servers behind a load balancer that survives the loss of an availability zone.\n\n1. Create a **Standard**, **zone-redundant** public IP address named **pip-lb-web**.\n2. Create a public **Standard** load balancer named **lb-web** with a frontend IP configuration named **fe-web** that uses **pip-lb-web**.\n3. Create a backend pool named **bp-web** that contains **vm-web01** and **vm-web02** (add their NICs).",
+      "checks": [
+        {
+          "label": "pip-lb-web is Standard and zone-redundant",
+          "resource": "publicIp",
+          "where": {
+            "name": "pip-lb-web",
+            "props.sku": "Standard",
+            "props.zones": "Zone-redundant"
+          }
+        },
+        {
+          "label": "lb-web is a public Standard load balancer with frontend fe-web on pip-lb-web",
+          "resource": "loadBalancer",
+          "where": {
+            "name": "lb-web",
+            "props.sku": "Standard",
+            "props.type": "Public",
+            "props.frontendName": "fe-web",
+            "props.frontendPublicIp": "pip-lb-web"
+          }
+        },
+        {
+          "label": "Backend pool bp-web contains vm-web01 and vm-web02",
+          "resource": "loadBalancer",
+          "where": {
+            "name": "lb-web",
+            "props.backendPools": {
+              "$some": {
+                "name": "bp-web",
+                "vms": {
+                  "$containsAll": [
+                    "vm-web01",
+                    "vm-web02"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **Public IP addresses** > **+ Create**: name `pip-lb-web`, SKU **Standard**, availability zone **Zone-redundant**.\n2. **Load balancers** > **+ Create**: name `lb-web`, SKU **Standard**, type **Public**, tier **Regional**. **Frontend IP configuration** > **+ Add**: name `fe-web`, public IP **pip-lb-web**. **Backend pools** > **+ Add**: name `bp-web`, virtual network **vnet-web**, add **vm-web01** and **vm-web02** (ipconfig1). **Review + create**.\n\nA Standard load balancer is zone-redundant when its frontend public IP is zone-redundant: the frontend survives a zone failure and the backend VMs in zones 1 and 2 keep serving. Basic SKU load balancers and public IPs were retired on 30 September 2025. Backend pool members must be in the same virtual network; adding a VM really adds its **NIC IP configuration** to the pool.\n\n**Azure CLI**\n\n```bash\naz network public-ip create --resource-group rg-hybrid --name pip-lb-web \\\n  --location westeurope --sku Standard --zone 1 2 3\n\naz network lb create --resource-group rg-hybrid --name lb-web --location westeurope \\\n  --sku Standard --public-ip-address pip-lb-web --frontend-ip-name fe-web \\\n  --backend-pool-name bp-web\n\naz network nic ip-config address-pool add --resource-group rg-hybrid --nic-name vm-web01-nic \\\n  --ip-config-name ipconfig1 --lb-name lb-web --address-pool bp-web\n\naz network nic ip-config address-pool add --resource-group rg-hybrid --nic-name vm-web02-nic \\\n  --ip-config-name ipconfig1 --lb-name lb-web --address-pool bp-web\n```",
+      "cli": [
+        "az network public-ip create --resource-group rg-hybrid --name pip-lb-web --location westeurope --sku Standard --zone 1 2 3",
+        "az network lb create --resource-group rg-hybrid --name lb-web --location westeurope --sku Standard --public-ip-address pip-lb-web --frontend-ip-name fe-web --backend-pool-name bp-web",
+        "az network nic ip-config address-pool add --resource-group rg-hybrid --nic-name vm-web01-nic --ip-config-name ipconfig1 --lb-name lb-web --address-pool bp-web",
+        "az network nic ip-config address-pool add --resource-group rg-hybrid --nic-name vm-web02-nic --ip-config-name ipconfig1 --lb-name lb-web --address-pool bp-web"
+      ]
+    },
+    {
+      "id": "t2",
+      "title": "Configure load balancing and outbound connectivity",
+      "text": "Configure **lb-web**:\n\n1. A health probe named **hp-http** that checks **HTTP** port **80** path **/health**.\n2. A load-balancing rule named **lbr-http** that forwards **TCP 80** on **fe-web** to port **80** on **bp-web**, uses **hp-http**, has an idle timeout of **15** minutes and does **not** use the frontend for implicit outbound SNAT.\n3. An outbound rule named **obr-web** that gives **bp-web** outbound internet access through **fe-web** for **all protocols**, with an idle timeout of **15** minutes and **10000** SNAT ports per backend instance.",
+      "checks": [
+        {
+          "label": "Probe hp-http: HTTP 80 /health",
+          "resource": "loadBalancer",
+          "where": {
+            "name": "lb-web",
+            "props.probes": {
+              "$some": {
+                "name": "hp-http",
+                "protocol": "HTTP",
+                "port": 80,
+                "path": "/health"
+              }
+            }
+          }
+        },
+        {
+          "label": "Rule lbr-http: TCP 80 → 80, bp-web, probe hp-http",
+          "resource": "loadBalancer",
+          "where": {
+            "name": "lb-web",
+            "props.rules": {
+              "$some": {
+                "name": "lbr-http",
+                "protocol": "TCP",
+                "frontendPort": 80,
+                "backendPort": 80,
+                "backendPool": "bp-web",
+                "probe": "hp-http"
+              }
+            }
+          }
+        },
+        {
+          "label": "lbr-http: idle timeout 15 minutes, default outbound SNAT disabled",
+          "resource": "loadBalancer",
+          "where": {
+            "name": "lb-web",
+            "props.rules": {
+              "$some": {
+                "name": "lbr-http",
+                "idleTimeout": 15,
+                "disableOutboundSnat": true
+              }
+            }
+          }
+        },
+        {
+          "label": "Outbound rule obr-web: bp-web, All protocols, 15 minutes, 10000 ports",
+          "resource": "loadBalancer",
+          "where": {
+            "name": "lb-web",
+            "props.outboundRules": {
+              "$some": {
+                "name": "obr-web",
+                "backendPool": "bp-web",
+                "protocol": "All",
+                "idleTimeout": 15,
+                "allocatedPorts": 10000
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **lb-web** > **Settings** > **Health probes** > **+ Add**: `hp-http`, protocol **HTTP**, port **80**, path `/health`.\n2. **Load balancing rules** > **+ Add**: `lbr-http`, frontend **fe-web**, backend pool **bp-web**, protocol **TCP**, port **80**, backend port **80**, health probe **hp-http**, idle timeout **15**, outbound SNAT **Use outbound rules to provide backend pool members access to the internet (recommended)**.\n3. **Outbound rules** > **+ Add**: `obr-web`, frontend **fe-web**, protocol **All**, idle timeout **15**, backend pool **bp-web**, port allocation **Manually choose number of outbound ports**, ports per instance **10000**.\n\nAn HTTP probe only marks a VM healthy when the path returns **200**, so a VM whose web app is broken is removed even if port 80 is open. Implicit SNAT from a load-balancing rule uses a small, fixed number of ports; an **outbound rule** lets you size SNAT ports explicitly. A backend pool cannot get SNAT from both a rule (without *disable outbound SNAT*) and an outbound rule. Ports per instance must be a multiple of 8, and one frontend IP provides 64,000 ports (10,000 × 2 VMs fits).\n\n**Azure CLI**\n\n```bash\naz network lb probe create --resource-group rg-hybrid --lb-name lb-web --name hp-http \\\n  --protocol Http --port 80 --path /health\n\naz network lb rule create --resource-group rg-hybrid --lb-name lb-web --name lbr-http \\\n  --protocol Tcp --frontend-port 80 --backend-port 80 --frontend-ip-name fe-web \\\n  --backend-pool-name bp-web --probe-name hp-http --idle-timeout 15 \\\n  --disable-outbound-snat true\n\naz network lb outbound-rule create --resource-group rg-hybrid --lb-name lb-web \\\n  --name obr-web --frontend-ip-configs fe-web --address-pool bp-web --protocol All \\\n  --idle-timeout 15 --outbound-ports 10000\n```",
+      "cli": [
+        "az network lb probe create --resource-group rg-hybrid --lb-name lb-web --name hp-http --protocol Http --port 80 --path /health",
+        "az network lb rule create --resource-group rg-hybrid --lb-name lb-web --name lbr-http --protocol Tcp --frontend-port 80 --backend-port 80 --frontend-ip-name fe-web --backend-pool-name bp-web --probe-name hp-http --idle-timeout 15 --disable-outbound-snat true",
+        "az network lb outbound-rule create --resource-group rg-hybrid --lb-name lb-web --name obr-web --frontend-ip-configs fe-web --address-pool bp-web --protocol All --idle-timeout 15 --outbound-ports 10000"
+      ]
+    },
+    {
+      "id": "t3",
+      "title": "Troubleshoot HTTP access with IP flow verify",
+      "text": "Users cannot open the site through the load balancer, and the probe marks both VMs unhealthy.\n\n1. Use Network Watcher **IP flow verify** to test **inbound TCP** from **203.0.113.50:60000** to **vm-web01** port **80** and find the rule that blocks it.\n2. Fix **nsg-web** so that:\n   - HTTP (TCP 80) from the **internet** reaches both web servers\n   - the load balancer **health probe** (from 168.63.129.16) reaches port 80\n   - SSH (TCP 22) from the internet stays **blocked**",
+      "checks": [
+        {
+          "label": "IP flow verify: internet → vm-web01 TCP 80 is allowed",
+          "collection": "ipFlow",
+          "vm": "vm-web01",
+          "rg": "rg-hybrid",
+          "direction": "Inbound",
+          "protocol": "TCP",
+          "local": "10.81.1.4:80",
+          "remote": "203.0.113.50:60000",
+          "where": {
+            "access": "Allow"
+          }
+        },
+        {
+          "label": "IP flow verify: internet → vm-web02 TCP 80 is allowed",
+          "collection": "ipFlow",
+          "vm": "vm-web02",
+          "rg": "rg-hybrid",
+          "direction": "Inbound",
+          "protocol": "TCP",
+          "local": "10.81.1.5:80",
+          "remote": "198.51.100.20:51000",
+          "where": {
+            "access": "Allow"
+          }
+        },
+        {
+          "label": "IP flow verify: health probe 168.63.129.16 → vm-web01 TCP 80 is allowed",
+          "collection": "ipFlow",
+          "vm": "vm-web01",
+          "rg": "rg-hybrid",
+          "direction": "Inbound",
+          "protocol": "TCP",
+          "local": "10.81.1.4:80",
+          "remote": "168.63.129.16:55000",
+          "where": {
+            "access": "Allow"
+          }
+        },
+        {
+          "label": "IP flow verify: internet → vm-web01 TCP 22 is denied",
+          "collection": "ipFlow",
+          "vm": "vm-web01",
+          "rg": "rg-hybrid",
+          "direction": "Inbound",
+          "protocol": "TCP",
+          "local": "10.81.1.4:22",
+          "remote": "203.0.113.50:60000",
+          "where": {
+            "access": "Deny"
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **Network Watcher** > **Network diagnostic tools** > **IP flow verify**: VM **vm-web01**, protocol **TCP**, direction **Inbound**, local port **80**, remote IP **203.0.113.50**, remote port **60000**. **Verify IP flow**: *Access denied*, rule **securityRules/Deny-HTTP-Legacy** on **nsg-web**.\n2. **nsg-web** > **Inbound security rules**: delete **Deny-HTTP-Legacy**, then **+ Add**: source **Service Tag** > **Internet**, destination **Any**, service **HTTP** (TCP 80), action **Allow**, priority **200**, name `Allow-HTTP-Internet`.\n3. Run IP flow verify again: port 80 is allowed by *Allow-HTTP-Internet*, port 22 is denied by *DenyAllInBound*.\n\nNSG rules are processed by priority and processing stops at the first match. The legacy deny rule (priority 200, source Any) matched **before** the default rule **AllowAzureLoadBalancerInBound** (65001), so it blocked both users and the health probe from **168.63.129.16**. After it is removed, the probe is allowed by the default rule and the new rule allows internet HTTP; SSH still falls through to **DenyAllInBound** (65500). A Standard load balancer is secure by default: without an NSG rule that allows the traffic, nothing reaches the backend.\n\n**Azure CLI**\n\n```bash\naz network watcher test-ip-flow --resource-group rg-hybrid --vm vm-web01 --direction Inbound \\\n  --protocol TCP --local 10.81.1.4:80 --remote 203.0.113.50:60000\n\naz network nsg rule delete --resource-group rg-hybrid --nsg-name nsg-web \\\n  --name Deny-HTTP-Legacy\n\naz network nsg rule create --resource-group rg-hybrid --nsg-name nsg-web \\\n  --name Allow-HTTP-Internet --priority 200 --direction Inbound --access Allow \\\n  --protocol Tcp --source-address-prefixes Internet --source-port-ranges '*' \\\n  --destination-address-prefixes '*' --destination-port-ranges 80\n```",
+      "cli": [
+        "az network watcher test-ip-flow --resource-group rg-hybrid --vm vm-web01 --direction Inbound --protocol TCP --local 10.81.1.4:80 --remote 203.0.113.50:60000",
+        "az network nsg rule delete --resource-group rg-hybrid --nsg-name nsg-web --name Deny-HTTP-Legacy",
+        "az network nsg rule create --resource-group rg-hybrid --nsg-name nsg-web --name Allow-HTTP-Internet --priority 200 --direction Inbound --access Allow --protocol Tcp --source-address-prefixes Internet --source-port-ranges '*' --destination-address-prefixes '*' --destination-port-ranges 80"
+      ]
+    },
+    {
+      "id": "t4",
+      "title": "Publish the site in Azure DNS",
+      "text": "Contoso owns the domain **contoso-retail.com** and will delegate it to Azure DNS.\n\n1. Create the public DNS zone **contoso-retail.com**.\n2. Make the zone apex (**@**) resolve to the load balancer's public IP with an **alias record** so the record follows the IP automatically.\n3. Make **www.contoso-retail.com** an alias name (**CNAME**) of **contoso-retail.com**.",
+      "checks": [
+        {
+          "label": "Public DNS zone contoso-retail.com exists",
+          "resource": "dnsZone",
+          "where": {
+            "name": "contoso-retail.com"
+          }
+        },
+        {
+          "label": "Apex A record is an alias of pip-lb-web",
+          "resource": "dnsZone",
+          "where": {
+            "name": "contoso-retail.com",
+            "props.records": {
+              "$some": {
+                "name": "@",
+                "type": "A",
+                "aliasTarget": "pip-lb-web"
+              }
+            }
+          }
+        },
+        {
+          "label": "www is a CNAME of contoso-retail.com",
+          "resource": "dnsZone",
+          "where": {
+            "name": "contoso-retail.com",
+            "props.records": {
+              "$some": {
+                "name": "www",
+                "type": "CNAME",
+                "value": "contoso-retail.com"
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **DNS zones** > **+ Create**: name `contoso-retail.com`, resource group **rg-hybrid**.\n2. **contoso-retail.com** > **+ Record set**: name `@`, type **A**, **Alias record set** = Yes, alias type **Azure resource**, resource **pip-lb-web**.\n3. **+ Record set**: name `www`, type **CNAME**, alias `contoso-retail.com`, TTL 1 hour.\n\nThe apex of a zone cannot hold a CNAME (it already has SOA and NS records), so an **alias A record** that points to the Azure public IP resource is the way to put an Azure resource at the apex; when the IP changes or is deleted, the record follows. The subdomain **www** can be a normal CNAME. After creating the zone, update the NS records at the registrar to the four Azure DNS name servers shown on the zone.\n\n**Azure CLI**\n\n```bash\naz network dns zone create --resource-group rg-hybrid --name contoso-retail.com\n\naz network dns record-set a create --resource-group rg-hybrid --zone-name contoso-retail.com \\\n  --name @ --target-resource $(az network public-ip show --resource-group rg-hybrid \\\n  --name pip-lb-web --query id -o tsv)\n\naz network dns record-set cname set-record --resource-group rg-hybrid \\\n  --zone-name contoso-retail.com --record-set-name www --cname contoso-retail.com\n```",
+      "cli": [
+        "az network dns zone create --resource-group rg-hybrid --name contoso-retail.com",
+        "az network dns record-set a create --resource-group rg-hybrid --zone-name contoso-retail.com --name @ --target-resource $(az network public-ip show --resource-group rg-hybrid --name pip-lb-web --query id -o tsv)",
+        "az network dns record-set cname set-record --resource-group rg-hybrid --zone-name contoso-retail.com --record-set-name www --cname contoso-retail.com"
+      ]
+    },
+    {
+      "id": "t5",
+      "title": "Deploy a VPN gateway in the hub",
+      "text": "The Oslo office will connect to Azure through a site-to-site VPN that terminates in the hub.\n\n1. Add the subnet the gateway requires to **vnet-hub** with the prefix **10.80.255.0/27**.\n2. Create a Standard zone-redundant public IP address named **pip-vgw-hub**.\n3. Create a **route-based VPN** gateway named **vgw-hub** in **vnet-hub** using **pip-vgw-hub**, SKU **VpnGw2AZ**, **Generation2**.",
+      "checks": [
+        {
+          "label": "vnet-hub has GatewaySubnet 10.80.255.0/27",
+          "resource": "vnet",
+          "where": {
+            "name": "vnet-hub",
+            "props.subnets": {
+              "$some": {
+                "name": "GatewaySubnet",
+                "prefix": "10.80.255.0/27"
+              }
+            }
+          }
+        },
+        {
+          "label": "pip-vgw-hub is Standard and zone-redundant",
+          "resource": "publicIp",
+          "where": {
+            "name": "pip-vgw-hub",
+            "props.sku": "Standard",
+            "props.zones": "Zone-redundant"
+          }
+        },
+        {
+          "label": "vgw-hub is a route-based VPN gateway in vnet-hub using pip-vgw-hub",
+          "resource": "vnetGateway",
+          "where": {
+            "name": "vgw-hub",
+            "props.gatewayType": "Vpn",
+            "props.vpnType": "RouteBased",
+            "props.vnet": "vnet-hub",
+            "props.publicIp": "pip-vgw-hub"
+          }
+        },
+        {
+          "label": "vgw-hub uses VpnGw2AZ Generation2",
+          "resource": "vnetGateway",
+          "where": {
+            "name": "vgw-hub",
+            "props.sku": "VpnGw2AZ",
+            "props.generation": "Generation2"
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **vnet-hub** > **Subnets** > **+ Subnet**: subnet purpose **Virtual Network Gateway** (name fixed to `GatewaySubnet`), range `10.80.255.0/27`.\n2. **Public IP addresses** > **+ Create**: `pip-vgw-hub`, Standard, zone-redundant.\n3. **Virtual network gateways** > **+ Create**: name `vgw-hub`, gateway type **VPN**, SKU **VpnGw2AZ**, generation **Generation2**, virtual network **vnet-hub**, public IP **use existing** > **pip-vgw-hub**, active-active **Disabled**. **Create** (deployment takes 30–45 minutes in Azure).\n\nA virtual network gateway must be deployed in a subnet named exactly **GatewaySubnet**; Microsoft recommends **/27 or larger**. Route-based VPNs are required for most scenarios (IKEv2, point-to-site, multiple sites, coexistence with ExpressRoute). The non-AZ SKUs VpnGw1–5 can no longer be created and existing ones are being migrated, so use the **AZ** SKUs, which need a **Standard** public IP and are zone-redundant when the IP is zone-redundant.\n\n**Azure CLI**\n\n```bash\naz network vnet subnet create --resource-group rg-hybrid --vnet-name vnet-hub \\\n  --name GatewaySubnet --address-prefixes 10.80.255.0/27\n\naz network public-ip create --resource-group rg-hybrid --name pip-vgw-hub \\\n  --location westeurope --sku Standard --zone 1 2 3\n\naz network vnet-gateway create --resource-group rg-hybrid --name vgw-hub \\\n  --location westeurope --vnet vnet-hub --public-ip-addresses pip-vgw-hub --gateway-type Vpn \\\n  --vpn-type RouteBased --sku VpnGw2AZ --vpn-gateway-generation Generation2 --no-wait\n```",
+      "cli": [
+        "az network vnet subnet create --resource-group rg-hybrid --vnet-name vnet-hub --name GatewaySubnet --address-prefixes 10.80.255.0/27",
+        "az network public-ip create --resource-group rg-hybrid --name pip-vgw-hub --location westeurope --sku Standard --zone 1 2 3",
+        "az network vnet-gateway create --resource-group rg-hybrid --name vgw-hub --location westeurope --vnet vnet-hub --public-ip-addresses pip-vgw-hub --gateway-type Vpn --vpn-type RouteBased --sku VpnGw2AZ --vpn-gateway-generation Generation2 --no-wait"
+      ]
+    },
+    {
+      "id": "t6",
+      "title": "Connect the Oslo office",
+      "text": "Create the site-to-site VPN to the Oslo office (see the environment table):\n\n1. A local network gateway named **lgw-oslo** that represents the Oslo VPN device and **both** Oslo networks.\n2. A site-to-site (IPsec) connection named **cn-hub-oslo** between **vgw-hub** and **lgw-oslo** that uses the office's pre-shared key.",
+      "checks": [
+        {
+          "label": "lgw-oslo points to 203.0.113.25",
+          "resource": "localNetworkGateway",
+          "where": {
+            "name": "lgw-oslo",
+            "props.gatewayIp": "203.0.113.25"
+          }
+        },
+        {
+          "label": "lgw-oslo contains 192.168.10.0/24 and 192.168.20.0/24",
+          "resource": "localNetworkGateway",
+          "where": {
+            "name": "lgw-oslo",
+            "props.addressPrefixes": {
+              "$sameSet": [
+                "192.168.10.0/24",
+                "192.168.20.0/24"
+              ]
+            }
+          }
+        },
+        {
+          "label": "cn-hub-oslo is an IPsec connection from vgw-hub to lgw-oslo",
+          "resource": "vpnConnection",
+          "where": {
+            "name": "cn-hub-oslo",
+            "props.connectionType": "IPsec",
+            "props.vnetGateway": "vgw-hub",
+            "props.localGateway": "lgw-oslo"
+          }
+        },
+        {
+          "label": "The connection uses the Oslo pre-shared key",
+          "resource": "vpnConnection",
+          "where": {
+            "name": "cn-hub-oslo",
+            "props.sharedKey": "Contoso-Oslo-2026"
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **Local network gateways** > **+ Create**: name `lgw-oslo`, endpoint **IP address** `203.0.113.25`, address spaces `192.168.10.0/24` and `192.168.20.0/24`.\n2. **vgw-hub** > **Settings** > **Connections** > **+ Add**: name `cn-hub-oslo`, connection type **Site-to-site (IPsec)**, local network gateway **lgw-oslo**, shared key `Contoso-Oslo-2026`, IKE protocol **IKEv2**. **OK**.\n\nThe **local network gateway** describes the on-premises side: the public IP of the VPN device and the on-premises prefixes Azure should route through the tunnel. The prefixes must not overlap with the Azure VNets (10.80/16, 10.81/16). The **connection** ties the two gateways together; both ends must use the same pre-shared key and compatible IKE settings, or the connection stays *Not connected*.\n\n**Azure CLI**\n\n```bash\naz network local-gateway create --resource-group rg-hybrid --name lgw-oslo \\\n  --location westeurope --gateway-ip-address 203.0.113.25 \\\n  --local-address-prefixes 192.168.10.0/24 192.168.20.0/24\n\naz network vpn-connection create --resource-group rg-hybrid --name cn-hub-oslo \\\n  --location westeurope --vnet-gateway1 vgw-hub --local-gateway2 lgw-oslo \\\n  --shared-key Contoso-Oslo-2026\n```",
+      "cli": [
+        "az network local-gateway create --resource-group rg-hybrid --name lgw-oslo --location westeurope --gateway-ip-address 203.0.113.25 --local-address-prefixes 192.168.10.0/24 192.168.20.0/24",
+        "az network vpn-connection create --resource-group rg-hybrid --name cn-hub-oslo --location westeurope --vnet-gateway1 vgw-hub --local-gateway2 lgw-oslo --shared-key Contoso-Oslo-2026"
+      ]
+    },
+    {
+      "id": "t7",
+      "title": "Let the web spoke use the hub gateway",
+      "text": "Users in Oslo must reach the web servers in **vnet-web** through the VPN gateway in **vnet-hub**, without deploying a second gateway. Update the existing peerings so that the spoke uses the hub's gateway.",
+      "checks": [
+        {
+          "label": "hub-to-web allows gateway transit",
+          "resource": "vnet",
+          "where": {
+            "name": "vnet-hub",
+            "props.peerings": {
+              "$some": {
+                "remoteVnet": "vnet-web",
+                "allowGatewayTransit": true
+              }
+            }
+          }
+        },
+        {
+          "label": "web-to-hub uses the remote gateway",
+          "resource": "vnet",
+          "where": {
+            "name": "vnet-web",
+            "props.peerings": {
+              "$some": {
+                "remoteVnet": "vnet-hub",
+                "useRemoteGateways": true
+              }
+            }
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **vnet-hub** > **Peerings** > **hub-to-web**: under *Local virtual network peering settings* select **Allow gateway or route server in vnet-hub to forward traffic to vnet-web** (allow gateway transit). **Save**.\n2. **vnet-web** > **Peerings** > **web-to-hub**: select **Enable vnet-web to use vnet-hub's remote gateway or route server** (use remote gateways). **Save**.\n\n**Allow gateway transit** goes on the peering of the VNet that **has** the gateway (the hub), and **use remote gateways** on the peering of the VNet **without** a gateway (the spoke). The spoke must not have its own gateway, and gateway transit is not supported with the Basic VPN SKU. Once set, the gateway advertises the spoke's address space to Oslo, and the spoke learns the Oslo prefixes from the gateway.\n\n**Azure CLI**\n\n```bash\naz network vnet peering update --resource-group rg-hybrid --vnet-name vnet-hub \\\n  --name hub-to-web --set allowGatewayTransit=true\n\naz network vnet peering update --resource-group rg-hybrid --vnet-name vnet-web \\\n  --name web-to-hub --set useRemoteGateways=true\n```",
+      "cli": [
+        "az network vnet peering update --resource-group rg-hybrid --vnet-name vnet-hub --name hub-to-web --set allowGatewayTransit=true",
+        "az network vnet peering update --resource-group rg-hybrid --vnet-name vnet-web --name web-to-hub --set useRemoteGateways=true"
+      ]
+    },
+    {
+      "id": "t8",
+      "title": "Log the web tier's network traffic",
+      "text": "Security wants a record of every flow in and out of the web tier, with interactive analysis.\n\nCreate a flow log named **fl-vnet-web** for **vnet-web** that writes to **stflowlogsweu01**, keeps the logs for **30 days**, and sends them to traffic analytics in **law-netops** with a processing interval of **10 minutes**.",
+      "checks": [
+        {
+          "label": "fl-vnet-web is a virtual network flow log for vnet-web",
+          "resource": "flowLog",
+          "where": {
+            "name": "fl-vnet-web",
+            "props.targetType": "Virtual network",
+            "props.target": "vnet-web",
+            "props.enabled": true
+          }
+        },
+        {
+          "label": "Logs go to stflowlogsweu01 and are kept for 30 days",
+          "resource": "flowLog",
+          "where": {
+            "name": "fl-vnet-web",
+            "props.storageAccount": "stflowlogsweu01",
+            "props.retentionDays": 30
+          }
+        },
+        {
+          "label": "Traffic analytics in law-netops every 10 minutes",
+          "resource": "flowLog",
+          "where": {
+            "name": "fl-vnet-web",
+            "props.trafficAnalytics": true,
+            "props.workspace": "law-netops",
+            "props.interval": "10"
+          }
+        }
+      ],
+      "solution": "**Portal**\n1. **Network Watcher** > **Logs** > **Flow logs** > **+ Create**: flow log type **Virtual network**, **+ Select target resource** > **Virtual network** > **vnet-web**, storage account **stflowlogsweu01**, retention **30** days, flow log name `fl-vnet-web`.\n2. **Analytics** tab: **Enable traffic analytics**, processing interval **Every 10 mins**, workspace **law-netops**. **Review + create**.\n\nNew **NSG flow logs** cannot be created since 30 June 2025 (they retire on 30 September 2027); **virtual network flow logs** replace them and also capture traffic that no NSG evaluates. The storage account must be in the **same region** as the VNet. Traffic analytics processes the raw logs into the Log Analytics workspace every 10 or 60 minutes. In Azure the flow log resource is created under the Network Watcher in **NetworkWatcherRG**.\n\n**Azure CLI**\n\n```bash\naz network watcher flow-log create --resource-group rg-hybrid --location westeurope \\\n  --name fl-vnet-web --vnet vnet-web --storage-account stflowlogsweu01 --retention 30 \\\n  --traffic-analytics true --workspace law-netops --interval 10\n```",
+      "cli": [
+        "az network watcher flow-log create --resource-group rg-hybrid --location westeurope --name fl-vnet-web --vnet vnet-web --storage-account stflowlogsweu01 --retention 30 --traffic-analytics true --workspace law-netops --interval 10"
+      ]
+    }
+  ]
+}

@@ -6,7 +6,7 @@
   const T = E.TYPES;
   const locName = k => (E.LOCATIONS.find(l => l[0] === k) || [k, k])[1];
   const CATS = ['Compute', 'Containers', 'Networking', 'Storage', 'Databases', 'Security', 'Identity', 'Monitoring', 'Management'];
-  const ICON = { storage: '🗄️', vnet: '🔗', shield: '🛡️', ip: '🌐', route: '🧭', nat: '↗️', lb: '⚖️', bastion: '🏰', dns: '📇', vm: '🖥️', avset: '🧩', vmss: '🖥️', plan: '📋', web: '🌍', container: '📦', registry: '📦', app: '🧱', key: '🔑', identity: '🪪', logs: '📈', bell: '🔔', vault: '🧰', sql: '🛢️', cosmos: '🪐', globe: '🌐', money: '💰' };
+  const ICON = { storage: '🗄️', vnet: '🔗', shield: '🛡️', ip: '🌐', route: '🧭', nat: '↗️', lb: '⚖️', bastion: '🏰', dns: '📇', vm: '🖥️', avset: '🧩', vmss: '🖥️', plan: '📋', web: '🌍', container: '📦', registry: '📦', app: '🧱', key: '🔑', identity: '🪪', logs: '📈', bell: '🔔', vault: '🧰', sql: '🛢️', cosmos: '🪐', globe: '🌐', money: '💰', pe: '🔒', snapshot: '📸', gateway: '🚪', lgw: '🏢', conn: '🔌', flowlog: '🌊' };
   const icon = t => ICON[(T[t] || {}).icon] || '▫️';
 
   async function run(root, attemptId) {
@@ -79,7 +79,7 @@
         item('🖥️', 'Virtual machines', { v: 'list', type: 'vm' }), item('🔗', 'Virtual networks', { v: 'list', type: 'vnet' }), item('🗄️', 'Storage accounts', { v: 'list', type: 'storageAccount' }), item('🌍', 'App Services', { v: 'list', type: 'webApp' }),
         h('div', { class: 'p-side-sep' }),
         item('🪪', 'Microsoft Entra ID', { v: 'entra' }), item('🔑', 'Subscriptions', { v: 'sub' }), item('🏢', 'Management groups', { v: 'mgs' }),
-        item('📜', 'Policy', { v: 'policy' }), item('📈', 'Monitor', { v: 'list', cat: 'Monitoring' }), item('💰', 'Cost Management', { v: 'list', type: 'budget' }), item('🕘', 'Activity log', { v: 'activity' })].filter(Boolean));
+        item('📜', 'Policy', { v: 'policy' }), item('📈', 'Monitor', { v: 'list', cat: 'Monitoring' }), item('🔭', 'Network Watcher', { v: 'netwatcher' }), item('💰', 'Cost Management', { v: 'list', type: 'budget' }), item('🕘', 'Activity log', { v: 'activity' })].filter(Boolean));
     }
 
     // ---------- navigation ----------
@@ -101,7 +101,7 @@
         case 'home': return 'Home'; case 'create': return v.type ? `Create ${T[v.type].label.toLowerCase()}` : 'Create a resource';
         case 'list': return v.type ? T[v.type].plural : v.cat || 'All resources'; case 'rgs': return 'Resource groups'; case 'rg': return v.name; case 'res': return v.name;
         case 'entra': return 'Microsoft Entra ID'; case 'user': return v.upn.split('@')[0]; case 'group': return v.name; case 'sub': return env.subscription.name;
-        case 'policy': return 'Policy'; case 'activity': return 'Activity log'; case 'mgs': return 'Management groups'; case 'mg': return v.name; case 'search': return `Search “${v.q}”`;
+        case 'policy': return 'Policy'; case 'netwatcher': return 'Network Watcher'; case 'activity': return 'Activity log'; case 'mgs': return 'Management groups'; case 'mg': return v.name; case 'search': return `Search “${v.q}”`;
         default: return v.v;
       }
     }
@@ -342,6 +342,31 @@
         if (tab === 'definitions') blade.append(table(['Name', 'Effect', 'Description', ''], E.POLICIES.map(p => h('tr', {}, h('td', {}, p.name), h('td', {}, p.effect), h('td', { class: 'small' }, p.desc), h('td', {}, a('Assign', () => assignPolicyDlg(null, p.id)))))));
         if (tab === 'compliance') blade.append(table(['Assignment', 'Non-compliant resources'], E.compliance(env).map(c => h('tr', {}, h('td', {}, c.assignment), h('td', {}, c.nonCompliant.length ? c.nonCompliant.join(', ') : h('span', { class: 'ok' }, 'Compliant'))))), h('p', { class: 'p-help' }, 'Compliance is evaluated immediately in the lab (in Azure it can take up to 30 minutes after an assignment).'));
       },
+      netwatcher(v) {
+        const tab = v.tab || 'ipflow';
+        const tabs = tabBar(['ipflow', 'IP flow verify'], ['flowlogs', 'Flow logs']);
+        blade.append(titleBar('Network Watcher', 'Network diagnostic and monitoring tools'), tabs.el(tab, t => go({ ...v, tab: t }, false)));
+        if (tab === 'ipflow') {
+          const vms = env.resources.filter(r => r.type === 'vm');
+          const fields = [{ k: 'vm', label: 'Virtual machine', kind: 'select', options: vms.map(x => x.name), labels: Object.fromEntries(vms.map(x => [x.name, `${x.name} (${x.resourceGroup}) – ${x.props.privateIp || ''}`])) },
+            { k: 'protocol', label: 'Protocol', kind: 'select', options: ['TCP', 'UDP'], def: 'TCP' }, { k: 'direction', label: 'Direction', kind: 'select', options: ['Inbound', 'Outbound'], def: 'Inbound' },
+            { k: 'localPort', label: 'Local port', kind: 'text', def: '80' }, { k: 'remoteIp', label: 'Remote IP address', kind: 'text', def: '' }, { k: 'remotePort', label: 'Remote port', kind: 'text', def: '60000' }];
+          const vals = { vm: (vms[0] || {}).name || '', protocol: 'TCP', direction: 'Inbound', localPort: '80', remoteIp: '', remotePort: '60000' };
+          const f = form(fields, vals);
+          const out = h('div', { class: 'p-card' });
+          blade.append(h('div', { class: 'p-card' }, h('p', { class: 'p-help' }, 'IP flow verify checks whether a packet is allowed or denied to or from a virtual machine, and names the security rule that made the decision.'), f.el,
+            cmd('Check', () => {
+              const vm = vms.find(x => x.name === vals.vm);
+              const r = E.ipFlowVerify(env, { vm: vals.vm, rg: vm && vm.resourceGroup, direction: vals.direction, protocol: vals.protocol, local: `${(vm && vm.props.privateIp) || ''}:${vals.localPort}`, remote: `${vals.remoteIp}:${vals.remotePort}` });
+              out.innerHTML = '';
+              if (!r.ok) { out.append(h('p', { class: 'error' }, r.error)); return; }
+              out.append(props([['Access', h('span', { class: r.access === 'Allow' ? 'ok' : 'bad' }, r.access)], ['Network security group', r.nsg || '—'], ['Security rule', r.ruleName]]));
+            }, 'primary')), out);
+        }
+        if (tab === 'flowlogs') {
+          blade.append(h('div', { class: 'p-actions-row' }, cmd('+ Create', () => go({ v: 'create', type: 'flowLog' }), 'primary')), resourceTable(env.resources.filter(r => r.type === 'flowLog')));
+        }
+      },
       activity() {
         blade.append(titleBar('Activity log', 'Operations performed in this lab'), table(['#', 'Operation', 'Resource', 'Status', 'Details'], env.activity.map(x => h('tr', {}, h('td', {}, x.n), h('td', {}, x.op), h('td', {}, x.target), h('td', { class: x.ok ? 'ok' : 'bad' }, x.ok ? 'Succeeded' : 'Failed'), h('td', { class: 'small' }, x.detail)))));
       },
@@ -506,7 +531,7 @@
         const cols = c.fields.slice(0, 6);
         right.append(h('div', { class: 'p-actions-row' }, cmd(`+ Add ${c.singular}`, () => childDialog(r, ck, null), 'primary')),
           table([...cols.map(x => x.label.replace(/\s*\(.*\)$/, '')), ''], r.props[ck].map(item => h('tr', {}, ...cols.map(x => h('td', { class: 'small' }, Array.isArray(item[x.k]) ? item[x.k].join(', ') : typeof item[x.k] === 'boolean' ? (item[x.k] ? 'Yes' : 'No') : String(item[x.k] ?? ''))),
-            h('td', {}, a('Edit', () => childDialog(r, ck, item)), ' · ', a('Delete', async () => { if (await confirm('Delete', `Delete ${c.singular} ${item[c.key]}?`, 'Delete', true)) result(E.removeChild(env, r.type, r.name, r.resourceGroup, ck, item[c.key]), 'Deleted'); }))))));
+            h('td', {}, ...(c.actions || []).flatMap(act => [a(act.label, () => result(E.childAction(env, r.type, r.name, r.resourceGroup, ck, item[c.key], act.id), `${act.label}: done`)), ' · ']), a('Edit', () => childDialog(r, ck, item)), ' · ', a('Delete', async () => { if (await confirm('Delete', `Delete ${c.singular} ${item[c.key]}?`, 'Delete', true)) result(E.removeChild(env, r.type, r.name, r.resourceGroup, ck, item[c.key]), 'Deleted'); }))))));
         if (r.type === 'nsg' && ck === 'rules') right.append(h('details', { class: 'p-card' }, h('summary', {}, 'Default security rules'), table(['Priority', 'Name', 'Direction', 'Source', 'Destination', 'Action'], [
           ['65000', 'AllowVnetInBound', 'Inbound', 'VirtualNetwork', 'VirtualNetwork', 'Allow'], ['65001', 'AllowAzureLoadBalancerInBound', 'Inbound', 'AzureLoadBalancer', 'Any', 'Allow'], ['65500', 'DenyAllInBound', 'Inbound', 'Any', 'Any', 'Deny'],
           ['65000', 'AllowVnetOutBound', 'Outbound', 'VirtualNetwork', 'VirtualNetwork', 'Allow'], ['65001', 'AllowInternetOutBound', 'Outbound', 'Any', 'Internet', 'Allow'], ['65500', 'DenyAllOutBound', 'Outbound', 'Any', 'Any', 'Deny']].map(x => h('tr', {}, ...x.map(y => h('td', { class: 'small' }, y)))))));
@@ -514,7 +539,7 @@
     }
     function childDialog(r, ck, item) {
       const c = T[r.type].children[ck];
-      const fields = item ? c.fields.filter(f => f.k !== c.key) : c.fields;
+      const fields = (item ? c.fields.filter(f => f.k !== c.key) : c.fields).filter(f => !f.readOnly);
       const vals = item ? E.clone(item) : defaults(c.fields);
       formDialog(item ? `Edit ${c.singular} ${item[c.key]}` : `Add ${c.singular}`, fields, vals, x => {
         const res = item ? E.updateChild(env, r.type, r.name, r.resourceGroup, ck, item[c.key], x) : E.addChild(env, r.type, r.name, r.resourceGroup, ck, x);
