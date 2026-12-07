@@ -1,0 +1,138 @@
+{
+  "id": "az104-lab-01",
+  "cert": "az104",
+  "title": "Lab 1: Govern the Finance environment (Microsoft Entra ID, RBAC, Policy, tags and locks)",
+  "level": "Beginner",
+  "durationMin": 45,
+  "tenant": "contoso.onmicrosoft.com",
+  "tenantName": "Contoso",
+  "subscriptionName": "Contoso Production",
+  "description": "Contoso is onboarding its Finance department to Azure. The resource group **rg-finance-prod** (West Europe) already contains the reporting storage account **stfinancerpt01**, and the Microsoft Entra tenant **contoso.onmicrosoft.com** already contains several Finance users and the **IT-Admins** group.\n\nYou are the Azure administrator. Complete the tasks in order: each task builds on the previous one. You can use the Azure portal or Cloud Shell (Bash, Azure CLI).\n\n**Existing environment**\n\n| Item | Details |\n|---|---|\n| Resource group | rg-finance-prod (West Europe), rg-shared (West Europe) |\n| Storage account | stfinancerpt01 in rg-finance-prod, tag `Owner=Finance` |\n| Users | Ingrid Dahl, Lars Berg (Finance), Ola Nygaard (Finance, account disabled), Mia Holm (IT), guest erik.auditor@fabrikam.com (Finance) |\n| Groups | IT-Admins (assigned membership, contains Mia Holm) |\n\n> Dynamic membership groups require a Microsoft Entra ID P1 (or higher) licence. The lab tenant is licensed.",
+  "initialState": {
+    "resourceGroups": [
+      { "name": "rg-finance-prod", "location": "westeurope", "tags": {} },
+      { "name": "rg-shared", "location": "westeurope", "tags": {} }
+    ],
+    "resources": [
+      { "type": "storageAccount", "name": "stfinancerpt01", "resourceGroup": "rg-finance-prod", "location": "westeurope", "tags": { "Owner": "Finance" }, "props": { "sku": "Standard_LRS" } }
+    ],
+    "users": [
+      { "upn": "ingrid.dahl@contoso.onmicrosoft.com", "displayName": "Ingrid Dahl", "department": "Finance", "jobTitle": "Financial Controller", "usageLocation": "NO" },
+      { "upn": "lars.berg@contoso.onmicrosoft.com", "displayName": "Lars Berg", "department": "Finance", "jobTitle": "Accountant", "usageLocation": "NO" },
+      { "upn": "ola.nygaard@contoso.onmicrosoft.com", "displayName": "Ola Nygaard", "department": "Finance", "jobTitle": "Accountant", "usageLocation": "NO", "accountEnabled": false },
+      { "upn": "mia.holm@contoso.onmicrosoft.com", "displayName": "Mia Holm", "department": "IT", "jobTitle": "Cloud Engineer", "usageLocation": "NO" },
+      { "upn": "erik.auditor_fabrikam.com#EXT#@contoso.onmicrosoft.com", "mail": "erik.auditor@fabrikam.com", "displayName": "Erik (Fabrikam auditor)", "department": "Finance", "userType": "Guest" }
+    ],
+    "groups": [
+      { "name": "IT-Admins", "type": "Security", "membership": "Assigned", "members": ["mia.holm@contoso.onmicrosoft.com"], "description": "Cloud platform team" }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "t1",
+      "title": "Create a Finance user",
+      "text": "You need to create a cloud-only user account for a new employee.\n\n- Display name: **Nora Lie**\n- User principal name: **nora.lie@contoso.onmicrosoft.com**\n- Job title: **Financial Analyst**\n- Department: **Finance**\n- Usage location: **NO** (Norway)\n\nThe account must be enabled.",
+      "checks": [
+        { "label": "User nora.lie@contoso.onmicrosoft.com exists and is enabled", "collection": "users", "where": { "upn": "nora.lie@contoso.onmicrosoft.com", "accountEnabled": true } },
+        { "label": "Department is Finance", "collection": "users", "where": { "upn": "nora.lie@contoso.onmicrosoft.com", "department": "Finance" } },
+        { "label": "Job title is Financial Analyst", "collection": "users", "where": { "upn": "nora.lie@contoso.onmicrosoft.com", "jobTitle": "Financial Analyst" } },
+        { "label": "Usage location is NO", "collection": "users", "where": { "upn": "nora.lie@contoso.onmicrosoft.com", "usageLocation": "NO" } }
+      ],
+      "solution": "**Portal**\n1. Open **Microsoft Entra ID** > **Users** > **+ New user** > **Create new user**.\n2. User principal name: `nora.lie` (domain contoso.onmicrosoft.com), Display name: `Nora Lie`, keep **Account enabled** selected.\n3. On the **Properties** tab set Job title `Financial Analyst`, Department `Finance`, Usage location `Norway (NO)`.\n4. **Review + create** > **Create**.\n\n**Azure CLI**\n\n`az ad user create` only sets the basic identity properties, so set department, job title and usage location with a Microsoft Graph call through `az rest`:\n\n```bash\naz ad user create --display-name \"Nora Lie\" \\\n  --user-principal-name nora.lie@contoso.onmicrosoft.com \\\n  --password \"<initial-password>\" --force-change-password-next-sign-in true\n\naz rest --method PATCH \\\n  --url https://graph.microsoft.com/v1.0/users/nora.lie@contoso.onmicrosoft.com \\\n  --body '{\"department\":\"Finance\",\"jobTitle\":\"Financial Analyst\",\"usageLocation\":\"NO\"}'\n```\n\nThe usage location is also required before you can assign licences to the user.",
+      "cli": [
+        "az ad user create --display-name \"Nora Lie\" --user-principal-name nora.lie@contoso.onmicrosoft.com --password \"<initial-password>\" --force-change-password-next-sign-in true",
+        "az rest --method PATCH --url https://graph.microsoft.com/v1.0/users/nora.lie@contoso.onmicrosoft.com --body '{\"department\":\"Finance\",\"jobTitle\":\"Financial Analyst\",\"usageLocation\":\"NO\"}'"
+      ]
+    },
+    {
+      "id": "t2",
+      "title": "Create a dynamic security group",
+      "text": "You need to create a security group named **Finance-Users** whose membership is maintained automatically.\n\nThe group must contain every user whose department is **Finance**, but only if the account is **enabled** and the user is a **member** of the tenant (guest users must be excluded).\n\nYou must not add members manually.",
+      "checks": [
+        { "label": "Finance-Users is a security group with Dynamic User membership", "collection": "groups", "where": { "name": "Finance-Users", "type": "Security", "membership": "Dynamic User" } },
+        { "label": "Nora Lie, Ingrid Dahl and Lars Berg are members", "collection": "groups", "where": { "name": "Finance-Users", "members": { "$containsAll": ["nora.lie@contoso.onmicrosoft.com", "ingrid.dahl@contoso.onmicrosoft.com", "lars.berg@contoso.onmicrosoft.com"] } } },
+        { "label": "The disabled account (Ola Nygaard) is not a member", "collection": "groupMembers", "group": "Finance-Users", "where": { "member": "ola.nygaard@contoso.onmicrosoft.com" }, "absent": true },
+        { "label": "The guest user is not a member", "collection": "groupMembers", "group": "Finance-Users", "where": { "member": { "$regex": "#EXT#" } }, "absent": true },
+        { "label": "IT users are not members", "collection": "groupMembers", "group": "Finance-Users", "where": { "member": "mia.holm@contoso.onmicrosoft.com" }, "absent": true }
+      ],
+      "solution": "**Portal**\n1. **Microsoft Entra ID** > **Groups** > **+ New group**.\n2. Group type **Security**, Group name `Finance-Users`, Membership type **Dynamic User**.\n3. Select **Add dynamic query** and enter the rule (or use the rule builder):\n\n```\n(user.department -eq \"Finance\") -and (user.accountEnabled -eq true) -and (user.userType -eq \"Member\")\n```\n\n4. **Save** > **Create**. Membership is evaluated automatically; you cannot add members manually to a dynamic group.\n\n**Azure CLI**\n\n`az ad group create` cannot create dynamic groups, so call Microsoft Graph:\n\n```bash\naz rest --method POST --url https://graph.microsoft.com/v1.0/groups --body '{\n  \"displayName\": \"Finance-Users\",\n  \"mailEnabled\": false, \"mailNickname\": \"finance-users\", \"securityEnabled\": true,\n  \"groupTypes\": [\"DynamicMembership\"],\n  \"membershipRule\": \"(user.department -eq \\\"Finance\\\") -and (user.accountEnabled -eq true) -and (user.userType -eq \\\"Member\\\")\",\n  \"membershipRuleProcessingState\": \"On\"\n}'\n```\n\nWithout the `accountEnabled` clause Ola Nygaard (disabled) would be included; without the `userType` clause the Fabrikam guest would be included.",
+      "cli": [
+        "az rest --method POST --url https://graph.microsoft.com/v1.0/groups --body '{\"displayName\":\"Finance-Users\",\"mailEnabled\":false,\"mailNickname\":\"finance-users\",\"securityEnabled\":true,\"groupTypes\":[\"DynamicMembership\"],\"membershipRule\":\"(user.department -eq \\\"Finance\\\") -and (user.accountEnabled -eq true) -and (user.userType -eq \\\"Member\\\")\",\"membershipRuleProcessingState\":\"On\"}'"
+      ]
+    },
+    {
+      "id": "t3",
+      "title": "Grant access with Azure RBAC",
+      "text": "You need to configure access to the **rg-finance-prod** resource group:\n\n1. Members of **Finance-Users** must be able to view all resources in rg-finance-prod, but must not be able to make any changes.\n2. Members of **IT-Admins** must be able to grant other users and groups access to rg-finance-prod. They must not be able to create, modify or delete resources.\n\nAssign the roles at the **resource group** scope and follow the principle of least privilege.",
+      "checks": [
+        { "label": "Finance-Users has Reader on rg-finance-prod", "collection": "roleAssignments", "where": { "principal": "Finance-Users", "role": "Reader", "scope": "rg:rg-finance-prod" } },
+        { "label": "IT-Admins has Role Based Access Control Administrator on rg-finance-prod", "collection": "roleAssignments", "where": { "principal": "IT-Admins", "role": "Role Based Access Control Administrator", "scope": "rg:rg-finance-prod" } },
+        { "label": "No broader role (Owner/Contributor/User Access Administrator) was given to these groups", "collection": "roleAssignments", "where": { "principal": { "$in": ["Finance-Users", "IT-Admins"] }, "role": { "$in": ["Owner", "Contributor", "User Access Administrator"] } }, "absent": true },
+        { "label": "Nora Lie effectively has Reader on the storage account (inherited via Finance-Users)", "collection": "effectiveRole", "principal": "nora.lie@contoso.onmicrosoft.com", "scope": "res:storageAccount:rg-finance-prod:stfinancerpt01", "where": { "role": "Reader" } }
+      ],
+      "solution": "**Portal**\n1. Open **Resource groups** > **rg-finance-prod** > **Access control (IAM)** > **+ Add** > **Add role assignment**.\n2. Role **Reader** > **Members**: select the group **Finance-Users** > **Review + assign**.\n3. Repeat: role **Role Based Access Control Administrator**, member **IT-Admins**. (On the **Conditions** tab you can optionally restrict which roles they may assign.)\n\n*Reader* is view-only. *Role Based Access Control Administrator* can only manage role assignments, which is less privilege than *User Access Administrator* (which can also manage access in other ways) and much less than *Owner*.\n\n**Azure CLI**\n\n```bash\naz role assignment create --assignee-object-id $(az ad group show -g Finance-Users --query id -o tsv) \\\n  --assignee-principal-type Group --role Reader --resource-group rg-finance-prod\n\naz role assignment create --assignee-object-id $(az ad group show -g IT-Admins --query id -o tsv) \\\n  --assignee-principal-type Group --role \"Role Based Access Control Administrator\" --resource-group rg-finance-prod\n```\n\nIn real Azure a group is identified by its object ID. The simulated Cloud Shell does not run `$( … )` substitutions, but accepts the group name: `--assignee Finance-Users`.",
+      "cli": [
+        "az role assignment create --assignee Finance-Users --role Reader --resource-group rg-finance-prod",
+        "az role assignment create --assignee IT-Admins --role \"Role Based Access Control Administrator\" --resource-group rg-finance-prod"
+      ]
+    },
+    {
+      "id": "t4",
+      "title": "Apply cost allocation tags",
+      "text": "Finance needs to allocate costs. You need to:\n\n1. Add the tags **CostCenter = FIN-4410** and **Environment = Production** to the resource group **rg-finance-prod**.\n2. Add the same two tags to the storage account **stfinancerpt01**.\n\nExisting tags on the storage account must be preserved.",
+      "checks": [
+        { "label": "rg-finance-prod has CostCenter=FIN-4410", "collection": "resourceGroups", "where": { "name": "rg-finance-prod", "tags.CostCenter": "FIN-4410" } },
+        { "label": "rg-finance-prod has Environment=Production", "collection": "resourceGroups", "where": { "name": "rg-finance-prod", "tags.Environment": "Production" } },
+        { "label": "stfinancerpt01 has CostCenter=FIN-4410 and Environment=Production", "resource": "storageAccount", "where": { "name": "stfinancerpt01", "tags.CostCenter": "FIN-4410", "tags.Environment": "Production" } },
+        { "label": "stfinancerpt01 still has its Owner=Finance tag", "resource": "storageAccount", "where": { "name": "stfinancerpt01", "tags.Owner": "Finance" } }
+      ],
+      "solution": "**Portal**\n1. **Resource groups** > **rg-finance-prod** > **Tags**: add `CostCenter` = `FIN-4410` and `Environment` = `Production` > **Apply**.\n2. **Storage accounts** > **stfinancerpt01** > **Tags**: add the same two tags next to the existing `Owner` tag > **Apply**.\n\nTags are **not inherited**: tagging the resource group does not tag the resources in it (you could use the *Inherit a tag from the resource group* policy for that).\n\n**Azure CLI**\n\n```bash\naz group update --name rg-finance-prod --set tags.CostCenter=FIN-4410 tags.Environment=Production\n\n# --is-incremental merges with the existing tags instead of replacing them\naz resource tag --resource-group rg-finance-prod --name stfinancerpt01 \\\n  --resource-type Microsoft.Storage/storageAccounts \\\n  --tags CostCenter=FIN-4410 Environment=Production --is-incremental\n```\n\nAlternative: `az tag update --resource-id <id> --operation Merge --tags CostCenter=FIN-4410 Environment=Production`.",
+      "cli": [
+        "az group update --name rg-finance-prod --set tags.CostCenter=FIN-4410 tags.Environment=Production",
+        "az resource tag --resource-group rg-finance-prod --name stfinancerpt01 --resource-type Microsoft.Storage/storageAccounts --tags CostCenter=FIN-4410 Environment=Production --is-incremental"
+      ]
+    },
+    {
+      "id": "t5",
+      "title": "Enforce governance with Azure Policy",
+      "text": "You need to assign Azure Policy at the scope of **rg-finance-prod** to meet the following requirements:\n\n1. New resources in rg-finance-prod that do **not** have a **CostCenter** tag must be **denied**.\n2. Resources in rg-finance-prod can be deployed only to **West Europe** or **North Europe**.\n\nUse built-in policy definitions. Both assignments must be enforced.",
+      "checks": [
+        { "label": "A deny policy requiring the CostCenter tag is assigned to rg-finance-prod", "collection": "policyAssignments", "where": { "policy": { "$in": ["require-tag", "require-tag-value"] }, "scope": "rg:rg-finance-prod", "params.tagName": "CostCenter", "enforcement": "Default" } },
+        { "label": "Allowed locations (westeurope, northeurope) is assigned to rg-finance-prod", "collection": "policyAssignments", "where": { "policy": "allowed-locations", "scope": "rg:rg-finance-prod", "params.listOfAllowedLocations": { "$sameSet": ["westeurope", "northeurope"] }, "enforcement": "Default" } }
+      ],
+      "solution": "**Portal**\n1. Open **Policy** > **Assignments** > **Assign policy**.\n2. Scope: your subscription / **rg-finance-prod**. Policy definition: **Require a tag on resources**. On **Parameters** set Tag Name `CostCenter`. Keep **Policy enforcement** = *Enabled* > **Review + create** > **Create**.\n3. Assign policy again: scope **rg-finance-prod**, definition **Allowed locations**, parameter **Allowed locations** = *West Europe*, *North Europe* > **Create**.\n\nNotes:\n- *Require a tag on resources* uses the **Deny** effect and does not apply to resource groups; use *Require a tag on resource groups* for those.\n- *Allowed locations* does not apply to resource groups or global resources; *Allowed locations for resource groups* controls where resource groups can be created.\n- Existing non-compliant resources are not deleted; they are reported as non-compliant.\n\n**Azure CLI** (built-in definition IDs)\n\n```bash\naz policy assignment create --name require-costcenter-tag \\\n  --policy 871b6d14-10aa-478d-b590-94f262ecfa99 --resource-group rg-finance-prod \\\n  --params '{\"tagName\":{\"value\":\"CostCenter\"}}'\n\naz policy assignment create --name allowed-locations-finance \\\n  --policy e56962a6-4747-49cd-b67b-bf8b01975c4c --resource-group rg-finance-prod \\\n  --params '{\"listOfAllowedLocations\":{\"value\":[\"westeurope\",\"northeurope\"]}}'\n```",
+      "cli": [
+        "az policy assignment create --name require-costcenter-tag --policy 871b6d14-10aa-478d-b590-94f262ecfa99 --resource-group rg-finance-prod --params '{\"tagName\":{\"value\":\"CostCenter\"}}'",
+        "az policy assignment create --name allowed-locations-finance --policy e56962a6-4747-49cd-b67b-bf8b01975c4c --resource-group rg-finance-prod --params '{\"listOfAllowedLocations\":{\"value\":[\"westeurope\",\"northeurope\"]}}'"
+      ]
+    },
+    {
+      "id": "t6",
+      "title": "Protect the resource group with a lock",
+      "text": "You need to prevent anyone, including owners, from accidentally deleting **rg-finance-prod** or any resource in it. Users must still be able to modify existing resources and create new ones.\n\nName the lock **lock-finance-nodelete**.",
+      "checks": [
+        { "label": "A CanNotDelete (Delete) lock named lock-finance-nodelete exists on rg-finance-prod", "collection": "locks", "where": { "name": "lock-finance-nodelete", "level": "CanNotDelete", "scope": "rg:rg-finance-prod" } },
+        { "label": "No ReadOnly lock blocks changes in rg-finance-prod", "collection": "locks", "where": { "level": "ReadOnly", "scope": { "$regex": "rg-finance-prod" } }, "absent": true }
+      ],
+      "solution": "**Portal**\n1. **Resource groups** > **rg-finance-prod** > **Settings** > **Locks** > **+ Add**.\n2. Lock name `lock-finance-nodelete`, Lock type **Delete** (CanNotDelete) > **OK**.\n\nA lock on a resource group is inherited by all resources in it. A **Delete** lock still allows reads and updates; a **Read-only** lock would also block changes (and some POST operations such as listing storage keys). Locks apply to every user regardless of RBAC role; an Owner must remove the lock before deleting.\n\n**Azure CLI**\n\n```bash\naz lock create --name lock-finance-nodelete --lock-type CanNotDelete --resource-group rg-finance-prod\n```",
+      "cli": [
+        "az lock create --name lock-finance-nodelete --lock-type CanNotDelete --resource-group rg-finance-prod"
+      ]
+    },
+    {
+      "id": "t7",
+      "title": "Deploy a compliant storage account",
+      "text": "Finance needs an archive storage account. You need to create a storage account that meets the following requirements:\n\n- Name: **stfinarchive2612**\n- Resource group: **rg-finance-prod**\n- Region: **North Europe**\n- Performance: **Standard**, redundancy: **Locally-redundant storage (LRS)**\n- Tags: **CostCenter = FIN-4410** and **Environment = Production**\n\nThe deployment must comply with the policies you assigned earlier.",
+      "checks": [
+        { "label": "stfinarchive2612 exists in rg-finance-prod in North Europe", "resource": "storageAccount", "where": { "name": "stfinarchive2612", "resourceGroup": "rg-finance-prod", "location": "northeurope" } },
+        { "label": "Standard LRS redundancy", "resource": "storageAccount", "where": { "name": "stfinarchive2612", "props.sku": "Standard_LRS" } },
+        { "label": "Tagged CostCenter=FIN-4410 and Environment=Production", "resource": "storageAccount", "where": { "name": "stfinarchive2612", "tags.CostCenter": "FIN-4410", "tags.Environment": "Production" } },
+        { "label": "The policy assignments are still in place", "collection": "policyAssignments", "where": { "scope": "rg:rg-finance-prod" }, "count": { "$gte": 2 } }
+      ],
+      "solution": "**Portal**\n1. **Storage accounts** > **+ Create**. Resource group **rg-finance-prod**, name `stfinarchive2612`, region **North Europe**, performance **Standard**, redundancy **Locally-redundant storage (LRS)**.\n2. On the **Tags** tab add `CostCenter` = `FIN-4410` and `Environment` = `Production`.\n3. **Review + create** > **Create**.\n\nIf you omit the CostCenter tag the deployment fails with *RequestDisallowedByPolicy* (require-tag policy); if you choose a region other than West/North Europe it is denied by the allowed-locations policy. Do not remove or disable the policies to make the deployment work.\n\n**Azure CLI**\n\n```bash\naz storage account create --name stfinarchive2612 --resource-group rg-finance-prod \\\n  --location northeurope --sku Standard_LRS --kind StorageV2 \\\n  --tags CostCenter=FIN-4410 Environment=Production\n```",
+      "cli": [
+        "az storage account create --name stfinarchive2612 --resource-group rg-finance-prod --location northeurope --sku Standard_LRS --kind StorageV2 --tags CostCenter=FIN-4410 Environment=Production"
+      ]
+    }
+  ]
+}

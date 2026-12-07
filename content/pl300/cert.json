@@ -1,0 +1,17 @@
+{
+  "id": "pl300",
+  "code": "PL-300",
+  "name": "Microsoft Power BI Data Analyst",
+  "track": "Data & AI",
+  "durationMin": 100,
+  "passingScore": 700,
+  "outlineDate": "2026-04-20",
+  "description": "Prepare, model, visualize and secure data with Power BI and Microsoft Fabric.",
+  "order": 10,
+  "domains": [
+    { "key": "prepare", "name": "Prepare the data", "weight": "25–30%" },
+    { "key": "model", "name": "Model the data", "weight": "25–30%" },
+    { "key": "visualize", "name": "Visualize and analyze the data", "weight": "25–30%" },
+    { "key": "manage", "name": "Manage and secure Power BI", "weight": "15–20%" }
+  ]
+}

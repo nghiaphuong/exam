@@ -1,0 +1,18 @@
+{
+  "id": "az104",
+  "code": "AZ-104",
+  "name": "Microsoft Azure Administrator",
+  "track": "Azure",
+  "durationMin": 100,
+  "passingScore": 700,
+  "outlineDate": "2026-04-17",
+  "description": "Manage identities, governance, storage, compute, networking and monitoring in Microsoft Azure.",
+  "order": 20,
+  "domains": [
+    { "key": "identity", "name": "Manage Azure identities and governance", "weight": "20–25%" },
+    { "key": "storage", "name": "Implement and manage storage", "weight": "15–20%" },
+    { "key": "compute", "name": "Deploy and manage Azure compute resources", "weight": "20–25%" },
+    { "key": "network", "name": "Implement and manage virtual networking", "weight": "15–20%" },
+    { "key": "monitor", "name": "Monitor and maintain Azure resources", "weight": "10–15%" }
+  ]
+}

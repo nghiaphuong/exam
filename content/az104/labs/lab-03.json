@@ -1,0 +1,144 @@
+{
+  "id": "az104-lab-03",
+  "cert": "az104",
+  "title": "Lab 3: Deploy the invoicing platform (storage, VMs, scale sets and App Service)",
+  "level": "Intermediate",
+  "durationMin": 60,
+  "tenant": "contoso.onmicrosoft.com",
+  "subscriptionName": "Contoso Production",
+  "description": "Contoso is moving its invoicing platform to Azure in **Sweden Central**. The resource group **rg-invoicing** and the virtual network **vnet-invoicing** already exist.\n\nYou must deploy the storage, the processing virtual machines and the customer-facing web application. Complete the tasks in order.\n\n**Existing environment**\n\n| Item | Details |\n|---|---|\n| Resource group | rg-invoicing (Sweden Central) |\n| vnet-invoicing | 10.30.0.0/16 |\n| Subnet snet-vm | 10.30.1.0/24, for virtual machines |\n| Subnet snet-vmss | 10.30.2.0/24, for the scale set |\n\nCreate every resource in **rg-invoicing** and in **Sweden Central** unless a task says otherwise. Do not assign public IP addresses to virtual machines.",
+  "initialState": {
+    "resourceGroups": [
+      { "name": "rg-invoicing", "location": "swedencentral", "tags": { "Workload": "Invoicing" } }
+    ],
+    "resources": [
+      { "type": "vnet", "name": "vnet-invoicing", "resourceGroup": "rg-invoicing", "location": "swedencentral", "props": { "addressSpace": ["10.30.0.0/16"], "subnets": [ { "name": "snet-vm", "prefix": "10.30.1.0/24" }, { "name": "snet-vmss", "prefix": "10.30.2.0/24" } ] } }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "t1",
+      "title": "Create the invoice storage account",
+      "text": "You need to create a storage account named **stinvoicing2612** that meets the following requirements:\n\n- General-purpose v2, **Standard** performance\n- Data must remain available if a single **availability zone** in Sweden Central fails, and must **not** be replicated to another region\n- The default access tier must be **Cool** (invoices are rarely read after the first week)\n- **Anonymous (public) blob access** must not be possible\n- Only HTTPS requests with **TLS 1.2** or later are accepted",
+      "checks": [
+        { "label": "stinvoicing2612 exists in Sweden Central (StorageV2)", "resource": "storageAccount", "where": { "name": "stinvoicing2612", "location": "swedencentral", "props.kind": "StorageV2" } },
+        { "label": "Redundancy is zone-redundant without geo-replication (Standard_ZRS)", "resource": "storageAccount", "where": { "name": "stinvoicing2612", "props.sku": "Standard_ZRS" } },
+        { "label": "Default access tier is Cool", "resource": "storageAccount", "where": { "name": "stinvoicing2612", "props.accessTier": "Cool" } },
+        { "label": "Anonymous blob access is disabled", "resource": "storageAccount", "where": { "name": "stinvoicing2612", "props.allowBlobPublicAccess": false } },
+        { "label": "Secure transfer required with minimum TLS 1.2", "resource": "storageAccount", "where": { "name": "stinvoicing2612", "props.httpsOnly": true, "props.minimumTlsVersion": "TLS1_2" } }
+      ],
+      "solution": "**Portal**\n1. **Storage accounts** > **+ Create**. Resource group **rg-invoicing**, name `stinvoicing2612`, region **Sweden Central**, primary service *Azure Blob Storage or Azure Data Lake Storage Gen 2*, performance **Standard**, redundancy **Zone-redundant storage (ZRS)**.\n2. **Advanced** tab: keep **Require secure transfer** selected, clear **Allow enabling anonymous access on individual containers**, minimum TLS version **Version 1.2**, access tier **Cool**.\n3. **Review + create** > **Create**.\n\nZRS keeps three synchronous copies in three zones of the primary region. GZRS/RA-GZRS would also copy the data to the paired region, which the requirement forbids; LRS does not survive a zone failure.\n\n**Azure CLI**\n\n```bash\naz storage account create --resource-group rg-invoicing --name stinvoicing2612 \\\n  --location swedencentral --kind StorageV2 --sku Standard_ZRS --access-tier Cool \\\n  --allow-blob-public-access false --https-only true --min-tls-version TLS1_2\n```",
+      "cli": [
+        "az storage account create --resource-group rg-invoicing --name stinvoicing2612 --location swedencentral --kind StorageV2 --sku Standard_ZRS --access-tier Cool --allow-blob-public-access false --https-only true --min-tls-version TLS1_2"
+      ]
+    },
+    {
+      "id": "t2",
+      "title": "Create a blob container and a file share",
+      "text": "In **stinvoicing2612** you need to create:\n\n1. A blob container named **invoices** with **no anonymous access**.\n2. An Azure file share named **finance-docs** with a quota of **100 GiB** and the **Hot** access tier.",
+      "checks": [
+        { "label": "Container invoices exists with anonymous access level None", "resource": "storageAccount", "where": { "name": "stinvoicing2612", "props.containers": { "$some": { "name": "invoices", "publicAccess": "None" } } } },
+        { "label": "File share finance-docs exists with the Hot tier", "resource": "storageAccount", "where": { "name": "stinvoicing2612", "props.fileShares": { "$some": { "name": "finance-docs", "tier": "Hot" } } } },
+        { "label": "finance-docs quota is 100 GiB", "resource": "storageAccount", "where": { "name": "stinvoicing2612", "props.fileShares": { "$some": { "name": "finance-docs", "quotaGiB": 100 } } } }
+      ],
+      "solution": "**Portal**\n1. **stinvoicing2612** > **Data storage** > **Containers** > **+ Container**: name `invoices`. The anonymous access level is fixed to **Private** because anonymous access is disabled on the account.\n2. **Data storage** > **File shares** > **+ File share**: name `finance-docs`, access tier **Hot**, then set the quota (**Provisioned capacity / quota**) to `100` GiB.\n\n**Azure CLI**\n\nThe `-rm` commands use the Azure Resource Manager control plane (no storage account key or data-plane network access needed):\n\n```bash\naz storage container-rm create --resource-group rg-invoicing --storage-account stinvoicing2612 \\\n  --name invoices --public-access none\n\naz storage share-rm create --resource-group rg-invoicing --storage-account stinvoicing2612 \\\n  --name finance-docs --quota 100 --access-tier Hot\n```",
+      "cli": [
+        "az storage container-rm create --resource-group rg-invoicing --storage-account stinvoicing2612 --name invoices --public-access none",
+        "az storage share-rm create --resource-group rg-invoicing --storage-account stinvoicing2612 --name finance-docs --quota 100 --access-tier Hot"
+      ]
+    },
+    {
+      "id": "t3",
+      "title": "Restrict network access to the storage account",
+      "text": "The storage account must be reachable only from the **snet-vm** subnet of vnet-invoicing. Requests from all other networks, including the internet, must be denied.\n\nYou need to use a **service endpoint** (not a private endpoint) to meet the requirement.",
+      "checks": [
+        { "label": "snet-vm has the Microsoft.Storage service endpoint", "resource": "vnet", "where": { "name": "vnet-invoicing", "props.subnets": { "$some": { "name": "snet-vm", "serviceEndpoints": { "$contains": "Microsoft.Storage" } } } } },
+        { "label": "A virtual network rule allows vnet-invoicing/snet-vm", "resource": "storageAccount", "where": { "name": "stinvoicing2612", "props.networkRules": { "$some": { "type": "VirtualNetwork", "vnet": "vnet-invoicing", "subnet": "snet-vm" } } } },
+        { "label": "Public network access is limited to selected networks (default action Deny)", "resource": "storageAccount", "where": { "name": "stinvoicing2612", "props.publicNetworkAccess": "EnabledFromSelectedNetworks" } }
+      ],
+      "solution": "**Portal**\n1. **stinvoicing2612** > **Security + networking** > **Networking** > **Firewalls and virtual networks**.\n2. Public network access: **Enabled from selected virtual networks and IP addresses**.\n3. **Virtual networks** > **+ Add existing virtual network**: **vnet-invoicing**, subnet **snet-vm** (the portal enables the *Microsoft.Storage* service endpoint on the subnet) > **Add** > **Save**.\n\nDo not choose **Disabled**: that would block the service-endpoint traffic too (only private endpoints work when public network access is disabled).\n\n**Azure CLI**\n\n```bash\naz network vnet subnet update --resource-group rg-invoicing --vnet-name vnet-invoicing \\\n  --name snet-vm --service-endpoints Microsoft.Storage\n\naz storage account network-rule add --resource-group rg-invoicing --account-name stinvoicing2612 \\\n  --vnet-name vnet-invoicing --subnet snet-vm\n\naz storage account update --resource-group rg-invoicing --name stinvoicing2612 --default-action Deny\n```",
+      "cli": [
+        "az network vnet subnet update --resource-group rg-invoicing --vnet-name vnet-invoicing --name snet-vm --service-endpoints Microsoft.Storage",
+        "az storage account network-rule add --resource-group rg-invoicing --account-name stinvoicing2612 --vnet-name vnet-invoicing --subnet snet-vm",
+        "az storage account update --resource-group rg-invoicing --name stinvoicing2612 --default-action Deny"
+      ]
+    },
+    {
+      "id": "t4",
+      "title": "Deploy a zonal virtual machine",
+      "text": "You need to deploy the invoice processing server:\n\n- Name: **vm-inv01**\n- Image: **Ubuntu Server 24.04 LTS**, size **Standard_D2s_v5**\n- Availability: **availability zone 2**\n- Network: **vnet-invoicing / snet-vm**, **no public IP address**\n- OS disk: **Premium SSD**\n- Authentication: SSH public key, administrator user name **azureuser**",
+      "checks": [
+        { "label": "vm-inv01 exists in Sweden Central", "resource": "vm", "where": { "name": "vm-inv01", "location": "swedencentral" } },
+        { "label": "Deployed to availability zone 2", "resource": "vm", "where": { "name": "vm-inv01", "props.availabilityOption": "Availability zone", "props.zone": "2" } },
+        { "label": "Ubuntu Server 24.04 LTS, Standard_D2s_v5", "resource": "vm", "where": { "name": "vm-inv01", "props.image": "Ubuntu Server 24.04 LTS", "props.size": "Standard_D2s_v5" } },
+        { "label": "Connected to snet-vm without a public IP", "resource": "vm", "where": { "name": "vm-inv01", "props.vnet": "vnet-invoicing", "props.subnet": "snet-vm", "props.publicIp": null } },
+        { "label": "OS disk is Premium SSD", "resource": "vm", "where": { "name": "vm-inv01", "props.osDiskType": { "$in": ["Premium_LRS", "Premium_ZRS"] } } }
+      ],
+      "solution": "**Portal**\n1. **Virtual machines** > **+ Create** > **Azure virtual machine**.\n2. **Basics**: resource group **rg-invoicing**, name `vm-inv01`, region **Sweden Central**, availability options **Availability zone**, zone **2**, security type *Trusted launch*, image **Ubuntu Server 24.04 LTS**, size **Standard_D2s_v5**, authentication **SSH public key**, user name `azureuser`, public inbound ports **None**.\n3. **Disks**: OS disk type **Premium SSD (locally-redundant storage)**.\n4. **Networking**: virtual network **vnet-invoicing**, subnet **snet-vm**, public IP **None**.\n5. **Review + create** > **Create**.\n\nA zonal VM is pinned to one zone; to protect against a zone failure you deploy several VMs across zones (see the scale set task).\n\n**Azure CLI**\n\n```bash\naz vm create --resource-group rg-invoicing --name vm-inv01 --location swedencentral \\\n  --image Ubuntu2404 --size Standard_D2s_v5 --zone 2 \\\n  --vnet-name vnet-invoicing --subnet snet-vm --public-ip-address \"\" --nsg \"\" \\\n  --storage-sku Premium_LRS --admin-username azureuser --generate-ssh-keys\n```\n\n`--public-ip-address \"\"` prevents the CLI from creating a public IP. `--nsg \"\"` skips the NIC-level NSG (filter at the subnet instead).",
+      "cli": [
+        "az vm create --resource-group rg-invoicing --name vm-inv01 --location swedencentral --image Ubuntu2404 --size Standard_D2s_v5 --zone 2 --vnet-name vnet-invoicing --subnet snet-vm --public-ip-address \"\" --nsg \"\" --storage-sku Premium_LRS --admin-username azureuser --generate-ssh-keys"
+      ]
+    },
+    {
+      "id": "t5",
+      "title": "Add a data disk",
+      "text": "vm-inv01 needs a separate disk for the invoice processing queue.\n\nYou need to attach a **new** managed data disk named **vm-inv01-data01** with a size of **256 GiB** that uses **Premium SSD** storage.",
+      "checks": [
+        { "label": "vm-inv01 has a data disk named vm-inv01-data01", "resource": "vm", "where": { "name": "vm-inv01", "props.dataDisks": { "$some": { "name": "vm-inv01-data01" } } } },
+        { "label": "The data disk is at least 256 GiB", "resource": "vm", "where": { "name": "vm-inv01", "props.dataDisks": { "$some": { "name": "vm-inv01-data01", "sizeGiB": { "$gte": 256 } } } } },
+        { "label": "The data disk is Premium SSD", "resource": "vm", "where": { "name": "vm-inv01", "props.dataDisks": { "$some": { "name": "vm-inv01-data01", "sku": { "$in": ["Premium_LRS", "Premium_ZRS"] } } } } }
+      ],
+      "solution": "**Portal**\n1. **vm-inv01** > **Settings** > **Disks** > **+ Create and attach a new disk**.\n2. LUN `0`, disk name `vm-inv01-data01`, storage type **Premium SSD LRS**, size **256** GiB, host caching *Read-only* (default) > **Apply**.\n\nThe new disk is created in the same zone as the VM. Inside the guest OS you still need to partition, format and mount it.\n\n**Azure CLI**\n\n```bash\naz vm disk attach --resource-group rg-invoicing --vm-name vm-inv01 \\\n  --name vm-inv01-data01 --new --size-gb 256 --sku Premium_LRS --lun 0\n```",
+      "cli": [
+        "az vm disk attach --resource-group rg-invoicing --vm-name vm-inv01 --name vm-inv01-data01 --new --size-gb 256 --sku Premium_LRS --lun 0"
+      ]
+    },
+    {
+      "id": "t6",
+      "title": "Deploy a zone-redundant scale set",
+      "text": "The invoice rendering workers must tolerate the failure of an availability zone.\n\nYou need to deploy a virtual machine scale set:\n\n- Name: **vmss-inv-workers**\n- Orchestration mode: **Flexible**\n- Availability zones: **1, 2 and 3**\n- Size: **Standard_B2s**, image **Ubuntu Server 24.04 LTS**\n- Initial instance count: **2**\n- Network: **vnet-invoicing / snet-vmss**",
+      "checks": [
+        { "label": "vmss-inv-workers exists with Flexible orchestration", "resource": "vmss", "where": { "name": "vmss-inv-workers", "props.orchestrationMode": "Flexible" } },
+        { "label": "Spread across zones 1, 2 and 3", "resource": "vmss", "where": { "name": "vmss-inv-workers", "props.zones": { "$containsAll": ["1", "2", "3"] } } },
+        { "label": "Standard_B2s with at least 2 instances", "resource": "vmss", "where": { "name": "vmss-inv-workers", "props.size": "Standard_B2s", "props.instanceCount": { "$gte": 2 } } },
+        { "label": "Connected to snet-vmss", "resource": "vmss", "where": { "name": "vmss-inv-workers", "props.vnet": "vnet-invoicing", "props.subnet": "snet-vmss" } }
+      ],
+      "solution": "**Portal**\n1. **Virtual machine scale sets** > **+ Create**. Resource group **rg-invoicing**, name `vmss-inv-workers`, region **Sweden Central**, availability zones **Zones 1, 2, 3**, orchestration mode **Flexible**.\n2. Image **Ubuntu Server 24.04 LTS**, size **Standard_B2s**, SSH key authentication.\n3. **Networking**: virtual network **vnet-invoicing**, edit the NIC to use subnet **snet-vmss**, no public IP, no load balancer.\n4. **Scaling**: initial instance count `2`, scaling policy *Manual* > **Review + create** > **Create**.\n\nAvailability sets protect only against rack (fault domain) and maintenance (update domain) failures inside one datacenter; a zone-spanning scale set survives the loss of a zone.\n\n**Azure CLI**\n\n```bash\naz vmss create --resource-group rg-invoicing --name vmss-inv-workers --location swedencentral \\\n  --orchestration-mode Flexible --zones 1 2 3 --image Ubuntu2404 --vm-sku Standard_B2s \\\n  --instance-count 2 --vnet-name vnet-invoicing --subnet snet-vmss \\\n  --admin-username azureuser --generate-ssh-keys\n```",
+      "cli": [
+        "az vmss create --resource-group rg-invoicing --name vmss-inv-workers --location swedencentral --orchestration-mode Flexible --zones 1 2 3 --image Ubuntu2404 --vm-sku Standard_B2s --instance-count 2 --vnet-name vnet-invoicing --subnet snet-vmss --admin-username azureuser --generate-ssh-keys"
+      ]
+    },
+    {
+      "id": "t7",
+      "title": "Create the web app",
+      "text": "You need to host the customer portal on Azure App Service:\n\n- App Service plan: **asp-invoicing**, **Linux**, pricing plan **Basic B1** (for now)\n- Web app: **app-invoicing-2612** on asp-invoicing\n- Runtime stack: **Node 22 LTS**\n- The app must accept **HTTPS only**",
+      "checks": [
+        { "label": "asp-invoicing is a Linux App Service plan in Sweden Central", "resource": "appServicePlan", "where": { "name": "asp-invoicing", "location": "swedencentral", "props.os": "Linux" } },
+        { "label": "app-invoicing-2612 runs on asp-invoicing", "resource": "webApp", "where": { "name": "app-invoicing-2612", "props.plan": "asp-invoicing" } },
+        { "label": "Runtime is Node 22 LTS", "resource": "webApp", "where": { "name": "app-invoicing-2612", "props.runtime": "Node 22 LTS" } },
+        { "label": "HTTPS Only is enabled", "resource": "webApp", "where": { "name": "app-invoicing-2612", "props.httpsOnly": true } }
+      ],
+      "solution": "**Portal**\n1. **App Services** > **+ Create** > **Web App**. Resource group **rg-invoicing**, name `app-invoicing-2612`, publish **Code**, runtime stack **Node 22 LTS**, operating system **Linux**, region **Sweden Central**.\n2. Linux plan: **Create new** `asp-invoicing`, pricing plan **Basic B1**.\n3. After deployment: **Settings** > **Configuration** > **General settings** > **HTTPS Only** = **On** (new apps have it on by default) > **Save**.\n\n**Azure CLI**\n\n```bash\naz appservice plan create --resource-group rg-invoicing --name asp-invoicing \\\n  --location swedencentral --is-linux --sku B1\n\naz webapp create --resource-group rg-invoicing --name app-invoicing-2612 \\\n  --plan asp-invoicing --runtime \"NODE:22-lts\"\n\naz webapp update --resource-group rg-invoicing --name app-invoicing-2612 --https-only true\n```",
+      "cli": [
+        "az appservice plan create --resource-group rg-invoicing --name asp-invoicing --location swedencentral --is-linux --sku B1",
+        "az webapp create --resource-group rg-invoicing --name app-invoicing-2612 --plan asp-invoicing --runtime \"NODE:22-lts\"",
+        "az webapp update --resource-group rg-invoicing --name app-invoicing-2612 --https-only true"
+      ]
+    },
+    {
+      "id": "t8",
+      "title": "Add a staging deployment slot",
+      "text": "Developers must be able to deploy new versions of app-invoicing-2612 to a **staging** environment and swap it into production without downtime.\n\nYou need to create a deployment slot named **staging** for app-invoicing-2612. Change the App Service plan if required, but keep **asp-invoicing** as the plan of the app.",
+      "checks": [
+        { "label": "asp-invoicing is on a tier that supports deployment slots (Standard or higher)", "resource": "appServicePlan", "where": { "name": "asp-invoicing", "props.sku": { "$in": ["S1", "S2", "P0v3", "P1v3", "P2v3", "P1mv3", "I1v2"] } } },
+        { "label": "app-invoicing-2612 still uses asp-invoicing", "resource": "webApp", "where": { "name": "app-invoicing-2612", "props.plan": "asp-invoicing" } },
+        { "label": "Deployment slot staging exists", "resource": "webApp", "where": { "name": "app-invoicing-2612", "props.slots": { "$some": { "name": "staging" } } } }
+      ],
+      "solution": "Deployment slots are not available on the Free or Basic tiers, so the plan must be scaled up first.\n\n**Portal**\n1. **App Service plans** > **asp-invoicing** > **Scale up (App Service plan)**: choose **Standard S1** (or a Premium v3 plan) > **Select**.\n2. **app-invoicing-2612** > **Deployment** > **Deployment slots** > **+ Add slot**: name `staging`, clone settings from *Do not clone settings* (or production) > **Add**.\n\nThe slot is reachable at `app-invoicing-2612-staging.azurewebsites.net`; use **Swap** to promote it to production after warm-up.\n\n**Azure CLI**\n\n```bash\naz appservice plan update --resource-group rg-invoicing --name asp-invoicing --sku S1\n\naz webapp deployment slot create --resource-group rg-invoicing --name app-invoicing-2612 --slot staging\n```",
+      "cli": [
+        "az appservice plan update --resource-group rg-invoicing --name asp-invoicing --sku S1",
+        "az webapp deployment slot create --resource-group rg-invoicing --name app-invoicing-2612 --slot staging"
+      ]
+    }
+  ]
+}

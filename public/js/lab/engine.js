@@ -1,0 +1,2258 @@
+// Simulated Azure environment for hands-on labs (browser + Node).
+// Holds the resource model, validation rules close to the real platform, Azure Policy enforcement,
+// a subset of Azure CLI, and the grader that evaluates lab task checks.
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.LabEngine = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  // ------------------------------------------------------------------------------------------
+  // Reference data
+  // ------------------------------------------------------------------------------------------
+  const LOCATIONS = [
+    ['eastus', 'East US'], ['eastus2', 'East US 2'], ['centralus', 'Central US'], ['westus2', 'West US 2'], ['westus3', 'West US 3'],
+    ['canadacentral', 'Canada Central'], ['brazilsouth', 'Brazil South'], ['northeurope', 'North Europe'], ['westeurope', 'West Europe'],
+    ['uksouth', 'UK South'], ['ukwest', 'UK West'], ['francecentral', 'France Central'], ['germanywestcentral', 'Germany West Central'],
+    ['swedencentral', 'Sweden Central'], ['norwayeast', 'Norway East'], ['norwaywest', 'Norway West'], ['switzerlandnorth', 'Switzerland North'],
+    ['southeastasia', 'Southeast Asia'], ['eastasia', 'East Asia'], ['japaneast', 'Japan East'], ['australiaeast', 'Australia East'],
+    ['centralindia', 'Central India'], ['koreacentral', 'Korea Central'],
+  ];
+  const LOC_KEYS = LOCATIONS.map(l => l[0]);
+  const PAIRS = { eastus: 'westus', eastus2: 'centralus', centralus: 'eastus2', westus2: 'westcentralus', northeurope: 'westeurope', westeurope: 'northeurope', uksouth: 'ukwest', ukwest: 'uksouth', norwayeast: 'norwaywest', norwaywest: 'norwayeast', southeastasia: 'eastasia', eastasia: 'southeastasia', japaneast: 'japanwest', australiaeast: 'australiasoutheast', francecentral: 'francesouth', germanywestcentral: 'germanynorth', switzerlandnorth: 'switzerlandwest', canadacentral: 'canadaeast', centralindia: 'southindia', koreacentral: 'koreasouth', brazilsouth: 'southcentralus' };
+
+  const ROLES = [
+    ['Owner', 'Grants full access to manage all resources, including the ability to assign roles in Azure RBAC.'],
+    ['Contributor', 'Grants full access to manage all resources, but does not allow you to assign roles in Azure RBAC.'],
+    ['Reader', 'View all resources, but does not allow you to make any changes.'],
+    ['User Access Administrator', 'Lets you manage user access to Azure resources.'],
+    ['Role Based Access Control Administrator', 'Manage access to Azure resources by assigning roles using Azure RBAC (cannot manage access in other ways such as Azure Policy).'],
+    ['Virtual Machine Contributor', 'Create and manage virtual machines, manage disks, install and run software. Does not grant access to the VM or the network/storage it is connected to.'],
+    ['Virtual Machine Administrator Login', 'View Virtual Machines in the portal and login as administrator.'],
+    ['Virtual Machine User Login', 'View Virtual Machines in the portal and login as a regular user.'],
+    ['Network Contributor', 'Lets you manage networks, but not access to them.'],
+    ['Storage Account Contributor', 'Permits management of storage accounts. Provides access to the account key.'],
+    ['Storage Blob Data Owner', 'Provides full access to Azure Storage blob containers and data, including assigning POSIX access control.'],
+    ['Storage Blob Data Contributor', 'Read, write, and delete Azure Storage containers and blobs.'],
+    ['Storage Blob Data Reader', 'Read and list Azure Storage containers and blobs.'],
+    ['Storage File Data SMB Share Contributor', 'Allows read, write, and delete access on files/directories in Azure file shares over SMB.'],
+    ['Storage File Data SMB Share Reader', 'Allows read access on files/directories in Azure file shares over SMB.'],
+    ['Key Vault Administrator', 'Perform all data plane operations on a key vault and all objects in it.'],
+    ['Key Vault Secrets User', 'Read secret contents.'],
+    ['Key Vault Secrets Officer', 'Perform any action on the secrets of a key vault, except manage permissions.'],
+    ['Backup Contributor', 'Lets you manage backup service, but cannot create vaults and give access to others.'],
+    ['Backup Operator', 'Lets you manage backup services, except removal of backup, vault creation and giving access to others.'],
+    ['Backup Reader', 'Can view backup services, but cannot make changes.'],
+    ['Monitoring Contributor', 'Can read all monitoring data and update monitoring settings.'],
+    ['Monitoring Reader', 'Can read all monitoring data.'],
+    ['Log Analytics Contributor', 'Can read all monitoring data and edit monitoring settings.'],
+    ['Log Analytics Reader', 'Can view and search all monitoring data as well as view monitoring settings.'],
+    ['Website Contributor', 'Lets you manage websites (not web plans), but not access to them.'],
+    ['Tag Contributor', 'Lets you manage tags on entities, without providing access to the entities themselves.'],
+    ['Resource Policy Contributor', 'Users with rights to create/modify resource policy, create support ticket and read resources/hierarchy.'],
+    ['Cost Management Reader', 'Can view cost data and configuration (e.g. budgets, exports).'],
+    ['Cost Management Contributor', 'Can view costs and manage cost configuration (e.g. budgets, exports).'],
+    ['AcrPull', 'Pull artifacts from a container registry.'],
+    ['AcrPush', 'Push artifacts to or pull artifacts from a container registry.'],
+    ['SQL DB Contributor', 'Lets you manage SQL databases, but not access to them.'],
+  ];
+  const ROLE_NAMES = ROLES.map(r => r[0]);
+
+  // Built-in policy definitions that the simulator understands (and enforces when effect = deny/modify).
+  const POLICIES = [
+    { id: 'allowed-locations', defId: 'e56962a6-4747-49cd-b67b-bf8b01975c4c', name: 'Allowed locations', effect: 'Deny', params: [{ k: 'listOfAllowedLocations', label: 'Allowed locations', kind: 'locations' }], desc: 'Restrict the locations your organization can specify when deploying resources. Does not apply to resource groups or global resources.' },
+    { id: 'allowed-locations-rg', name: 'Allowed locations for resource groups', effect: 'Deny', params: [{ k: 'listOfAllowedLocations', label: 'Allowed locations', kind: 'locations' }], desc: 'Restrict the locations where resource groups can be created.' },
+    { id: 'allowed-vm-skus', name: 'Allowed virtual machine size SKUs', effect: 'Deny', params: [{ k: 'listOfAllowedSKUs', label: 'Allowed size SKUs', kind: 'vmSizes' }], desc: 'Specify a set of virtual machine size SKUs that your organization can deploy.' },
+    { id: 'require-tag', defId: '871b6d14-10aa-478d-b590-94f262ecfa99', name: 'Require a tag on resources', effect: 'Deny', params: [{ k: 'tagName', label: 'Tag name', kind: 'text' }], desc: 'Enforces existence of a tag. Does not apply to resource groups.' },
+    { id: 'require-tag-rg', name: 'Require a tag on resource groups', effect: 'Deny', params: [{ k: 'tagName', label: 'Tag name', kind: 'text' }], desc: 'Enforces existence of a tag on resource groups.' },
+    { id: 'require-tag-value', name: 'Require a tag and its value on resources', effect: 'Deny', params: [{ k: 'tagName', label: 'Tag name', kind: 'text' }, { k: 'tagValue', label: 'Tag value', kind: 'text' }], desc: 'Enforces a required tag and its value. Does not apply to resource groups.' },
+    { id: 'inherit-tag-rg', name: 'Inherit a tag from the resource group if missing', effect: 'Modify', params: [{ k: 'tagName', label: 'Tag name', kind: 'text' }], desc: 'Adds the specified tag with its value from the parent resource group when any resource missing this tag is created or updated.' },
+    { id: 'add-tag', name: 'Add a tag to resources', effect: 'Modify', params: [{ k: 'tagName', label: 'Tag name', kind: 'text' }, { k: 'tagValue', label: 'Tag value', kind: 'text' }], desc: 'Adds the specified tag and value when any resource missing this tag is created or updated.' },
+    { id: 'not-allowed-types', name: 'Not allowed resource types', effect: 'Deny', params: [{ k: 'listOfResourceTypesNotAllowed', label: 'Not allowed resource types', kind: 'types' }], desc: 'Restrict which resource types can be deployed in your environment.' },
+    { id: 'storage-secure-transfer', name: 'Secure transfer to storage accounts should be enabled', effect: 'Audit', params: [], desc: 'Audit requirement of Secure transfer in your storage account.' },
+    { id: 'vm-managed-disks', name: 'Audit VMs that do not use managed disks', effect: 'Audit', params: [], desc: 'This policy audits VMs that do not use managed disks.' },
+  ];
+
+  const VM_SIZES = ['Standard_B1s', 'Standard_B2s', 'Standard_B2ms', 'Standard_D2s_v5', 'Standard_D4s_v5', 'Standard_D8s_v5', 'Standard_D2as_v5', 'Standard_E2s_v5', 'Standard_E4s_v5', 'Standard_F2s_v2', 'Standard_F4s_v2'];
+  const VM_IMAGES = ['Ubuntu Server 24.04 LTS', 'Ubuntu Server 22.04 LTS', 'Debian 12', 'Red Hat Enterprise Linux 9', 'Windows Server 2025 Datacenter', 'Windows Server 2022 Datacenter: Azure Edition', 'Windows Server 2022 Datacenter', 'Windows 11 Enterprise'];
+  const SERVICE_TAGS = ['Any', 'Internet', 'VirtualNetwork', 'AzureLoadBalancer', 'Storage', 'Sql', 'AzureCloud', 'AzureMonitor', 'AzureKeyVault'];
+
+  // ------------------------------------------------------------------------------------------
+  // Resource types. Field "k" is stored on the resource under props.<k> (except name/location/tags).
+  // kind: text | number | bool | select | multi | ref | subnet | cidrs | locationOrGlobal
+  // ------------------------------------------------------------------------------------------
+  const yes = { kind: 'bool' };
+  const T = {
+    storageAccount: {
+      label: 'Storage account', plural: 'Storage accounts', category: 'Storage', provider: 'Microsoft.Storage/storageAccounts', icon: 'storage',
+      nameRule: { re: /^[a-z0-9]{3,24}$/, msg: 'Storage account names must be 3–24 characters, lowercase letters and numbers only.', globalUnique: true },
+      fields: [
+        { k: 'performance', label: 'Performance', kind: 'select', options: ['Standard', 'Premium'], def: 'Standard', tab: 'Basics' },
+        { k: 'sku', label: 'Redundancy', kind: 'select', options: ['Standard_LRS', 'Standard_ZRS', 'Standard_GRS', 'Standard_RAGRS', 'Standard_GZRS', 'Standard_RAGZRS', 'Premium_LRS', 'Premium_ZRS'], def: 'Standard_RAGRS', tab: 'Basics', edit: true },
+        { k: 'kind', label: 'Account kind', kind: 'select', options: ['StorageV2', 'BlockBlobStorage', 'FileStorage'], def: 'StorageV2', tab: 'Basics' },
+        { k: 'hierarchicalNamespace', label: 'Enable hierarchical namespace (Data Lake Storage)', ...yes, def: false, tab: 'Advanced' },
+        { k: 'accessTier', label: 'Default access tier', kind: 'select', options: ['Hot', 'Cool', 'Cold'], def: 'Hot', tab: 'Advanced', edit: true },
+        { k: 'httpsOnly', label: 'Require secure transfer for REST API operations', ...yes, def: true, tab: 'Advanced', edit: true },
+        { k: 'allowBlobPublicAccess', label: 'Allow enabling anonymous access on individual containers', ...yes, def: false, tab: 'Advanced', edit: true },
+        { k: 'allowSharedKeyAccess', label: 'Enable storage account key access', ...yes, def: true, tab: 'Advanced', edit: true },
+        { k: 'minimumTlsVersion', label: 'Minimum TLS version', kind: 'select', options: ['TLS1_2'], def: 'TLS1_2', tab: 'Advanced', edit: true },
+        { k: 'publicNetworkAccess', label: 'Public network access', kind: 'select', options: ['Enabled', 'EnabledFromSelectedNetworks', 'Disabled'], def: 'Enabled', tab: 'Networking', edit: true },
+        { k: 'blobVersioning', label: 'Enable versioning for blobs', ...yes, def: false, tab: 'Data protection', edit: true },
+        { k: 'blobSoftDeleteDays', label: 'Soft delete for blobs (days, 0 = disabled)', kind: 'number', min: 0, max: 365, def: 7, tab: 'Data protection', edit: true },
+        { k: 'containerSoftDeleteDays', label: 'Soft delete for containers (days, 0 = disabled)', kind: 'number', min: 0, max: 365, def: 7, tab: 'Data protection', edit: true },
+        { k: 'shareSoftDeleteDays', label: 'Soft delete for file shares (days, 0 = disabled)', kind: 'number', min: 0, max: 365, def: 7, tab: 'Data protection', edit: true },
+      ],
+      children: {
+        containers: { label: 'Containers', singular: 'container', key: 'name', fields: [
+          { k: 'name', label: 'Name', kind: 'text', re: /^[a-z0-9](?!.*--)[a-z0-9-]{1,61}[a-z0-9]$/, msg: 'Container names: 3–63 lowercase letters, numbers and hyphens.' },
+          { k: 'publicAccess', label: 'Anonymous access level', kind: 'select', options: ['None', 'Blob', 'Container'], def: 'None' },
+        ] },
+        fileShares: { label: 'File shares', singular: 'file share', key: 'name', fields: [
+          { k: 'name', label: 'Name', kind: 'text', re: /^[a-z0-9](?!.*--)[a-z0-9-]{1,61}[a-z0-9]$/, msg: 'Share names: 3–63 lowercase letters, numbers and hyphens.' },
+          { k: 'tier', label: 'Access tier', kind: 'select', options: ['TransactionOptimized', 'Hot', 'Cool', 'Premium'], def: 'TransactionOptimized' },
+          { k: 'quotaGiB', label: 'Quota (GiB)', kind: 'number', min: 1, max: 102400, def: 1024 },
+        ] },
+        lifecycleRules: { label: 'Lifecycle management', singular: 'rule', key: 'name', fields: [
+          { k: 'name', label: 'Rule name', kind: 'text' },
+          { k: 'prefix', label: 'Blob prefix filter (container/path, empty = all)', kind: 'text', def: '' },
+          { k: 'coolAfterDays', label: 'Move to cool after days since last modification (0 = no)', kind: 'number', min: 0, def: 0 },
+          { k: 'coldAfterDays', label: 'Move to cold after days (0 = no)', kind: 'number', min: 0, def: 0 },
+          { k: 'archiveAfterDays', label: 'Move to archive after days (0 = no)', kind: 'number', min: 0, def: 0 },
+          { k: 'deleteAfterDays', label: 'Delete the blob after days (0 = no)', kind: 'number', min: 0, def: 0 },
+        ] },
+        networkRules: { label: 'Firewall and virtual networks', singular: 'network rule', key: 'name', fields: [
+          { k: 'name', label: 'Rule name', kind: 'text' },
+          { k: 'type', label: 'Type', kind: 'select', options: ['VirtualNetwork', 'IPAddress'], def: 'VirtualNetwork' },
+          { k: 'vnet', label: 'Virtual network (for VirtualNetwork rules)', kind: 'ref', ref: 'vnet', optional: true },
+          { k: 'subnet', label: 'Subnet', kind: 'subnet', of: 'vnet', optional: true },
+          { k: 'ipRange', label: 'IP address or CIDR (for IPAddress rules)', kind: 'text', def: '' },
+        ] },
+      },
+    },
+    vnet: {
+      label: 'Virtual network', plural: 'Virtual networks', category: 'Networking', provider: 'Microsoft.Network/virtualNetworks', icon: 'vnet',
+      nameRule: { re: /^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}[A-Za-z0-9_]$/, msg: 'Name must be 2–64 characters: letters, numbers, underscores, periods or hyphens.' },
+      fields: [
+        { k: 'addressSpace', label: 'IPv4 address space (comma-separated CIDRs)', kind: 'cidrs', def: ['10.0.0.0/16'], tab: 'IP addresses', edit: true },
+        { k: 'dnsServers', label: 'DNS servers (comma-separated IPs, empty = Azure-provided)', kind: 'ips', def: [], tab: 'IP addresses', edit: true },
+        { k: 'ddosProtection', label: 'Azure DDoS Network Protection', ...yes, def: false, tab: 'Security', edit: true },
+      ],
+      children: {
+        subnets: { label: 'Subnets', singular: 'subnet', key: 'name', fields: [
+          { k: 'name', label: 'Name', kind: 'text' },
+          { k: 'prefix', label: 'Subnet address range (CIDR)', kind: 'cidr' },
+          { k: 'privateSubnet', label: 'Private subnet (no default outbound access)', ...yes, def: true },
+          { k: 'nsg', label: 'Network security group', kind: 'ref', ref: 'nsg', optional: true },
+          { k: 'routeTable', label: 'Route table', kind: 'ref', ref: 'routeTable', optional: true },
+          { k: 'natGateway', label: 'NAT gateway', kind: 'ref', ref: 'natGateway', optional: true },
+          { k: 'serviceEndpoints', label: 'Service endpoints', kind: 'multi', options: ['Microsoft.Storage', 'Microsoft.Sql', 'Microsoft.KeyVault', 'Microsoft.Web', 'Microsoft.ContainerRegistry', 'Microsoft.AzureCosmosDB', 'Microsoft.ServiceBus', 'Microsoft.EventHub'], def: [] },
+          { k: 'delegation', label: 'Subnet delegation', kind: 'select', options: ['None', 'Microsoft.Web/serverFarms', 'Microsoft.ContainerInstance/containerGroups', 'Microsoft.App/environments', 'Microsoft.Sql/managedInstances'], def: 'None' },
+        ] },
+        peerings: { label: 'Peerings', singular: 'peering', key: 'name', fields: [
+          { k: 'name', label: 'Peering link name', kind: 'text' },
+          { k: 'remoteVnet', label: 'Remote virtual network', kind: 'ref', ref: 'vnet' },
+          { k: 'allowVnetAccess', label: 'Allow access to the remote virtual network', ...yes, def: true },
+          { k: 'allowForwardedTraffic', label: 'Allow forwarded traffic from the remote virtual network', ...yes, def: false },
+          { k: 'allowGatewayTransit', label: 'Allow gateway or route server in this network to forward traffic to the remote network', ...yes, def: false },
+          { k: 'useRemoteGateways', label: 'Use the remote network\'s gateway or route server', ...yes, def: false },
+        ] },
+      },
+    },
+    nsg: {
+      label: 'Network security group', plural: 'Network security groups', category: 'Networking', provider: 'Microsoft.Network/networkSecurityGroups', icon: 'shield',
+      fields: [],
+      children: {
+        rules: { label: 'Security rules', singular: 'security rule', key: 'name', fields: [
+          { k: 'name', label: 'Name', kind: 'text' },
+          { k: 'priority', label: 'Priority (100–4096)', kind: 'number', min: 100, max: 4096, def: 100 },
+          { k: 'direction', label: 'Direction', kind: 'select', options: ['Inbound', 'Outbound'], def: 'Inbound' },
+          { k: 'access', label: 'Action', kind: 'select', options: ['Allow', 'Deny'], def: 'Allow' },
+          { k: 'protocol', label: 'Protocol', kind: 'select', options: ['Any', 'TCP', 'UDP', 'ICMP'], def: 'TCP' },
+          { k: 'source', label: 'Source (Any, IP/CIDR or service tag)', kind: 'text', def: 'Any' },
+          { k: 'sourcePorts', label: 'Source port ranges', kind: 'text', def: '*' },
+          { k: 'destination', label: 'Destination (Any, IP/CIDR or service tag)', kind: 'text', def: 'Any' },
+          { k: 'destinationPorts', label: 'Destination port ranges (e.g. 443 or 80,443 or 1000-2000)', kind: 'text', def: '*' },
+        ] },
+      },
+    },
+    publicIp: {
+      label: 'Public IP address', plural: 'Public IP addresses', category: 'Networking', provider: 'Microsoft.Network/publicIPAddresses', icon: 'ip',
+      fields: [
+        { k: 'sku', label: 'SKU', kind: 'select', options: ['Standard'], def: 'Standard', tab: 'Basics', help: 'Basic SKU public IPs were retired on 30 September 2025.' },
+        { k: 'tier', label: 'Tier', kind: 'select', options: ['Regional', 'Global'], def: 'Regional', tab: 'Basics' },
+        { k: 'allocation', label: 'IP address assignment', kind: 'select', options: ['Static'], def: 'Static', tab: 'Basics' },
+        { k: 'zones', label: 'Availability zone', kind: 'select', options: ['Zone-redundant', '1', '2', '3', 'No Zone'], def: 'Zone-redundant', tab: 'Basics' },
+        { k: 'dnsLabel', label: 'DNS name label (optional)', kind: 'text', def: '', tab: 'Basics', edit: true },
+      ],
+    },
+    routeTable: {
+      label: 'Route table', plural: 'Route tables', category: 'Networking', provider: 'Microsoft.Network/routeTables', icon: 'route',
+      fields: [{ k: 'propagateGatewayRoutes', label: 'Propagate gateway routes', ...yes, def: true, tab: 'Basics', edit: true }],
+      children: {
+        routes: { label: 'Routes', singular: 'route', key: 'name', fields: [
+          { k: 'name', label: 'Route name', kind: 'text' },
+          { k: 'addressPrefix', label: 'Destination IP addresses/CIDR ranges', kind: 'cidr' },
+          { k: 'nextHopType', label: 'Next hop type', kind: 'select', options: ['VirtualAppliance', 'VirtualNetworkGateway', 'VnetLocal', 'Internet', 'None'], def: 'VirtualAppliance' },
+          { k: 'nextHopIp', label: 'Next hop address (VirtualAppliance only)', kind: 'text', def: '' },
+        ] },
+      },
+    },
+    natGateway: {
+      label: 'NAT gateway', plural: 'NAT gateways', category: 'Networking', provider: 'Microsoft.Network/natGateways', icon: 'nat',
+      fields: [
+        { k: 'idleTimeout', label: 'TCP idle timeout (minutes)', kind: 'number', min: 4, max: 120, def: 4, tab: 'Basics', edit: true },
+        { k: 'publicIp', label: 'Public IP address', kind: 'ref', ref: 'publicIp', optional: true, tab: 'Outbound IP', edit: true },
+      ],
+    },
+    loadBalancer: {
+      label: 'Load balancer', plural: 'Load balancers', category: 'Networking', provider: 'Microsoft.Network/loadBalancers', icon: 'lb',
+      fields: [
+        { k: 'sku', label: 'SKU', kind: 'select', options: ['Standard', 'Gateway'], def: 'Standard', tab: 'Basics', help: 'Basic Load Balancer was retired on 30 September 2025.' },
+        { k: 'type', label: 'Type', kind: 'select', options: ['Public', 'Internal'], def: 'Public', tab: 'Basics' },
+        { k: 'tier', label: 'Tier', kind: 'select', options: ['Regional', 'Global'], def: 'Regional', tab: 'Basics' },
+        { k: 'frontendPublicIp', label: 'Frontend public IP (Public type)', kind: 'ref', ref: 'publicIp', optional: true, tab: 'Frontend IP configuration' },
+        { k: 'frontendVnet', label: 'Frontend virtual network (Internal type)', kind: 'ref', ref: 'vnet', optional: true, tab: 'Frontend IP configuration' },
+        { k: 'frontendSubnet', label: 'Frontend subnet (Internal type)', kind: 'subnet', of: 'frontendVnet', optional: true, tab: 'Frontend IP configuration' },
+      ],
+      children: {
+        backendPools: { label: 'Backend pools', singular: 'backend pool', key: 'name', fields: [
+          { k: 'name', label: 'Name', kind: 'text' },
+          { k: 'vms', label: 'Virtual machines (comma-separated names)', kind: 'list', def: [] },
+        ] },
+        probes: { label: 'Health probes', singular: 'health probe', key: 'name', fields: [
+          { k: 'name', label: 'Name', kind: 'text' },
+          { k: 'protocol', label: 'Protocol', kind: 'select', options: ['TCP', 'HTTP', 'HTTPS'], def: 'TCP' },
+          { k: 'port', label: 'Port', kind: 'number', min: 1, max: 65535, def: 80 },
+          { k: 'path', label: 'Path (HTTP/HTTPS)', kind: 'text', def: '/' },
+          { k: 'interval', label: 'Interval (seconds)', kind: 'number', min: 5, max: 2147483646, def: 5 },
+        ] },
+        rules: { label: 'Load balancing rules', singular: 'load balancing rule', key: 'name', fields: [
+          { k: 'name', label: 'Name', kind: 'text' },
+          { k: 'protocol', label: 'Protocol', kind: 'select', options: ['TCP', 'UDP', 'All'], def: 'TCP' },
+          { k: 'frontendPort', label: 'Port', kind: 'number', min: 0, max: 65535, def: 80 },
+          { k: 'backendPort', label: 'Backend port', kind: 'number', min: 0, max: 65535, def: 80 },
+          { k: 'backendPool', label: 'Backend pool', kind: 'text' },
+          { k: 'probe', label: 'Health probe', kind: 'text' },
+          { k: 'sessionPersistence', label: 'Session persistence', kind: 'select', options: ['None', 'Client IP', 'Client IP and protocol'], def: 'None' },
+          { k: 'floatingIp', label: 'Floating IP', ...yes, def: false },
+        ] },
+        inboundNatRules: { label: 'Inbound NAT rules', singular: 'inbound NAT rule', key: 'name', fields: [
+          { k: 'name', label: 'Name', kind: 'text' },
+          { k: 'targetVm', label: 'Target virtual machine', kind: 'text' },
+          { k: 'frontendPort', label: 'Frontend port', kind: 'number', min: 1, max: 65535, def: 50001 },
+          { k: 'backendPort', label: 'Backend port', kind: 'number', min: 1, max: 65535, def: 22 },
+          { k: 'protocol', label: 'Protocol', kind: 'select', options: ['TCP', 'UDP'], def: 'TCP' },
+        ] },
+      },
+    },
+    bastion: {
+      label: 'Bastion', plural: 'Bastions', category: 'Networking', provider: 'Microsoft.Network/bastionHosts', icon: 'bastion',
+      fields: [
+        { k: 'sku', label: 'Tier', kind: 'select', options: ['Developer', 'Basic', 'Standard', 'Premium'], def: 'Basic', tab: 'Basics', edit: true },
+        { k: 'vnet', label: 'Virtual network', kind: 'ref', ref: 'vnet', tab: 'Basics' },
+        { k: 'publicIp', label: 'Public IP address', kind: 'ref', ref: 'publicIp', optional: true, tab: 'Basics' },
+        { k: 'scaleUnits', label: 'Instance count', kind: 'number', min: 2, max: 50, def: 2, tab: 'Advanced', edit: true },
+        { k: 'nativeClient', label: 'Native client support', ...yes, def: false, tab: 'Advanced', edit: true },
+      ],
+    },
+    privateDnsZone: {
+      label: 'Private DNS zone', plural: 'Private DNS zones', category: 'Networking', provider: 'Microsoft.Network/privateDnsZones', icon: 'dns', global: true,
+      nameRule: { re: /^([a-z0-9-]+\.)+[a-z0-9-]+$/i, msg: 'Enter a DNS zone name such as contoso.internal.' },
+      fields: [],
+      children: {
+        vnetLinks: { label: 'Virtual network links', singular: 'virtual network link', key: 'name', fields: [
+          { k: 'name', label: 'Link name', kind: 'text' },
+          { k: 'vnet', label: 'Virtual network', kind: 'ref', ref: 'vnet' },
+          { k: 'autoRegistration', label: 'Enable auto registration', ...yes, def: false },
+        ] },
+        records: { label: 'Record sets', singular: 'record set', key: 'name', fields: [
+          { k: 'name', label: 'Name', kind: 'text' },
+          { k: 'type', label: 'Type', kind: 'select', options: ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'SRV', 'PTR'], def: 'A' },
+          { k: 'ttl', label: 'TTL (seconds)', kind: 'number', min: 1, def: 3600 },
+          { k: 'value', label: 'Value', kind: 'text' },
+        ] },
+      },
+    },
+    dnsZone: {
+      label: 'DNS zone', plural: 'DNS zones', category: 'Networking', provider: 'Microsoft.Network/dnsZones', icon: 'dns', global: true,
+      nameRule: { re: /^([a-z0-9-]+\.)+[a-z]{2,}$/i, msg: 'Enter a public DNS zone name such as contoso.com.' },
+      fields: [],
+      children: {
+        records: { label: 'Record sets', singular: 'record set', key: 'name', fields: [
+          { k: 'name', label: 'Name (@ for apex)', kind: 'text' },
+          { k: 'type', label: 'Type', kind: 'select', options: ['A', 'AAAA', 'CNAME', 'MX', 'NS', 'TXT', 'SRV', 'CAA'], def: 'A' },
+          { k: 'ttl', label: 'TTL (seconds)', kind: 'number', min: 1, def: 3600 },
+          { k: 'value', label: 'Value', kind: 'text' },
+          { k: 'aliasTarget', label: 'Alias record set target resource (optional)', kind: 'text', def: '' },
+        ] },
+      },
+    },
+    vm: {
+      label: 'Virtual machine', plural: 'Virtual machines', category: 'Compute', provider: 'Microsoft.Compute/virtualMachines', icon: 'vm',
+      nameRule: { re: /^[A-Za-z0-9][A-Za-z0-9-]{0,62}$/, msg: 'VM names: up to 64 characters, letters, numbers and hyphens (Windows computer names are limited to 15).' },
+      fields: [
+        { k: 'availabilityOption', label: 'Availability options', kind: 'select', options: ['No infrastructure redundancy required', 'Availability zone', 'Virtual machine scale set', 'Availability set'], def: 'No infrastructure redundancy required', tab: 'Basics' },
+        { k: 'zone', label: 'Availability zone', kind: 'select', options: ['', '1', '2', '3'], def: '', tab: 'Basics' },
+        { k: 'availabilitySet', label: 'Availability set', kind: 'ref', ref: 'availabilitySet', optional: true, tab: 'Basics' },
+        { k: 'securityType', label: 'Security type', kind: 'select', options: ['Trusted launch virtual machines', 'Standard', 'Confidential virtual machines'], def: 'Trusted launch virtual machines', tab: 'Basics' },
+        { k: 'image', label: 'Image', kind: 'select', options: VM_IMAGES, def: 'Ubuntu Server 24.04 LTS', tab: 'Basics' },
+        { k: 'size', label: 'Size', kind: 'select', options: VM_SIZES, def: 'Standard_D2s_v5', tab: 'Basics', edit: true },
+        { k: 'spot', label: 'Run with Azure Spot discount', ...yes, def: false, tab: 'Basics' },
+        { k: 'adminUsername', label: 'Administrator username', kind: 'text', def: 'azureuser', tab: 'Basics' },
+        { k: 'authType', label: 'Authentication type', kind: 'select', options: ['SSH public key', 'Password'], def: 'SSH public key', tab: 'Basics' },
+        { k: 'publicInboundPorts', label: 'Public inbound ports', kind: 'select', options: ['None', 'Allow selected ports'], def: 'None', tab: 'Basics' },
+        { k: 'inboundPorts', label: 'Select inbound ports', kind: 'multi', options: ['HTTP (80)', 'HTTPS (443)', 'SSH (22)', 'RDP (3389)'], def: [], tab: 'Basics' },
+        { k: 'licenseType', label: 'Azure Hybrid Benefit (Windows Server licence)', kind: 'select', options: ['None', 'Windows_Server'], def: 'None', tab: 'Basics', edit: true },
+        { k: 'osDiskType', label: 'OS disk type', kind: 'select', options: ['Premium_LRS', 'StandardSSD_LRS', 'Standard_LRS', 'Premium_ZRS', 'StandardSSD_ZRS'], def: 'Premium_LRS', tab: 'Disks' },
+        { k: 'osDiskSizeGiB', label: 'OS disk size (GiB)', kind: 'number', min: 30, max: 4095, def: 30, tab: 'Disks' },
+        { k: 'encryptionAtHost', label: 'Encryption at host', ...yes, def: false, tab: 'Disks', edit: true },
+        { k: 'diskEncryptionSet', label: 'Key management', kind: 'select', options: ['Platform-managed key', 'Customer-managed key', 'Platform-managed and customer-managed keys'], def: 'Platform-managed key', tab: 'Disks' },
+        { k: 'vnet', label: 'Virtual network', kind: 'ref', ref: 'vnet', tab: 'Networking' },
+        { k: 'subnet', label: 'Subnet', kind: 'subnet', of: 'vnet', tab: 'Networking' },
+        { k: 'publicIp', label: 'Public IP', kind: 'ref', ref: 'publicIp', optional: true, tab: 'Networking' },
+        { k: 'nicNsg', label: 'NIC network security group', kind: 'select', options: ['None', 'Basic', 'Advanced'], def: 'Basic', tab: 'Networking' },
+        { k: 'nicNsgRef', label: 'Configure network security group (Advanced)', kind: 'ref', ref: 'nsg', optional: true, tab: 'Networking' },
+        { k: 'acceleratedNetworking', label: 'Enable accelerated networking', ...yes, def: true, tab: 'Networking' },
+        { k: 'loadBalancer', label: 'Place this VM behind an existing load balancer', kind: 'ref', ref: 'loadBalancer', optional: true, tab: 'Networking' },
+        { k: 'systemAssignedIdentity', label: 'Enable system assigned managed identity', ...yes, def: false, tab: 'Management', edit: true },
+        { k: 'entraLogin', label: 'Login with Microsoft Entra ID', ...yes, def: false, tab: 'Management', edit: true },
+        { k: 'autoShutdown', label: 'Enable auto-shutdown', ...yes, def: false, tab: 'Management', edit: true },
+        { k: 'autoShutdownTime', label: 'Shutdown time (HH:MM)', kind: 'text', def: '19:00', tab: 'Management', edit: true },
+        { k: 'backup', label: 'Enable backup', ...yes, def: false, tab: 'Management' },
+        { k: 'bootDiagnostics', label: 'Boot diagnostics', kind: 'select', options: ['Enable with managed storage account (recommended)', 'Enable with custom storage account', 'Disable'], def: 'Enable with managed storage account (recommended)', tab: 'Monitoring', edit: true },
+        { k: 'patchOrchestration', label: 'Patch orchestration options', kind: 'select', options: ['Azure-orchestrated', 'Automatic by OS', 'Image default', 'Manual'], def: 'Image default', tab: 'Management', edit: true },
+      ],
+      runtime: { powerState: 'running' },
+      children: {
+        dataDisks: { label: 'Data disks', singular: 'data disk', key: 'name', fields: [
+          { k: 'name', label: 'Disk name', kind: 'text' },
+          { k: 'lun', label: 'LUN', kind: 'number', min: 0, max: 63, def: 0 },
+          { k: 'sizeGiB', label: 'Size (GiB)', kind: 'number', min: 4, max: 32767, def: 128 },
+          { k: 'sku', label: 'Storage type', kind: 'select', options: ['Premium_LRS', 'PremiumV2_LRS', 'StandardSSD_LRS', 'Standard_LRS', 'UltraSSD_LRS', 'Premium_ZRS', 'StandardSSD_ZRS'], def: 'Premium_LRS' },
+          { k: 'caching', label: 'Host caching', kind: 'select', options: ['None', 'ReadOnly', 'ReadWrite'], def: 'ReadOnly' },
+        ] },
+        extensions: { label: 'Extensions + applications', singular: 'extension', key: 'name', fields: [
+          { k: 'name', label: 'Extension', kind: 'select', options: ['AzureMonitorLinuxAgent', 'AzureMonitorWindowsAgent', 'CustomScript', 'DependencyAgent', 'AADSSHLoginForLinux', 'AADLoginForWindows', 'NetworkWatcherAgent'] },
+          { k: 'settings', label: 'Settings (optional)', kind: 'text', def: '' },
+        ] },
+      },
+    },
+    availabilitySet: {
+      label: 'Availability set', plural: 'Availability sets', category: 'Compute', provider: 'Microsoft.Compute/availabilitySets', icon: 'avset',
+      fields: [
+        { k: 'faultDomains', label: 'Fault domains', kind: 'number', min: 1, max: 3, def: 2, tab: 'Basics' },
+        { k: 'updateDomains', label: 'Update domains', kind: 'number', min: 1, max: 20, def: 5, tab: 'Basics' },
+      ],
+    },
+    vmss: {
+      label: 'Virtual machine scale set', plural: 'Virtual machine scale sets', category: 'Compute', provider: 'Microsoft.Compute/virtualMachineScaleSets', icon: 'vmss',
+      fields: [
+        { k: 'orchestrationMode', label: 'Orchestration mode', kind: 'select', options: ['Flexible', 'Uniform'], def: 'Flexible', tab: 'Basics' },
+        { k: 'zones', label: 'Availability zones', kind: 'multi', options: ['1', '2', '3'], def: [], tab: 'Basics' },
+        { k: 'image', label: 'Image', kind: 'select', options: VM_IMAGES, def: 'Ubuntu Server 24.04 LTS', tab: 'Basics' },
+        { k: 'size', label: 'Size', kind: 'select', options: VM_SIZES, def: 'Standard_D2s_v5', tab: 'Basics', edit: true },
+        { k: 'instanceCount', label: 'Initial instance count', kind: 'number', min: 0, max: 1000, def: 2, tab: 'Scaling', edit: true },
+        { k: 'scalingPolicy', label: 'Scaling policy', kind: 'select', options: ['Manual', 'Autoscaling'], def: 'Manual', tab: 'Scaling', edit: true },
+        { k: 'minInstances', label: 'Minimum number of instances', kind: 'number', min: 0, max: 1000, def: 1, tab: 'Scaling', edit: true },
+        { k: 'maxInstances', label: 'Maximum number of instances', kind: 'number', min: 1, max: 1000, def: 10, tab: 'Scaling', edit: true },
+        { k: 'scaleOutCpu', label: 'Scale out when CPU % is above', kind: 'number', min: 1, max: 100, def: 75, tab: 'Scaling', edit: true },
+        { k: 'scaleInCpu', label: 'Scale in when CPU % is below', kind: 'number', min: 0, max: 100, def: 25, tab: 'Scaling', edit: true },
+        { k: 'vnet', label: 'Virtual network', kind: 'ref', ref: 'vnet', tab: 'Networking' },
+        { k: 'subnet', label: 'Subnet', kind: 'subnet', of: 'vnet', tab: 'Networking' },
+        { k: 'loadBalancer', label: 'Load balancer', kind: 'ref', ref: 'loadBalancer', optional: true, tab: 'Networking' },
+        { k: 'upgradePolicy', label: 'Upgrade policy', kind: 'select', options: ['Manual', 'Automatic', 'Rolling'], def: 'Manual', tab: 'Management', edit: true },
+      ],
+    },
+    appServicePlan: {
+      label: 'App Service plan', plural: 'App Service plans', category: 'Web', provider: 'Microsoft.Web/serverfarms', icon: 'plan',
+      fields: [
+        { k: 'os', label: 'Operating System', kind: 'select', options: ['Linux', 'Windows'], def: 'Linux', tab: 'Basics' },
+        { k: 'sku', label: 'Pricing plan', kind: 'select', options: ['F1', 'B1', 'B2', 'S1', 'S2', 'P0v3', 'P1v3', 'P2v3', 'P1mv3', 'I1v2'], def: 'P0v3', tab: 'Basics', edit: true },
+        { k: 'instances', label: 'Instance count', kind: 'number', min: 1, max: 30, def: 1, tab: 'Basics', edit: true },
+        { k: 'zoneRedundant', label: 'Zone redundancy', ...yes, def: false, tab: 'Basics' },
+        { k: 'autoscale', label: 'Scale-out method', kind: 'select', options: ['Manual', 'Automatic', 'Rules Based'], def: 'Manual', tab: 'Scale out', edit: true },
+        { k: 'maxBurst', label: 'Maximum burst (automatic)', kind: 'number', min: 1, max: 30, def: 1, tab: 'Scale out', edit: true },
+      ],
+    },
+    webApp: {
+      label: 'Web App', plural: 'App Services', category: 'Web', provider: 'Microsoft.Web/sites', icon: 'web',
+      nameRule: { re: /^[a-z0-9][a-z0-9-]{0,58}[a-z0-9]$/i, msg: 'App names: 2–60 characters, letters, numbers and hyphens.', globalUnique: true },
+      fields: [
+        { k: 'plan', label: 'App Service plan', kind: 'ref', ref: 'appServicePlan', tab: 'Basics' },
+        { k: 'runtime', label: 'Runtime stack', kind: 'select', options: ['.NET 8 (LTS)', '.NET 9 (STS)', 'Node 22 LTS', 'Python 3.12', 'Java 21', 'PHP 8.3'], def: '.NET 8 (LTS)', tab: 'Basics', edit: true },
+        { k: 'httpsOnly', label: 'HTTPS Only', ...yes, def: true, tab: 'Configuration', edit: true },
+        { k: 'alwaysOn', label: 'Always on', ...yes, def: false, tab: 'Configuration', edit: true },
+        { k: 'minTlsVersion', label: 'Minimum inbound TLS version', kind: 'select', options: ['1.2', '1.3'], def: '1.2', tab: 'Configuration', edit: true },
+        { k: 'ftpsState', label: 'FTP state', kind: 'select', options: ['All allowed', 'FTPS only', 'Disabled'], def: 'FTPS only', tab: 'Configuration', edit: true },
+        { k: 'systemAssignedIdentity', label: 'System assigned managed identity', ...yes, def: false, tab: 'Identity', edit: true },
+        { k: 'vnetIntegrationSubnet', label: 'Outbound virtual network integration (vnet/subnet)', kind: 'text', def: '', tab: 'Networking', edit: true },
+        { k: 'publicNetworkAccess', label: 'Public network access', kind: 'select', options: ['Enabled', 'Disabled'], def: 'Enabled', tab: 'Networking', edit: true },
+        { k: 'appInsights', label: 'Enable Application Insights', ...yes, def: false, tab: 'Monitoring', edit: true },
+      ],
+      children: {
+        slots: { label: 'Deployment slots', singular: 'deployment slot', key: 'name', fields: [
+          { k: 'name', label: 'Slot name', kind: 'text' },
+          { k: 'cloneFrom', label: 'Clone settings from', kind: 'select', options: ['Do not clone settings', 'production'], def: 'Do not clone settings' },
+          { k: 'trafficPercent', label: 'Traffic %', kind: 'number', min: 0, max: 100, def: 0 },
+        ] },
+        appSettings: { label: 'Environment variables', singular: 'app setting', key: 'name', fields: [
+          { k: 'name', label: 'Name', kind: 'text' },
+          { k: 'value', label: 'Value', kind: 'text' },
+          { k: 'slotSetting', label: 'Deployment slot setting', ...yes, def: false },
+        ] },
+        customDomains: { label: 'Custom domains', singular: 'custom domain', key: 'name', fields: [
+          { k: 'name', label: 'Domain', kind: 'text' },
+          { k: 'tls', label: 'TLS/SSL binding', kind: 'select', options: ['None', 'App Service Managed Certificate', 'Imported certificate'], def: 'App Service Managed Certificate' },
+        ] },
+      },
+    },
+    containerInstance: {
+      label: 'Container instance', plural: 'Container instances', category: 'Containers', provider: 'Microsoft.ContainerInstance/containerGroups', icon: 'container',
+      fields: [
+        { k: 'image', label: 'Image', kind: 'text', def: 'mcr.microsoft.com/azuredocs/aci-helloworld:latest', tab: 'Basics' },
+        { k: 'os', label: 'OS type', kind: 'select', options: ['Linux', 'Windows'], def: 'Linux', tab: 'Basics' },
+        { k: 'cpu', label: 'CPU cores', kind: 'number', min: 1, max: 4, def: 1, tab: 'Basics' },
+        { k: 'memoryGb', label: 'Memory (GiB)', kind: 'number', min: 0.5, max: 16, def: 1.5, tab: 'Basics' },
+        { k: 'networking', label: 'Networking type', kind: 'select', options: ['Public', 'Private', 'None'], def: 'Public', tab: 'Networking' },
+        { k: 'dnsLabel', label: 'DNS name label', kind: 'text', def: '', tab: 'Networking' },
+        { k: 'ports', label: 'Ports (comma-separated)', kind: 'list', def: ['80'], tab: 'Networking' },
+        { k: 'restartPolicy', label: 'Restart policy', kind: 'select', options: ['Always', 'OnFailure', 'Never'], def: 'OnFailure', tab: 'Advanced' },
+      ],
+    },
+    containerRegistry: {
+      label: 'Container registry', plural: 'Container registries', category: 'Containers', provider: 'Microsoft.ContainerRegistry/registries', icon: 'registry',
+      nameRule: { re: /^[a-zA-Z0-9]{5,50}$/, msg: 'Registry names: 5–50 alphanumeric characters.', globalUnique: true },
+      fields: [
+        { k: 'sku', label: 'Pricing plan', kind: 'select', options: ['Basic', 'Standard', 'Premium'], def: 'Standard', tab: 'Basics', edit: true },
+        { k: 'adminUser', label: 'Admin user', ...yes, def: false, tab: 'Basics', edit: true },
+        { k: 'zoneRedundancy', label: 'Zone redundancy (Premium)', ...yes, def: false, tab: 'Basics' },
+        { k: 'publicNetworkAccess', label: 'Public network access', kind: 'select', options: ['Enabled', 'Disabled'], def: 'Enabled', tab: 'Networking', edit: true },
+      ],
+      children: {
+        replications: { label: 'Geo-replications', singular: 'replication', key: 'name', fields: [
+          { k: 'name', label: 'Location', kind: 'select', options: LOC_KEYS },
+        ] },
+      },
+    },
+    containerAppEnv: {
+      label: 'Container Apps environment', plural: 'Container Apps environments', category: 'Containers', provider: 'Microsoft.App/managedEnvironments', icon: 'container',
+      fields: [
+        { k: 'plan', label: 'Environment type', kind: 'select', options: ['Workload profiles', 'Consumption only'], def: 'Workload profiles', tab: 'Basics' },
+        { k: 'zoneRedundant', label: 'Zone redundancy', ...yes, def: false, tab: 'Basics' },
+        { k: 'logAnalytics', label: 'Log Analytics workspace', kind: 'ref', ref: 'logAnalytics', optional: true, tab: 'Monitoring' },
+      ],
+    },
+    containerApp: {
+      label: 'Container App', plural: 'Container Apps', category: 'Containers', provider: 'Microsoft.App/containerApps', icon: 'container',
+      fields: [
+        { k: 'environment', label: 'Container Apps environment', kind: 'ref', ref: 'containerAppEnv', tab: 'Basics' },
+        { k: 'image', label: 'Image', kind: 'text', def: 'mcr.microsoft.com/k8se/quickstart:latest', tab: 'Container' },
+        { k: 'cpu', label: 'CPU cores', kind: 'select', options: ['0.25', '0.5', '0.75', '1', '1.5', '2'], def: '0.5', tab: 'Container', edit: true },
+        { k: 'ingress', label: 'Ingress', kind: 'select', options: ['Disabled', 'Limited to Container Apps environment', 'Accepting traffic from anywhere'], def: 'Accepting traffic from anywhere', tab: 'Ingress', edit: true },
+        { k: 'targetPort', label: 'Target port', kind: 'number', min: 1, max: 65535, def: 80, tab: 'Ingress', edit: true },
+        { k: 'minReplicas', label: 'Min replicas', kind: 'number', min: 0, max: 1000, def: 0, tab: 'Scale', edit: true },
+        { k: 'maxReplicas', label: 'Max replicas', kind: 'number', min: 1, max: 1000, def: 10, tab: 'Scale', edit: true },
+        { k: 'revisionMode', label: 'Revision mode', kind: 'select', options: ['Single', 'Multiple'], def: 'Single', tab: 'Basics', edit: true },
+      ],
+    },
+    keyVault: {
+      label: 'Key vault', plural: 'Key vaults', category: 'Security', provider: 'Microsoft.KeyVault/vaults', icon: 'key',
+      nameRule: { re: /^[a-zA-Z][a-zA-Z0-9-]{1,22}[a-zA-Z0-9]$/, msg: 'Key vault names: 3–24 characters, start with a letter, letters, numbers and hyphens.', globalUnique: true },
+      fields: [
+        { k: 'sku', label: 'Pricing tier', kind: 'select', options: ['Standard', 'Premium'], def: 'Standard', tab: 'Basics' },
+        { k: 'softDeleteDays', label: 'Days to retain deleted vaults', kind: 'number', min: 7, max: 90, def: 90, tab: 'Basics' },
+        { k: 'purgeProtection', label: 'Purge protection', ...yes, def: false, tab: 'Basics', edit: true },
+        { k: 'permissionModel', label: 'Permission model', kind: 'select', options: ['Azure role-based access control', 'Vault access policy'], def: 'Azure role-based access control', tab: 'Access configuration', edit: true },
+        { k: 'diskEncryption', label: 'Azure Disk Encryption for volume encryption', ...yes, def: false, tab: 'Access configuration', edit: true },
+        { k: 'publicNetworkAccess', label: 'Public network access', kind: 'select', options: ['All networks', 'Selected networks', 'Disabled'], def: 'All networks', tab: 'Networking', edit: true },
+      ],
+      children: {
+        secrets: { label: 'Secrets', singular: 'secret', key: 'name', fields: [
+          { k: 'name', label: 'Name', kind: 'text' },
+          { k: 'value', label: 'Secret value', kind: 'text' },
+          { k: 'expires', label: 'Expiration date (YYYY-MM-DD, optional)', kind: 'text', def: '' },
+        ] },
+        keys: { label: 'Keys', singular: 'key', key: 'name', fields: [
+          { k: 'name', label: 'Name', kind: 'text' },
+          { k: 'type', label: 'Key type', kind: 'select', options: ['RSA', 'EC', 'RSA-HSM', 'EC-HSM'], def: 'RSA' },
+          { k: 'size', label: 'RSA key size', kind: 'select', options: ['2048', '3072', '4096'], def: '2048' },
+          { k: 'rotation', label: 'Automatic rotation (days, 0 = off)', kind: 'number', min: 0, def: 0 },
+        ] },
+      },
+    },
+    userAssignedIdentity: {
+      label: 'User assigned managed identity', plural: 'Managed identities', category: 'Security', provider: 'Microsoft.ManagedIdentity/userAssignedIdentities', icon: 'id', fields: [],
+    },
+    logAnalytics: {
+      label: 'Log Analytics workspace', plural: 'Log Analytics workspaces', category: 'Monitoring', provider: 'Microsoft.OperationalInsights/workspaces', icon: 'logs',
+      nameRule: { re: /^[A-Za-z0-9][A-Za-z0-9-]{2,61}[A-Za-z0-9]$/, msg: 'Workspace names: 4–63 characters, letters, numbers and hyphens.' },
+      fields: [
+        { k: 'sku', label: 'Pricing tier', kind: 'select', options: ['PerGB2018', 'CapacityReservation'], def: 'PerGB2018', tab: 'Basics' },
+        { k: 'retentionDays', label: 'Data retention (days)', kind: 'number', min: 30, max: 730, def: 30, tab: 'Usage and estimated costs', edit: true },
+        { k: 'dailyCapGb', label: 'Daily cap (GB, 0 = off)', kind: 'number', min: 0, def: 0, tab: 'Usage and estimated costs', edit: true },
+      ],
+      children: {
+        dataCollectionRules: { label: 'Data collection rules (linked)', singular: 'data collection rule', key: 'name', fields: [
+          { k: 'name', label: 'Rule name', kind: 'text' },
+          { k: 'platform', label: 'Platform type', kind: 'select', options: ['Windows', 'Linux', 'All'], def: 'All' },
+          { k: 'dataSource', label: 'Data source', kind: 'select', options: ['Performance Counters', 'Windows Event Logs', 'Linux Syslog', 'Custom Text Logs'], def: 'Performance Counters' },
+          { k: 'resources', label: 'Resources (VM names, comma-separated)', kind: 'list', def: [] },
+        ] },
+      },
+    },
+    actionGroup: {
+      label: 'Action group', plural: 'Action groups', category: 'Monitoring', provider: 'Microsoft.Insights/actionGroups', icon: 'bell', global: true,
+      fields: [{ k: 'shortName', label: 'Display name (max 12 characters)', kind: 'text', def: '', tab: 'Basics', max: 12 }],
+      children: {
+        receivers: { label: 'Notifications and actions', singular: 'receiver', key: 'name', fields: [
+          { k: 'name', label: 'Name', kind: 'text' },
+          { k: 'type', label: 'Type', kind: 'select', options: ['Email', 'SMS', 'Azure app push', 'Voice', 'Email Azure Resource Manager role', 'Webhook', 'Azure Function', 'Logic app', 'Automation runbook', 'ITSM'], def: 'Email' },
+          { k: 'value', label: 'Address / endpoint / role', kind: 'text' },
+        ] },
+      },
+    },
+    metricAlert: {
+      label: 'Alert rule (metric)', plural: 'Alert rules', category: 'Monitoring', provider: 'Microsoft.Insights/metricAlerts', icon: 'bell', global: true,
+      fields: [
+        { k: 'targetType', label: 'Target resource type', kind: 'select', options: ['vm', 'storageAccount', 'webApp', 'appServicePlan', 'sqlDatabase', 'vmss'], def: 'vm', tab: 'Scope' },
+        { k: 'target', label: 'Target resource name', kind: 'text', tab: 'Scope' },
+        { k: 'signal', label: 'Signal name', kind: 'select', options: ['Percentage CPU', 'Available Memory Bytes', 'Disk Read Operations/Sec', 'Network In Total', 'Used capacity', 'Transactions', 'Http Server Errors', 'Response Time', 'DTU percentage'], def: 'Percentage CPU', tab: 'Condition' },
+        { k: 'aggregation', label: 'Aggregation type', kind: 'select', options: ['Average', 'Maximum', 'Minimum', 'Total', 'Count'], def: 'Average', tab: 'Condition' },
+        { k: 'operator', label: 'Operator', kind: 'select', options: ['Greater than', 'Greater than or equal to', 'Less than', 'Less than or equal to'], def: 'Greater than', tab: 'Condition' },
+        { k: 'threshold', label: 'Threshold value', kind: 'number', def: 80, tab: 'Condition' },
+        { k: 'window', label: 'Check every / lookback period', kind: 'select', options: ['1 minute / 5 minutes', '5 minutes / 15 minutes', '15 minutes / 1 hour', '1 hour / 6 hours'], def: '1 minute / 5 minutes', tab: 'Condition' },
+        { k: 'actionGroup', label: 'Action group', kind: 'ref', ref: 'actionGroup', optional: true, tab: 'Actions' },
+        { k: 'severity', label: 'Severity', kind: 'select', options: ['0 - Critical', '1 - Error', '2 - Warning', '3 - Informational', '4 - Verbose'], def: '3 - Informational', tab: 'Details' },
+        { k: 'enabled', label: 'Enable upon creation', ...yes, def: true, tab: 'Details', edit: true },
+      ],
+    },
+    alertProcessingRule: {
+      label: 'Alert processing rule', plural: 'Alert processing rules', category: 'Monitoring', provider: 'Microsoft.AlertsManagement/actionRules', icon: 'bell', global: true,
+      fields: [
+        { k: 'scope', label: 'Scope (subscription, resource group name or resource name)', kind: 'text', tab: 'Scope' },
+        { k: 'filterSeverity', label: 'Filter: alert severity (empty = all)', kind: 'multi', options: ['0 - Critical', '1 - Error', '2 - Warning', '3 - Informational', '4 - Verbose'], def: [], tab: 'Scope' },
+        { k: 'ruleType', label: 'Rule type', kind: 'select', options: ['Suppress notifications', 'Apply action group'], def: 'Suppress notifications', tab: 'Rule settings' },
+        { k: 'actionGroup', label: 'Action group (Apply action group)', kind: 'ref', ref: 'actionGroup', optional: true, tab: 'Rule settings' },
+        { k: 'schedule', label: 'Apply the rule', kind: 'select', options: ['Always', 'At a specific time', 'Recurring'], def: 'Always', tab: 'Scheduling' },
+        { k: 'scheduleDetail', label: 'Schedule details (e.g. Sat-Sun 00:00-23:59)', kind: 'text', def: '', tab: 'Scheduling' },
+        { k: 'enabled', label: 'Enable rule upon creation', ...yes, def: true, tab: 'Details', edit: true },
+      ],
+    },
+    recoveryVault: {
+      label: 'Recovery Services vault', plural: 'Recovery Services vaults', category: 'Backup', provider: 'Microsoft.RecoveryServices/vaults', icon: 'backup',
+      fields: [
+        { k: 'storageRedundancy', label: 'Backup storage redundancy', kind: 'select', options: ['GeoRedundant', 'LocallyRedundant', 'ZoneRedundant'], def: 'GeoRedundant', tab: 'Properties', edit: true },
+        { k: 'crossRegionRestore', label: 'Cross Region Restore', ...yes, def: false, tab: 'Properties', edit: true },
+        { k: 'softDelete', label: 'Soft delete', kind: 'select', options: ['Enabled', 'Always-on (irreversible)', 'Disabled'], def: 'Enabled', tab: 'Properties', edit: true },
+        { k: 'immutability', label: 'Immutable vault', kind: 'select', options: ['Disabled', 'Enabled', 'Enabled and locked'], def: 'Disabled', tab: 'Properties', edit: true },
+      ],
+      children: {
+        policies: { label: 'Backup policies', singular: 'backup policy', key: 'name', fields: [
+          { k: 'name', label: 'Policy name', kind: 'text' },
+          { k: 'workload', label: 'Datasource type', kind: 'select', options: ['Azure Virtual Machine', 'Azure File Share', 'SQL Server in Azure VM', 'SAP HANA in Azure VM'], def: 'Azure Virtual Machine' },
+          { k: 'policySubType', label: 'Policy sub type (VM)', kind: 'select', options: ['Enhanced', 'Standard'], def: 'Enhanced' },
+          { k: 'frequency', label: 'Frequency', kind: 'select', options: ['Hourly', 'Daily', 'Weekly'], def: 'Daily' },
+          { k: 'hourlyInterval', label: 'Hourly interval (hours, Hourly frequency only)', kind: 'select', options: ['4', '6', '8', '12'], def: '4' },
+          { k: 'time', label: 'Time (HH:MM)', kind: 'text', def: '23:00' },
+          { k: 'instantRestoreDays', label: 'Retain instant recovery snapshots for (days)', kind: 'number', min: 1, max: 30, def: 7 },
+          { k: 'dailyRetentionDays', label: 'Retention of daily backup point (days)', kind: 'number', min: 1, max: 9999, def: 30 },
+          { k: 'weeklyRetentionWeeks', label: 'Retention of weekly backup point (weeks, 0 = off)', kind: 'number', min: 0, max: 5163, def: 0 },
+          { k: 'monthlyRetentionMonths', label: 'Retention of monthly backup point (months, 0 = off)', kind: 'number', min: 0, max: 1188, def: 0 },
+          { k: 'yearlyRetentionYears', label: 'Retention of yearly backup point (years, 0 = off)', kind: 'number', min: 0, max: 99, def: 0 },
+        ] },
+        protectedItems: { label: 'Backup items', singular: 'backup item', key: 'name', fields: [
+          { k: 'name', label: 'Protected resource name (VM, file share or database)', kind: 'text' },
+          { k: 'workload', label: 'Datasource type', kind: 'select', options: ['Azure Virtual Machine', 'Azure File Share', 'SQL Server in Azure VM', 'SAP HANA in Azure VM'], def: 'Azure Virtual Machine' },
+          { k: 'policy', label: 'Backup policy', kind: 'text' },
+        ] },
+        replicatedItems: { label: 'Replicated items (Site Recovery)', singular: 'replicated item', key: 'name', fields: [
+          { k: 'name', label: 'Virtual machine', kind: 'text' },
+          { k: 'targetRegion', label: 'Target region', kind: 'select', options: LOC_KEYS },
+          { k: 'targetResourceGroup', label: 'Target resource group', kind: 'text', def: '' },
+          { k: 'recoveryPointRetentionHours', label: 'Recovery point retention (hours)', kind: 'number', min: 0, max: 360, def: 24 },
+          { k: 'appConsistentFrequencyHours', label: 'App-consistent snapshot frequency (hours, 0 = off)', kind: 'number', min: 0, max: 12, def: 4 },
+        ] },
+      },
+    },
+    backupVault: {
+      label: 'Backup vault', plural: 'Backup vaults', category: 'Backup', provider: 'Microsoft.DataProtection/backupVaults', icon: 'backup',
+      fields: [
+        { k: 'storageRedundancy', label: 'Backup storage redundancy', kind: 'select', options: ['GeoRedundant', 'LocallyRedundant', 'ZoneRedundant'], def: 'GeoRedundant', tab: 'Basics' },
+        { k: 'crossRegionRestore', label: 'Cross Region Restore', ...yes, def: false, tab: 'Basics', edit: true },
+        { k: 'softDelete', label: 'Soft delete', kind: 'select', options: ['Enabled', 'Always-on (irreversible)', 'Disabled'], def: 'Enabled', tab: 'Vault properties', edit: true },
+        { k: 'immutability', label: 'Immutable vault', kind: 'select', options: ['Disabled', 'Enabled', 'Enabled and locked'], def: 'Disabled', tab: 'Vault properties', edit: true },
+      ],
+      children: {
+        policies: { label: 'Backup policies', singular: 'backup policy', key: 'name', fields: [
+          { k: 'name', label: 'Policy name', kind: 'text' },
+          { k: 'datasource', label: 'Datasource type', kind: 'select', options: ['Azure Blobs (Azure Storage)', 'Azure Disks', 'Azure Database for PostgreSQL flexible servers', 'Azure Kubernetes Service', 'Azure Data Lake Storage'], def: 'Azure Blobs (Azure Storage)' },
+          { k: 'operationalRetentionDays', label: 'Operational backup retention (days, 0 = off)', kind: 'number', min: 0, max: 360, def: 30 },
+          { k: 'vaultedRetentionDays', label: 'Vaulted backup retention (days, 0 = off)', kind: 'number', min: 0, max: 3650, def: 0 },
+        ] },
+        protectedItems: { label: 'Backup instances', singular: 'backup instance', key: 'name', fields: [
+          { k: 'name', label: 'Protected resource name', kind: 'text' },
+          { k: 'datasource', label: 'Datasource type', kind: 'select', options: ['Azure Blobs (Azure Storage)', 'Azure Disks', 'Azure Database for PostgreSQL flexible servers', 'Azure Kubernetes Service', 'Azure Data Lake Storage'], def: 'Azure Blobs (Azure Storage)' },
+          { k: 'policy', label: 'Backup policy', kind: 'text' },
+        ] },
+      },
+    },
+    sqlServer: {
+      label: 'SQL server (logical)', plural: 'SQL servers', category: 'Databases', provider: 'Microsoft.Sql/servers', icon: 'sql',
+      nameRule: { re: /^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/, msg: 'Server names: lowercase letters, numbers and hyphens, 1–63 characters.', globalUnique: true },
+      fields: [
+        { k: 'authentication', label: 'Authentication method', kind: 'select', options: ['Use Microsoft Entra-only authentication', 'Use both SQL and Microsoft Entra authentication', 'Use SQL authentication'], def: 'Use Microsoft Entra-only authentication', tab: 'Basics', edit: true },
+        { k: 'entraAdmin', label: 'Microsoft Entra admin (user or group)', kind: 'text', def: '', tab: 'Basics', edit: true },
+        { k: 'publicNetworkAccess', label: 'Public network access', kind: 'select', options: ['Disabled', 'Selected networks'], def: 'Disabled', tab: 'Networking', edit: true },
+        { k: 'allowAzureServices', label: 'Allow Azure services and resources to access this server', ...yes, def: false, tab: 'Networking', edit: true },
+        { k: 'minimumTls', label: 'Minimum TLS version', kind: 'select', options: ['1.2', '1.3'], def: '1.2', tab: 'Networking', edit: true },
+      ],
+      children: {
+        firewallRules: { label: 'Firewall rules', singular: 'firewall rule', key: 'name', fields: [
+          { k: 'name', label: 'Rule name', kind: 'text' },
+          { k: 'startIp', label: 'Start IP', kind: 'text' },
+          { k: 'endIp', label: 'End IP', kind: 'text' },
+        ] },
+        failoverGroups: { label: 'Failover groups', singular: 'failover group', key: 'name', fields: [
+          { k: 'name', label: 'Failover group name', kind: 'text' },
+          { k: 'partnerServer', label: 'Secondary server', kind: 'text' },
+          { k: 'databases', label: 'Databases (comma-separated)', kind: 'list', def: [] },
+          { k: 'failoverPolicy', label: 'Read/write failover policy', kind: 'select', options: ['Automatic', 'Manual'], def: 'Automatic' },
+          { k: 'gracePeriodHours', label: 'Read/write grace period (hours)', kind: 'number', min: 1, def: 1 },
+        ] },
+      },
+    },
+    sqlDatabase: {
+      label: 'SQL database', plural: 'SQL databases', category: 'Databases', provider: 'Microsoft.Sql/servers/databases', icon: 'sql',
+      fields: [
+        { k: 'server', label: 'Server', kind: 'ref', ref: 'sqlServer', tab: 'Basics' },
+        { k: 'elasticPool', label: 'Want to use SQL elastic pool?', ...yes, def: false, tab: 'Basics' },
+        { k: 'sku', label: 'Compute + storage', kind: 'select', options: ['Basic', 'S0', 'S1', 'S3', 'P1', 'GP_Gen5_2', 'GP_S_Gen5_1 (serverless)', 'GP_S_Gen5_2 (serverless)', 'BC_Gen5_2', 'HS_Gen5_2 (Hyperscale)', 'HS_S_Gen5_2 (Hyperscale serverless)'], def: 'GP_S_Gen5_1 (serverless)', tab: 'Basics', edit: true },
+        { k: 'zoneRedundant', label: 'Zone redundancy', ...yes, def: false, tab: 'Basics', edit: true },
+        { k: 'backupRedundancy', label: 'Backup storage redundancy', kind: 'select', options: ['Locally-redundant', 'Zone-redundant', 'Geo-redundant', 'Geo-zone-redundant'], def: 'Geo-redundant', tab: 'Basics', edit: true },
+        { k: 'pitrDays', label: 'Point-in-time restore retention (days)', kind: 'number', min: 1, max: 35, def: 7, tab: 'Backups', edit: true },
+        { k: 'ltrWeeklyWeeks', label: 'Long-term retention: weekly backups (weeks, 0 = off)', kind: 'number', min: 0, max: 520, def: 0, tab: 'Backups', edit: true },
+        { k: 'ltrMonthlyMonths', label: 'Long-term retention: monthly backups (months, 0 = off)', kind: 'number', min: 0, max: 120, def: 0, tab: 'Backups', edit: true },
+        { k: 'ltrYearlyYears', label: 'Long-term retention: yearly backups (years, 0 = off)', kind: 'number', min: 0, max: 10, def: 0, tab: 'Backups', edit: true },
+        { k: 'tde', label: 'Transparent data encryption', ...yes, def: true, tab: 'Security', edit: true },
+        { k: 'geoReplicaServer', label: 'Active geo-replication secondary server (optional)', kind: 'text', def: '', tab: 'Replicas', edit: true },
+      ],
+    },
+    cosmosAccount: {
+      label: 'Azure Cosmos DB account', plural: 'Azure Cosmos DB accounts', category: 'Databases', provider: 'Microsoft.DocumentDB/databaseAccounts', icon: 'cosmos',
+      nameRule: { re: /^[a-z0-9][a-z0-9-]{1,42}[a-z0-9]$/, msg: 'Account names: 3–44 lowercase letters, numbers and hyphens.', globalUnique: true },
+      fields: [
+        { k: 'api', label: 'API', kind: 'select', options: ['NoSQL', 'MongoDB (RU)', 'Cassandra', 'Table', 'Gremlin', 'PostgreSQL'], def: 'NoSQL', tab: 'Basics' },
+        { k: 'capacityMode', label: 'Capacity mode', kind: 'select', options: ['Provisioned throughput', 'Serverless'], def: 'Provisioned throughput', tab: 'Basics' },
+        { k: 'availabilityZones', label: 'Availability zones', ...yes, def: false, tab: 'Basics' },
+        { k: 'consistency', label: 'Default consistency', kind: 'select', options: ['Strong', 'Bounded staleness', 'Session', 'Consistent prefix', 'Eventual'], def: 'Session', tab: 'Basics', edit: true },
+        { k: 'multiRegionWrites', label: 'Multi-region writes', ...yes, def: false, tab: 'Global distribution', edit: true },
+        { k: 'serviceManagedFailover', label: 'Service-managed failover', ...yes, def: true, tab: 'Global distribution', edit: true },
+        { k: 'backupPolicy', label: 'Backup policy', kind: 'select', options: ['Continuous (7 days)', 'Continuous (30 days)', 'Periodic'], def: 'Continuous (7 days)', tab: 'Backup Policy', edit: true },
+        { k: 'backupRedundancy', label: 'Backup storage redundancy (periodic)', kind: 'select', options: ['Geo-redundant', 'Zone-redundant', 'Locally-redundant'], def: 'Geo-redundant', tab: 'Backup Policy' },
+      ],
+      children: {
+        regions: { label: 'Replicate data globally', singular: 'region', key: 'name', fields: [
+          { k: 'name', label: 'Region', kind: 'select', options: LOC_KEYS },
+          { k: 'failoverPriority', label: 'Failover priority', kind: 'number', min: 1, def: 1 },
+        ] },
+      },
+    },
+    frontDoor: {
+      label: 'Front Door profile', plural: 'Front Door and CDN profiles', category: 'Networking', provider: 'Microsoft.Cdn/profiles', icon: 'globe', global: true,
+      fields: [
+        { k: 'tier', label: 'Tier', kind: 'select', options: ['Standard', 'Premium'], def: 'Standard', tab: 'Basics', edit: true },
+        { k: 'endpoint', label: 'Endpoint name', kind: 'text', def: '', tab: 'Basics' },
+        { k: 'wafPolicy', label: 'WAF policy name (optional)', kind: 'text', def: '', tab: 'Security', edit: true },
+        { k: 'wafMode', label: 'WAF policy mode', kind: 'select', options: ['Prevention', 'Detection'], def: 'Prevention', tab: 'Security', edit: true },
+        { k: 'caching', label: 'Enable caching', ...yes, def: false, tab: 'Basics', edit: true },
+      ],
+      children: {
+        origins: { label: 'Origins', singular: 'origin', key: 'name', fields: [
+          { k: 'name', label: 'Name', kind: 'text' },
+          { k: 'hostName', label: 'Origin host name', kind: 'text' },
+          { k: 'priority', label: 'Priority', kind: 'number', min: 1, max: 5, def: 1 },
+          { k: 'weight', label: 'Weight', kind: 'number', min: 1, max: 1000, def: 1000 },
+          { k: 'privateLink', label: 'Enable private link service', ...yes, def: false },
+        ] },
+      },
+    },
+    trafficManager: {
+      label: 'Traffic Manager profile', plural: 'Traffic Manager profiles', category: 'Networking', provider: 'Microsoft.Network/trafficManagerProfiles', icon: 'globe', global: true,
+      fields: [
+        { k: 'routingMethod', label: 'Routing method', kind: 'select', options: ['Performance', 'Weighted', 'Priority', 'Geographic', 'MultiValue', 'Subnet'], def: 'Performance', tab: 'Basics', edit: true },
+        { k: 'ttl', label: 'DNS time to live (seconds)', kind: 'number', min: 0, max: 2147483647, def: 60, tab: 'Configuration', edit: true },
+      ],
+      children: {
+        endpoints: { label: 'Endpoints', singular: 'endpoint', key: 'name', fields: [
+          { k: 'name', label: 'Name', kind: 'text' },
+          { k: 'type', label: 'Type', kind: 'select', options: ['Azure endpoint', 'External endpoint', 'Nested endpoint'], def: 'Azure endpoint' },
+          { k: 'target', label: 'Target resource / FQDN', kind: 'text' },
+          { k: 'priority', label: 'Priority', kind: 'number', min: 1, max: 1000, def: 1 },
+          { k: 'weight', label: 'Weight', kind: 'number', min: 1, max: 1000, def: 1 },
+        ] },
+      },
+    },
+    budget: {
+      label: 'Budget', plural: 'Budgets', category: 'Management', provider: 'Microsoft.Consumption/budgets', icon: 'money', global: true,
+      fields: [
+        { k: 'scope', label: 'Scope (subscription or resource group name)', kind: 'text', def: 'subscription', tab: 'Basics' },
+        { k: 'amount', label: 'Amount (USD)', kind: 'number', min: 1, def: 1000, tab: 'Basics', edit: true },
+        { k: 'resetPeriod', label: 'Reset period', kind: 'select', options: ['Monthly', 'Quarterly', 'Annually', 'BillingMonth', 'BillingQuarter', 'BillingAnnual'], def: 'Monthly', tab: 'Basics' },
+        { k: 'alertPercent', label: 'Alert condition: % of budget (actual)', kind: 'number', min: 1, max: 1000, def: 80, tab: 'Alerts', edit: true },
+        { k: 'alertEmails', label: 'Alert recipients (e-mails, comma-separated)', kind: 'list', def: [], tab: 'Alerts', edit: true },
+        { k: 'actionGroup', label: 'Action group', kind: 'ref', ref: 'actionGroup', optional: true, tab: 'Alerts', edit: true },
+      ],
+    },
+  };
+  Object.entries(T).forEach(([k, t]) => { t.key = k; });
+
+  // ------------------------------------------------------------------------------------------
+  // Helpers
+  // ------------------------------------------------------------------------------------------
+  const clone = o => JSON.parse(JSON.stringify(o));
+  const lc = s => String(s == null ? '' : s).toLowerCase();
+  const eqi = (a, b) => lc(a) === lc(b);
+  const uid = () => Math.random().toString(16).slice(2, 10);
+
+  function ipToInt(ip) {
+    const p = String(ip).trim().split('.');
+    if (p.length !== 4 || p.some(x => !/^\d{1,3}$/.test(x) || Number(x) > 255)) return null;
+    return ((Number(p[0]) << 24) >>> 0) + (Number(p[1]) << 16) + (Number(p[2]) << 8) + Number(p[3]);
+  }
+  function parseCidr(c) {
+    const m = /^(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})$/.exec(String(c).trim());
+    if (!m) return null;
+    const ip = ipToInt(m[1]); const bits = Number(m[2]);
+    if (ip === null || bits > 32) return null;
+    const size = 2 ** (32 - bits);
+    const start = Math.floor(ip / size) * size;
+    return { start, end: start + size - 1, bits, aligned: start === ip, text: `${m[1]}/${bits}` };
+  }
+  const cidrWithin = (inner, outer) => inner.start >= outer.start && inner.end <= outer.end;
+  const cidrOverlap = (a, b) => a.start <= b.end && b.start <= a.end;
+  const list = v => (Array.isArray(v) ? v : String(v == null ? '' : v).split(/[,;\s]+/)).map(s => String(s).trim()).filter(Boolean);
+
+  // Short scope notation: sub | rg:<rg> | res:<type>:<rg>:<name> | mg:<name>
+  function scopeOf(r) { return r.resourceGroup ? `res:${r.type}:${r.resourceGroup}:${r.name}` : `res:${r.type}::${r.name}`; }
+  function scopeChain(env, scope) {
+    const chain = [scope];
+    const m = /^res:([^:]+):([^:]*):(.+)$/.exec(scope);
+    if (m && m[2]) chain.push(`rg:${m[2]}`);
+    const rg = /^rg:(.+)$/.exec(scope);
+    if (scope !== 'sub' && !/^mg:/.test(scope)) chain.push('sub');
+    (env.managementGroups || []).forEach(mg => chain.push(`mg:${mg.name}`));
+    return [...new Set(chain)].filter(Boolean).concat(rg ? [] : []);
+  }
+  function describeScope(env, scope) {
+    if (scope === 'sub') return `Subscription: ${env.subscription.name}`;
+    let m = /^rg:(.+)$/.exec(scope); if (m) return `Resource group: ${m[1]}`;
+    m = /^mg:(.+)$/.exec(scope); if (m) return `Management group: ${m[1]}`;
+    m = /^res:([^:]+):([^:]*):(.+)$/.exec(scope); if (m) return `${(T[m[1]] || {}).label || m[1]}: ${m[3]}`;
+    return scope;
+  }
+  // Converts an ARM id (/subscriptions/x/resourceGroups/rg/providers/.../name) or short notation.
+  function normalizeScope(env, s) {
+    if (!s) return 'sub';
+    s = String(s).trim();
+    if (/^(sub|rg:|res:|mg:)/.test(s)) return s;
+    let m = /^\/providers\/Microsoft\.Management\/managementGroups\/([^/]+)/i.exec(s); if (m) return `mg:${m[1]}`;
+    m = /^\/subscriptions\/[^/]+\/resourceGroups\/([^/]+)\/providers\/([^/]+\/[^/]+)\/([^/]+)/i.exec(s);
+    if (m) {
+      const type = Object.keys(T).find(k => eqi(T[k].provider, m[2])) || m[2];
+      const r = env.resources.find(x => eqi(x.name, m[3]) && eqi(x.resourceGroup, m[1]));
+      return `res:${r ? r.type : type}:${r ? r.resourceGroup : m[1]}:${r ? r.name : m[3]}`;
+    }
+    m = /^\/subscriptions\/[^/]+\/resourceGroups\/([^/]+)\/?$/i.exec(s);
+    if (m) { const rg = env.resourceGroups.find(g => eqi(g.name, m[1])); return `rg:${rg ? rg.name : m[1]}`; }
+    if (/^\/subscriptions\/[^/]+\/?$/i.test(s)) return 'sub';
+    return s;
+  }
+  function armId(env, r) {
+    if (r === 'sub') return `/subscriptions/${env.subscription.id}`;
+    if (typeof r === 'string' && r.startsWith('rg:')) return `/subscriptions/${env.subscription.id}/resourceGroups/${r.slice(3)}`;
+    return `/subscriptions/${env.subscription.id}/resourceGroups/${r.resourceGroup}/providers/${T[r.type].provider}/${r.name}`;
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Environment
+  // ------------------------------------------------------------------------------------------
+  function initialEnv(lab) {
+    const s = clone((lab && lab.initialState) || {});
+    const env = {
+      tenant: { domain: (lab && lab.tenant) || 'contoso.onmicrosoft.com', name: (lab && lab.tenantName) || 'Contoso' },
+      subscription: { id: '8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42', name: (lab && lab.subscriptionName) || 'Azure Lab Subscription' },
+      managementGroups: s.managementGroups || [],
+      resourceGroups: (s.resourceGroups || []).map(g => ({ tags: {}, ...g })),
+      resources: (s.resources || []).map(r => normalizeResource(r)),
+      users: (s.users || []).map(u => ({ accountEnabled: true, department: '', jobTitle: '', usageLocation: '', userType: 'Member', ...u })),
+      groups: (s.groups || []).map(g => ({ type: 'Security', membership: 'Assigned', members: [], owners: [], rule: '', description: '', ...g })),
+      roleAssignments: (s.roleAssignments || []).map(a => ({ id: uid(), ...a })),
+      locks: (s.locks || []).map(l => ({ id: uid(), notes: '', ...l })),
+      policyAssignments: (s.policyAssignments || []).map(p => ({ id: uid(), params: {}, exclusions: [], ...p })),
+      activity: [],
+      seq: 0,
+    };
+    return env;
+  }
+  function normalizeResource(r) {
+    const t = T[r.type];
+    const out = { type: r.type, name: r.name, resourceGroup: r.resourceGroup || '', location: r.location || (t && t.global ? 'global' : 'eastus'), tags: r.tags || {}, props: {} };
+    if (t) {
+      t.fields.forEach(f => { out.props[f.k] = f.def !== undefined ? clone(f.def) : (f.kind === 'bool' ? false : ''); });
+      Object.keys(t.children || {}).forEach(c => { out.props[c] = []; });
+      Object.assign(out.props, clone(t.runtime || {}));
+    }
+    Object.assign(out.props, clone(r.props || {}));
+    // Children supplied in a lab's initialState get the same defaults as children created in the portal/CLI.
+    if (t) Object.entries(t.children || {}).forEach(([ck, cdef]) => {
+      if (!Array.isArray(out.props[ck])) { out.props[ck] = []; return; }
+      out.props[ck] = out.props[ck].map(item => {
+        const full = {};
+        cdef.fields.forEach(f => { full[f.k] = f.def !== undefined ? clone(f.def) : (f.kind === 'bool' ? false : ''); });
+        return Object.assign(full, item);
+      });
+    });
+    return out;
+  }
+
+  const findRg = (env, name) => env.resourceGroups.find(g => eqi(g.name, name));
+  const findRes = (env, type, name, rg) => env.resources.find(r => r.type === type && eqi(r.name, name) && (!rg || eqi(r.resourceGroup, rg)));
+  const findAny = (env, name) => env.resources.find(r => eqi(r.name, name));
+  const findUser = (env, s) => env.users.find(u => eqi(u.upn, s) || eqi(u.displayName, s) || eqi(u.upn.split('@')[0], s));
+  const findGroup = (env, s) => env.groups.find(g => eqi(g.name, s));
+
+  function log(env, op, target, ok, detail) {
+    env.seq = (env.seq || 0) + 1;
+    env.activity.unshift({ n: env.seq, op, target, ok, detail: detail || '', at: new Date().toISOString() });
+    if (env.activity.length > 300) env.activity.length = 300;
+  }
+  const fail = msg => ({ ok: false, error: msg });
+  const done = (extra) => ({ ok: true, ...(extra || {}) });
+
+  // ------------------------------------------------------------------------------------------
+  // Locks & policy
+  // ------------------------------------------------------------------------------------------
+  function effectiveLocks(env, scope) {
+    const chain = scopeChain(env, scope);
+    return env.locks.filter(l => chain.includes(l.scope));
+  }
+  function lockBlocks(env, scope, action) {
+    const ls = effectiveLocks(env, scope);
+    if (ls.some(l => l.level === 'ReadOnly')) return `The scope is locked by a ReadOnly lock ("${ls.find(l => l.level === 'ReadOnly').name}"). Remove the lock first.`;
+    if (action === 'delete' && ls.some(l => l.level === 'CanNotDelete')) return `The resource can't be deleted because of the delete lock "${ls.find(l => l.level === 'CanNotDelete').name}". Remove the lock first.`;
+    return null;
+  }
+  function policiesFor(env, scope) {
+    const chain = scopeChain(env, scope);
+    return env.policyAssignments.filter(p => chain.includes(p.scope) && p.enforcement !== 'Disabled' && !(p.exclusions || []).some(x => chain.includes(x)));
+  }
+  // Applies modify policies and evaluates deny policies for a resource (or resource group when rgMode).
+  function evaluatePolicy(env, res, rgMode) {
+    const scope = rgMode ? `rg:${res.name}` : `rg:${res.resourceGroup}`;
+    const ps = rgMode ? policiesFor(env, 'sub') : policiesFor(env, scope);
+    const t = T[res.type] || {};
+    for (const p of ps) {
+      const prm = p.params || {};
+      const def = p.policy;
+      if (!rgMode && def === 'inherit-tag-rg' && prm.tagName && !(prm.tagName in res.tags)) {
+        const rg = findRg(env, res.resourceGroup);
+        if (rg && rg.tags && prm.tagName in rg.tags) res.tags[prm.tagName] = rg.tags[prm.tagName];
+      }
+      if (!rgMode && def === 'add-tag' && prm.tagName && !(prm.tagName in res.tags)) res.tags[prm.tagName] = prm.tagValue || '';
+    }
+    for (const p of ps) {
+      const prm = p.params || {};
+      const why = `Resource '${res.name}' was disallowed by policy assignment '${p.name}'`;
+      switch (p.policy) {
+        case 'allowed-locations':
+          if (!rgMode && !t.global && res.location !== 'global' && !list(prm.listOfAllowedLocations).some(l => eqi(l, res.location))) return `${why} (Allowed locations: ${list(prm.listOfAllowedLocations).join(', ')}).`;
+          break;
+        case 'allowed-locations-rg':
+          if (rgMode && !list(prm.listOfAllowedLocations).some(l => eqi(l, res.location))) return `${why} (Allowed locations for resource groups: ${list(prm.listOfAllowedLocations).join(', ')}).`;
+          break;
+        case 'allowed-vm-skus':
+          if (!rgMode && (res.type === 'vm' || res.type === 'vmss') && !list(prm.listOfAllowedSKUs).some(s => eqi(s, res.props.size))) return `${why} (Allowed VM sizes: ${list(prm.listOfAllowedSKUs).join(', ')}).`;
+          break;
+        case 'require-tag':
+          if (!rgMode && prm.tagName && !(prm.tagName in res.tags)) return `${why} (tag '${prm.tagName}' is required).`;
+          break;
+        case 'require-tag-value':
+          if (!rgMode && prm.tagName && res.tags[prm.tagName] !== prm.tagValue) return `${why} (tag '${prm.tagName}' must have value '${prm.tagValue}').`;
+          break;
+        case 'require-tag-rg':
+          if (rgMode && prm.tagName && !(prm.tagName in (res.tags || {}))) return `${why} (tag '${prm.tagName}' is required on resource groups).`;
+          break;
+        case 'not-allowed-types':
+          if (!rgMode && list(prm.listOfResourceTypesNotAllowed).some(x => eqi(x, t.provider) || eqi(x, res.type))) return `${why} (resource type ${t.provider} is not allowed).`;
+          break;
+        default:
+      }
+    }
+    return null;
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Validation of resource properties
+  // ------------------------------------------------------------------------------------------
+  function coerce(f, v) {
+    if (v === undefined) return undefined;
+    switch (f.kind) {
+      case 'bool': return v === true || v === 'true' || v === 'on' || v === 1 || v === '1' || v === 'yes' || v === 'Enabled';
+      case 'number': return v === '' || v === null ? null : Number(v);
+      case 'multi': case 'list': case 'cidrs': case 'ips': return list(v);
+      default: return v === null ? '' : String(v).trim();
+    }
+  }
+  function checkField(env, f, v, ctx) {
+    if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) {
+      if (f.optional || f.def !== undefined || f.kind === 'bool') return null;
+      return `${f.label} is required.`;
+    }
+    switch (f.kind) {
+      case 'number':
+        if (Number.isNaN(v)) return `${f.label} must be a number.`;
+        if (f.min !== undefined && v < f.min) return `${f.label} must be at least ${f.min}.`;
+        if (f.max !== undefined && v > f.max) return `${f.label} must be at most ${f.max}.`;
+        break;
+      case 'select':
+        if (!f.options.some(o => o === v)) {
+          const m = f.options.find(o => eqi(o, v));
+          if (m) return { fix: m };
+          return `${f.label}: "${v}" is not a valid value. Allowed: ${f.options.filter(Boolean).join(', ')}.`;
+        }
+        break;
+      case 'multi': {
+        const bad = v.filter(x => !f.options.some(o => eqi(o, x)));
+        if (bad.length) return `${f.label}: invalid value(s) ${bad.join(', ')}.`;
+        return { fix: v.map(x => f.options.find(o => eqi(o, x))) };
+      }
+      case 'cidr': if (!parseCidr(v)) return `${f.label}: "${v}" is not a valid CIDR (e.g. 10.0.1.0/24).`; if (!parseCidr(v).aligned) return `${f.label}: ${v} is not a valid network address for /${parseCidr(v).bits} (did you mean ${intToIp(parseCidr(v).start)}/${parseCidr(v).bits}?).`; break;
+      case 'cidrs': for (const c of v) { const p = parseCidr(c); if (!p) return `${f.label}: "${c}" is not a valid CIDR.`; if (!p.aligned) return `${f.label}: ${c} is not a valid network address.`; } break;
+      case 'ips': for (const c of v) if (ipToInt(c) === null) return `${f.label}: "${c}" is not a valid IP address.`; break;
+      case 'text': if (f.re && !f.re.test(v)) return f.msg || `${f.label} is not valid.`; if (f.max && String(v).length > f.max) return `${f.label} must be at most ${f.max} characters.`; break;
+      case 'ref': {
+        const r = env.resources.find(x => x.type === f.ref && eqi(x.name, v));
+        if (!r) return `${f.label}: ${T[f.ref].label} "${v}" was not found.`;
+        return { fix: r.name, ref: r };
+      }
+      case 'subnet': {
+        const vnetName = ctx[f.of];
+        const vnet = vnetName && env.resources.find(x => x.type === 'vnet' && eqi(x.name, vnetName));
+        if (!vnet) return `${f.label}: select a virtual network first.`;
+        const sn = vnet.props.subnets.find(s => eqi(s.name, v));
+        if (!sn) return `${f.label}: subnet "${v}" does not exist in ${vnet.name}.`;
+        return { fix: sn.name };
+      }
+      default:
+    }
+    return null;
+  }
+  function intToIp(n) { return [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.'); }
+
+  function validateProps(env, type, props, existing) {
+    const t = T[type];
+    for (const f of t.fields) {
+      if (existing && props[f.k] === undefined) continue;
+      const v = props[f.k];
+      const r = checkField(env, f, v, props);
+      if (typeof r === 'string') return r;
+      if (r && r.fix !== undefined) props[f.k] = r.fix;
+    }
+    return typeSpecificRules(env, type, props, existing);
+  }
+
+  function typeSpecificRules(env, type, p, existing) {
+    switch (type) {
+      case 'storageAccount':
+        if (p.performance === 'Premium' && !/^Premium_/.test(p.sku)) return 'Premium performance supports only Premium_LRS or Premium_ZRS redundancy.';
+        if (p.performance === 'Standard' && /^Premium_/.test(p.sku)) return 'Premium_LRS / Premium_ZRS require Premium performance.';
+        if (p.performance === 'Standard' && p.kind !== 'StorageV2') return 'Standard performance requires account kind StorageV2 (general-purpose v2).';
+        if (p.performance === 'Premium' && p.kind === 'StorageV2' && !existing) return 'For Premium performance choose BlockBlobStorage (block blobs) or FileStorage (file shares) – or StorageV2 only for page blobs.';
+        break;
+      case 'vnet': {
+        const cs = p.addressSpace.map(parseCidr);
+        for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) if (cidrOverlap(cs[i], cs[j])) return 'Address spaces within a virtual network cannot overlap.';
+        if (existing) {
+          for (const sn of existing.props.subnets) if (!cs.some(c => cidrWithin(parseCidr(sn.prefix), c))) return `Address space can't be removed: subnet ${sn.name} (${sn.prefix}) uses it.`;
+          for (const pe of existing.props.peerings) {
+            const remote = findRes(env, 'vnet', pe.remoteVnet);
+            if (remote && remote.props.addressSpace.some(a => cs.some(c => cidrOverlap(parseCidr(a), c)))) return `The new address space overlaps with peered network ${remote.name}.`;
+          }
+        }
+        break;
+      }
+      case 'vm': {
+        if (p.availabilityOption === 'Availability zone' && !p.zone) return 'Select an availability zone (1, 2 or 3).';
+        if (p.availabilityOption !== 'Availability zone' && p.zone) p.zone = '';
+        if (p.availabilityOption === 'Availability set' && !p.availabilitySet) return 'Select an availability set.';
+        if (p.availabilityOption !== 'Availability set') p.availabilitySet = '';
+        if (p.publicIp) { const pip = findRes(env, 'publicIp', p.publicIp); if (pip && env.resources.some(r => r.type === 'vm' && r !== existing && eqi(r.props.publicIp, pip.name))) return `Public IP ${pip.name} is already associated with another network interface.`; }
+        if (/Windows/.test(p.image) && p.authType === 'SSH public key') p.authType = 'Password';
+        if (p.publicInboundPorts === 'None') p.inboundPorts = [];
+        if (/ZRS/.test(p.osDiskType) && p.availabilityOption === 'Availability zone') { /* allowed */ }
+        break;
+      }
+      case 'bastion': {
+        const v = findRes(env, 'vnet', p.vnet);
+        if (!v) break;
+        const sn = v.props.subnets.find(s => s.name === 'AzureBastionSubnet');
+        if (p.sku !== 'Developer' && !sn) return `Virtual network ${v.name} must contain a subnet named AzureBastionSubnet (prefix /26 or larger) for the ${p.sku} tier.`;
+        if (sn && parseCidr(sn.prefix).bits > 26 && p.sku !== 'Developer') return 'AzureBastionSubnet must be /26 or larger.';
+        if (p.sku !== 'Developer' && !p.publicIp && p.sku !== 'Premium') return 'A Standard SKU public IP address is required.';
+        if (p.nativeClient && !['Standard', 'Premium'].includes(p.sku)) return 'Native client support requires the Standard or Premium tier.';
+        break;
+      }
+      case 'appServicePlan':
+        if (p.zoneRedundant && !/v3|mv3|I1v2/.test(p.sku)) return 'Zone redundancy requires a Premium v3 (or Isolated v2) plan.';
+        if (p.zoneRedundant && p.instances < 2) return 'Zone-redundant plans need at least 2 instances.';
+        if (p.sku === 'F1' && p.instances > 1) return 'Free plans support a single instance.';
+        if (p.autoscale !== 'Manual' && /^(F1|B\d)$/.test(p.sku)) return 'Autoscale requires Standard tier or higher.';
+        if (p.autoscale === 'Automatic' && !/v3|mv3/.test(p.sku)) return 'Automatic scaling requires a Premium v2/v3 plan.';
+        break;
+      case 'containerRegistry':
+        if (p.zoneRedundancy && p.sku !== 'Premium') return 'Zone redundancy requires the Premium tier.';
+        if (p.publicNetworkAccess === 'Disabled' && p.sku !== 'Premium') return 'Private endpoints / disabling public access require the Premium tier.';
+        break;
+      case 'containerApp':
+        if (p.minReplicas > p.maxReplicas) return 'Min replicas cannot exceed max replicas.';
+        break;
+      case 'vmss':
+        if (p.scalingPolicy === 'Autoscaling' && p.minInstances > p.maxInstances) return 'Minimum instances cannot exceed maximum instances.';
+        break;
+      case 'loadBalancer':
+        if (p.type === 'Public' && p.frontendPublicIp === '') return 'A public load balancer needs a frontend public IP address.';
+        if (p.type === 'Internal' && !p.frontendVnet) return 'An internal load balancer needs a virtual network and subnet.';
+        break;
+      case 'keyVault':
+        if (existing && existing.props.purgeProtection && p.purgeProtection === false) return 'Purge protection cannot be disabled once it is enabled.';
+        break;
+      case 'recoveryVault': case 'backupVault':
+        if (existing && existing.props.softDelete === 'Always-on (irreversible)' && p.softDelete && p.softDelete !== 'Always-on (irreversible)') return 'Always-on soft delete cannot be disabled.';
+        if (existing && existing.props.immutability === 'Enabled and locked' && p.immutability && p.immutability !== 'Enabled and locked') return 'A locked immutable vault cannot be unlocked.';
+        if (existing && type === 'recoveryVault' && p.storageRedundancy && p.storageRedundancy !== existing.props.storageRedundancy && existing.props.protectedItems.length) return 'Storage redundancy can only be changed before any item is protected.';
+        if (p.crossRegionRestore && (p.storageRedundancy || (existing && existing.props.storageRedundancy)) !== 'GeoRedundant') return 'Cross Region Restore requires GeoRedundant storage.';
+        break;
+      case 'sqlDatabase':
+        if (p.zoneRedundant && /^(Basic|S\d)$/.test(p.sku)) return 'Zone redundancy is not available for Basic/Standard (DTU) tiers.';
+        break;
+      case 'cosmosAccount':
+        if (p.capacityMode === 'Serverless' && p.multiRegionWrites) return 'Serverless accounts support a single region only.';
+        break;
+      default:
+    }
+    return null;
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Operations (shared by the portal UI and the CLI)
+  // ------------------------------------------------------------------------------------------
+  function createResourceGroup(env, d) {
+    const name = String(d.name || '').trim();
+    if (!/^[-\w._()]{1,90}$/.test(name) || /\.$/.test(name)) return fail('Resource group names: up to 90 characters – letters, digits, underscores, hyphens, periods (not at the end) and parentheses.');
+    if (findRg(env, name)) return fail(`A resource group named ${name} already exists in this subscription.`);
+    const loc = lc(d.location || 'eastus');
+    if (!LOC_KEYS.includes(loc)) return fail(`"${d.location}" is not a valid region.`);
+    const rg = { name, location: loc, tags: d.tags || {} };
+    const denied = evaluatePolicy(env, rg, true);
+    if (denied) { log(env, 'Create resource group', name, false, denied); return fail(denied); }
+    env.resourceGroups.push(rg);
+    log(env, 'Create resource group', name, true);
+    return done({ item: rg });
+  }
+  function updateResourceGroup(env, name, patch) {
+    const rg = findRg(env, name);
+    if (!rg) return fail(`Resource group ${name} not found.`);
+    const blocked = lockBlocks(env, `rg:${rg.name}`, 'update');
+    if (blocked && patch.tags) return fail(blocked);
+    if (patch.tags) {
+      const test = { ...rg, tags: patch.tags };
+      const denied = evaluatePolicy(env, test, true);
+      if (denied) return fail(denied);
+      rg.tags = patch.tags;
+    }
+    log(env, 'Update resource group', rg.name, true);
+    return done({ item: rg });
+  }
+  function deleteResourceGroup(env, name) {
+    const rg = findRg(env, name);
+    if (!rg) return fail(`Resource group ${name} not found.`);
+    const scopes = [`rg:${rg.name}`, ...env.resources.filter(r => eqi(r.resourceGroup, rg.name)).map(scopeOf)];
+    for (const s of scopes) { const b = lockBlocks(env, s, 'delete'); if (b) { log(env, 'Delete resource group', rg.name, false, b); return fail(b); } }
+    env.resources = env.resources.filter(r => !eqi(r.resourceGroup, rg.name));
+    env.resourceGroups = env.resourceGroups.filter(g => g !== rg);
+    env.locks = env.locks.filter(l => !scopes.includes(l.scope));
+    env.roleAssignments = env.roleAssignments.filter(a => !scopes.includes(a.scope));
+    log(env, 'Delete resource group', rg.name, true);
+    return done();
+  }
+
+  function createResource(env, type, d) {
+    const t = T[type];
+    if (!t) return fail(`Unknown resource type ${type}.`);
+    const name = String(d.name || '').trim();
+    if (!name) return fail('Name is required.');
+    if (t.nameRule && !t.nameRule.re.test(name)) return fail(t.nameRule.msg);
+    if (!t.global || d.resourceGroup) {
+      if (!d.resourceGroup) return fail('Resource group is required.');
+      if (!findRg(env, d.resourceGroup)) return fail(`Resource group ${d.resourceGroup} does not exist.`);
+    }
+    const rgName = d.resourceGroup ? findRg(env, d.resourceGroup).name : '';
+    if (t.nameRule && t.nameRule.globalUnique ? env.resources.some(r => r.type === type && eqi(r.name, name)) : findRes(env, type, name, rgName)) return fail(t.nameRule && t.nameRule.globalUnique ? `The name ${name} is already taken. ${t.label} names must be globally unique.` : `A ${t.label.toLowerCase()} named ${name} already exists in ${rgName}.`);
+    const loc = t.global ? 'global' : lc(d.location || (findRg(env, rgName) || {}).location || 'eastus');
+    if (!t.global && !LOC_KEYS.includes(loc)) return fail(`"${d.location}" is not a valid region.`);
+    const blocked = rgName && lockBlocks(env, `rg:${rgName}`, 'create');
+    if (blocked) return fail(blocked);
+    const res = normalizeResource({ type, name, resourceGroup: rgName, location: loc, tags: { ...(d.tags || {}) } });
+    for (const f of t.fields) { const v = coerce(f, (d.props || {})[f.k]); if (v !== undefined) res.props[f.k] = v; }
+    const err = validateProps(env, type, res.props, null);
+    if (err) { log(env, `Create ${t.label}`, name, false, err); return fail(err); }
+    const regionErr = regionRules(env, res);
+    if (regionErr) { log(env, `Create ${t.label}`, name, false, regionErr); return fail(regionErr); }
+    const denied = evaluatePolicy(env, res, false);
+    if (denied) { log(env, `Create ${t.label}`, name, false, denied); return fail(denied); }
+    // initial children (e.g. vnet created with a first subnet)
+    for (const [ck, cdef] of Object.entries(t.children || {})) {
+      for (const child of ((d.props || {})[ck] || [])) {
+        const r = validateChild(env, res, ck, cdef, child, null);
+        if (!r.ok) { log(env, `Create ${t.label}`, name, false, r.error); return r; }
+        res.props[ck].push(r.item);
+      }
+    }
+    if (type === 'vm') afterVmCreate(env, res);
+    env.resources.push(res);
+    log(env, `Create ${t.label}`, name, true);
+    return done({ item: res });
+  }
+
+  function regionRules(env, res) {
+    const p = res.props;
+    const same = (refType, refName, label) => {
+      const r = findRes(env, refType, refName);
+      if (r && r.location !== 'global' && r.location !== res.location) return `${label} ${r.name} is in ${r.location}; it must be in the same region as the ${T[res.type].label.toLowerCase()} (${res.location}).`;
+      return null;
+    };
+    if (res.type === 'vm' || res.type === 'vmss') return same('vnet', p.vnet, 'Virtual network') || (p.publicIp && same('publicIp', p.publicIp, 'Public IP address')) || (p.availabilitySet && same('availabilitySet', p.availabilitySet, 'Availability set'));
+    if (res.type === 'bastion') return same('vnet', p.vnet, 'Virtual network');
+    if (res.type === 'webApp') return same('appServicePlan', p.plan, 'App Service plan');
+    if (res.type === 'natGateway' && p.publicIp) return same('publicIp', p.publicIp, 'Public IP address');
+    if (res.type === 'sqlDatabase') { const s = findRes(env, 'sqlServer', p.server); if (s && s.location !== res.location) res.location = s.location; }
+    if (res.type === 'containerApp') { const e = findRes(env, 'containerAppEnv', p.environment); if (e) res.location = e.location; }
+    return null;
+  }
+
+  function afterVmCreate(env, vm) {
+    // A Basic NIC NSG with the selected inbound ports is created automatically (like the portal does).
+    if (vm.props.nicNsg === 'Basic') {
+      const nsgName = `${vm.name}-nsg`;
+      if (!findRes(env, 'nsg', nsgName, vm.resourceGroup)) {
+        const nsg = normalizeResource({ type: 'nsg', name: nsgName, resourceGroup: vm.resourceGroup, location: vm.location });
+        let prio = 300;
+        (vm.props.inboundPorts || []).forEach(pt => {
+          const port = /\((\d+)\)/.exec(pt)[1];
+          nsg.props.rules.push({ name: pt.split(' ')[0], priority: prio, direction: 'Inbound', access: 'Allow', protocol: 'TCP', source: 'Any', sourcePorts: '*', destination: 'Any', destinationPorts: port });
+          prio += 20;
+        });
+        env.resources.push(nsg);
+      }
+      vm.props.nicNsgRef = nsgName;
+    }
+    vm.props.nic = `${vm.name}-nic`;
+    vm.props.privateIp = nextIp(env, vm.props.vnet, vm.props.subnet);
+  }
+  function nextIp(env, vnetName, subnetName) {
+    const v = findRes(env, 'vnet', vnetName); if (!v) return '';
+    const sn = v.props.subnets.find(s => eqi(s.name, subnetName)); if (!sn) return '';
+    const c = parseCidr(sn.prefix);
+    const used = new Set(env.resources.filter(r => r.props && r.props.privateIp).map(r => r.props.privateIp));
+    for (let i = c.start + 4; i < c.end; i++) { const ip = intToIp(i); if (!used.has(ip)) return ip; }
+    return '';
+  }
+
+  function updateResource(env, type, name, rg, patch) {
+    const t = T[type];
+    const res = findRes(env, type, name, rg);
+    if (!res) return fail(`${t ? t.label : type} ${name} not found.`);
+    const blocked = lockBlocks(env, scopeOf(res), 'update');
+    if (blocked) { log(env, `Update ${t.label}`, name, false, blocked); return fail(blocked); }
+    const next = clone(res.props);
+    const changed = {};
+    for (const f of t.fields) {
+      if (!patch.props || patch.props[f.k] === undefined) continue;
+      const v = coerce(f, patch.props[f.k]);
+      next[f.k] = v; changed[f.k] = v;
+    }
+    if (type === 'vm' && changed.size && res.props.powerState === 'running' && !patch.allowRunningResize) { /* resize on a running VM restarts it – allowed */ }
+    if (type === 'storageAccount' && changed.sku && /^Premium/.test(res.props.sku) !== /^Premium/.test(changed.sku)) return fail('You cannot change between Standard and Premium performance tiers after creation.');
+    if (type === 'storageAccount' && changed.hierarchicalNamespace !== undefined) return fail('Hierarchical namespace is set at creation (use the upgrade wizard to enable it).');
+    const err = validateProps(env, type, next, res);
+    if (err) { log(env, `Update ${t.label}`, name, false, err); return fail(err); }
+    const test = { ...res, props: next, tags: patch.tags ? { ...patch.tags } : { ...res.tags } };
+    const denied = evaluatePolicy(env, test, false);
+    if (denied) { log(env, `Update ${t.label}`, name, false, denied); return fail(denied); }
+    res.props = next;
+    res.tags = test.tags;
+    log(env, `Update ${t.label}`, name, true, Object.keys(changed).join(', '));
+    return done({ item: res });
+  }
+
+  function deleteResource(env, type, name, rg) {
+    const res = findRes(env, type, name, rg);
+    if (!res) return fail(`${type} ${name} not found.`);
+    const blocked = lockBlocks(env, scopeOf(res), 'delete');
+    if (blocked) { log(env, `Delete ${T[type].label}`, name, false, blocked); return fail(blocked); }
+    // dependencies
+    const users = env.resources.filter(r => r !== res && T[r.type] && T[r.type].fields.some(f => f.kind === 'ref' && f.ref === type && eqi(r.props[f.k], res.name)));
+    const subnetUsers = env.resources.filter(r => r.type === 'vnet' && r.props.subnets.some(s => eqi(s.nsg, res.name) || eqi(s.routeTable, res.name) || eqi(s.natGateway, res.name)) && ['nsg', 'routeTable', 'natGateway'].includes(type));
+    if (users.length || subnetUsers.length) {
+      const msg = `${res.name} is in use by ${[...users, ...subnetUsers].map(r => r.name).join(', ')}. Remove the association first.`;
+      log(env, `Delete ${T[type].label}`, name, false, msg); return fail(msg);
+    }
+    env.resources = env.resources.filter(r => r !== res);
+    env.locks = env.locks.filter(l => l.scope !== scopeOf(res));
+    env.roleAssignments = env.roleAssignments.filter(a => a.scope !== scopeOf(res));
+    log(env, `Delete ${T[type].label}`, name, true);
+    return done();
+  }
+
+  function validateChild(env, res, ck, cdef, data, existing) {
+    const item = existing ? clone(existing) : {};
+    for (const f of cdef.fields) {
+      let v = coerce(f, data[f.k]);
+      if (v === undefined) v = existing ? existing[f.k] : (f.def !== undefined ? clone(f.def) : (f.kind === 'bool' ? false : ''));
+      item[f.k] = v;
+    }
+    for (const f of cdef.fields) {
+      const r = checkField(env, f, item[f.k], item);
+      if (typeof r === 'string') return fail(r);
+      if (r && r.fix !== undefined) item[f.k] = r.fix;
+    }
+    const key = cdef.key;
+    if (!item[key]) return fail(`${cdef.fields[0].label} is required.`);
+    if (res.props[ck].some(c => c !== existing && eqi(c[key], item[key]))) return fail(`A ${cdef.singular} named ${item[key]} already exists.`);
+    const err = childRules(env, res, ck, item, existing);
+    if (err) return fail(err);
+    return done({ item });
+  }
+
+  function childRules(env, res, ck, c, existing) {
+    if (res.type === 'vnet' && ck === 'subnets') {
+      const p = parseCidr(c.prefix);
+      if (!res.props.addressSpace.some(a => cidrWithin(p, parseCidr(a)))) return `Subnet address range ${c.prefix} is not contained in the virtual network address space (${res.props.addressSpace.join(', ')}).`;
+      const o = res.props.subnets.find(s => s !== existing && s.name !== c.name && cidrOverlap(parseCidr(s.prefix), p));
+      if (o) return `Subnet ${c.prefix} overlaps with subnet ${o.name} (${o.prefix}).`;
+      if (p.bits > 29) return 'The smallest supported subnet is /29.';
+      if (c.name === 'GatewaySubnet' && c.nsg) return 'Network security groups are not supported on GatewaySubnet.';
+      if (c.name === 'AzureBastionSubnet' && p.bits > 26) return 'AzureBastionSubnet must be /26 or larger.';
+      if (c.name === 'AzureFirewallSubnet' && p.bits > 26) return 'AzureFirewallSubnet must be /26 or larger.';
+      for (const [k, tp] of [['nsg', 'nsg'], ['routeTable', 'routeTable'], ['natGateway', 'natGateway']]) {
+        if (!c[k]) continue;
+        const r = findRes(env, tp, c[k]);
+        if (r && r.location !== res.location) return `${T[tp].label} ${r.name} must be in the same region as the virtual network (${res.location}).`;
+      }
+      if (existing && existing.prefix !== c.prefix && env.resources.some(r => (r.type === 'vm' || r.type === 'vmss') && eqi(r.props.vnet, res.name) && eqi(r.props.subnet, existing.name))) return `Subnet ${existing.name} is in use; its address range can't be changed.`;
+    }
+    if (res.type === 'vnet' && ck === 'peerings') {
+      const remote = findRes(env, 'vnet', c.remoteVnet);
+      if (!remote) return `Virtual network ${c.remoteVnet} not found.`;
+      if (remote === res) return 'A virtual network cannot be peered with itself.';
+      const overlap = res.props.addressSpace.some(a => remote.props.addressSpace.some(b => cidrOverlap(parseCidr(a), parseCidr(b))));
+      if (overlap) return `Cannot peer ${res.name} with ${remote.name}: their address spaces overlap.`;
+      if (!existing && res.props.peerings.some(pe => eqi(pe.remoteVnet, remote.name))) return `${res.name} is already peered with ${remote.name}.`;
+      if (c.useRemoteGateways) {
+        const back = remote.props.peerings.find(pe => eqi(pe.remoteVnet, res.name));
+        if (!back || !back.allowGatewayTransit) return 'Use remote gateways requires the remote peering to allow gateway transit.';
+      }
+    }
+    if (res.type === 'nsg' && ck === 'rules') {
+      if (res.props.rules.some(r => r !== existing && r.direction === c.direction && Number(r.priority) === Number(c.priority))) return `A ${c.direction.toLowerCase()} rule with priority ${c.priority} already exists. Priorities must be unique per direction.`;
+      if (!/^(\*|\d{1,5}(-\d{1,5})?(,\d{1,5}(-\d{1,5})?)*)$/.test(String(c.destinationPorts).replace(/\s/g, ''))) return 'Destination port ranges must be *, a port, a range (1000-2000) or a comma-separated list.';
+      if (!/^(\*|\d{1,5}(-\d{1,5})?(,\d{1,5}(-\d{1,5})?)*)$/.test(String(c.sourcePorts).replace(/\s/g, ''))) return 'Source port ranges must be *, a port, a range or a comma-separated list.';
+      for (const k of ['source', 'destination']) {
+        const v = String(c[k]);
+        if (!(v === '*' || SERVICE_TAGS.some(s => eqi(s, v)) || list(v).every(x => parseCidr(x) || ipToInt(x) !== null))) return `${k === 'source' ? 'Source' : 'Destination'} "${v}" must be Any, an IP address/CIDR list or a service tag (${SERVICE_TAGS.slice(1).join(', ')}).`;
+        if (v === '*') c[k] = 'Any';
+      }
+      c.destinationPorts = String(c.destinationPorts).replace(/\s/g, '');
+      c.sourcePorts = String(c.sourcePorts).replace(/\s/g, '');
+    }
+    if (res.type === 'routeTable' && ck === 'routes') {
+      if (c.nextHopType === 'VirtualAppliance' && ipToInt(c.nextHopIp) === null) return 'Next hop address is required (a valid IP) for VirtualAppliance.';
+      if (c.nextHopType !== 'VirtualAppliance') c.nextHopIp = '';
+    }
+    if (res.type === 'storageAccount' && ck === 'containers' && c.publicAccess !== 'None' && !res.props.allowBlobPublicAccess) return 'Anonymous access is not permitted on this storage account. Enable "Allow blob anonymous access" in Configuration first.';
+    if (res.type === 'storageAccount' && ck === 'fileShares') {
+      if (res.props.kind === 'BlockBlobStorage') return 'BlockBlobStorage accounts do not support file shares.';
+      if (res.props.performance === 'Premium' && c.tier !== 'Premium') c.tier = 'Premium';
+      if (res.props.performance === 'Standard' && c.tier === 'Premium') return 'Premium file shares require a FileStorage (Premium) account.';
+    }
+    if (res.type === 'storageAccount' && ck === 'containers' && res.props.kind === 'FileStorage') return 'FileStorage accounts support only file shares.';
+    if (res.type === 'storageAccount' && ck === 'lifecycleRules') {
+      if (res.props.kind === 'FileStorage') return 'Lifecycle management applies to blob data.';
+      const seq = [c.coolAfterDays, c.coldAfterDays, c.archiveAfterDays, c.deleteAfterDays].filter(x => x > 0);
+      for (let i = 1; i < seq.length; i++) if (seq[i] <= seq[i - 1]) return 'Each later action must use a larger number of days (cool < cold < archive < delete).';
+      if (!seq.length) return 'Add at least one action.';
+      if (c.archiveAfterDays > 0 && /ZRS/.test(res.props.sku)) return 'The archive tier is not supported for ZRS, GZRS or RA-GZRS accounts.';
+    }
+    if (res.type === 'storageAccount' && ck === 'networkRules') {
+      if (c.type === 'VirtualNetwork') {
+        if (!c.vnet || !c.subnet) return 'Select a virtual network and subnet.';
+        const v = findRes(env, 'vnet', c.vnet);
+        const sn = v && v.props.subnets.find(s => eqi(s.name, c.subnet));
+        if (sn && !(sn.serviceEndpoints || []).includes('Microsoft.Storage')) {
+          sn.serviceEndpoints = [...(sn.serviceEndpoints || []), 'Microsoft.Storage']; // the portal enables it for you
+        }
+      } else if (!c.ipRange || !(parseCidr(c.ipRange) || ipToInt(c.ipRange) !== null)) return 'Enter a public IP address or CIDR range.';
+    }
+    if (res.type === 'webApp' && ck === 'slots') {
+      const plan = findRes(env, 'appServicePlan', res.props.plan);
+      if (plan && /^(F1|B\d)$/.test(plan.props.sku)) return `Deployment slots require Standard tier or higher (plan ${plan.name} is ${plan.props.sku}).`;
+      const max = plan && /^S/.test(plan.props.sku) ? 5 : 20;
+      if (res.props.slots.length >= max && !existing) return `The plan's tier supports at most ${max} slots.`;
+      if (c.name === 'production') return 'The name "production" is reserved.';
+    }
+    if (res.type === 'webApp' && ck === 'customDomains') {
+      const plan = findRes(env, 'appServicePlan', res.props.plan);
+      if (plan && plan.props.sku === 'F1') return 'Custom domains are not supported on the Free (F1) tier.';
+      if (plan && c.tls !== 'None' && /^(F1)$/.test(plan.props.sku)) return 'TLS bindings require Basic tier or higher.';
+    }
+    if (res.type === 'recoveryVault' && ck === 'protectedItems') {
+      const pol = res.props.policies.find(p => eqi(p.name, c.policy));
+      if (!pol) return `Backup policy ${c.policy} does not exist in the vault.`;
+      if (pol.workload !== c.workload) return `Policy ${pol.name} is for ${pol.workload}, not ${c.workload}.`;
+      if (c.workload === 'Azure Virtual Machine') {
+        const vm = findRes(env, 'vm', c.name);
+        if (!vm) return `Virtual machine ${c.name} not found.`;
+        if (vm.location !== res.location) return `The vault must be in the same region as the VM (${vm.location}).`;
+        const other = env.resources.find(r => r.type === 'recoveryVault' && r !== res && r.props.protectedItems.some(i => eqi(i.name, vm.name)));
+        if (other) return `${vm.name} is already protected by vault ${other.name}.`;
+        if (vm.props.securityType === 'Trusted launch virtual machines' && pol.policySubType !== 'Enhanced') return 'Trusted launch VMs require an Enhanced backup policy.';
+      }
+    }
+    if (res.type === 'recoveryVault' && ck === 'replicatedItems') {
+      const vm = findRes(env, 'vm', c.name);
+      if (!vm) return `Virtual machine ${c.name} not found.`;
+      if (eqi(c.targetRegion, vm.location)) return 'The target region must be different from the source region.';
+      if (eqi(res.location, vm.location)) return 'For Site Recovery the vault must be in the target region, not the source region.';
+      if (!eqi(res.location, c.targetRegion)) return `The vault is in ${res.location}; it must be in the target region (${c.targetRegion}).`;
+    }
+    if (res.type === 'recoveryVault' && ck === 'policies') {
+      if (c.frequency === 'Hourly' && c.policySubType !== 'Enhanced' && c.workload === 'Azure Virtual Machine') return 'Hourly backups require an Enhanced policy.';
+    }
+    if (res.type === 'backupVault' && ck === 'protectedItems') {
+      const pol = res.props.policies.find(p => eqi(p.name, c.policy));
+      if (!pol) return `Backup policy ${c.policy} does not exist in the vault.`;
+      if (pol.datasource !== c.datasource) return `Policy ${pol.name} is for ${pol.datasource}.`;
+    }
+    if (res.type === 'actionGroup' && ck === 'receivers' && c.type === 'Email' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.value)) return 'Enter a valid e-mail address.';
+    if (res.type === 'privateDnsZone' && ck === 'vnetLinks') {
+      if (c.autoRegistration && env.resources.some(z => z.type === 'privateDnsZone' && z !== res && z.props.vnetLinks.some(l => l.autoRegistration && eqi(l.vnet, c.vnet)))) return 'A virtual network can be linked with auto registration to only one private DNS zone.';
+      if (res.props.vnetLinks.some(l => l !== existing && eqi(l.vnet, c.vnet))) return `${c.vnet} is already linked to this zone.`;
+    }
+    if (res.type === 'loadBalancer' && ck === 'rules') {
+      if (c.backendPool && !res.props.backendPools.some(b => eqi(b.name, c.backendPool))) return `Backend pool ${c.backendPool} does not exist on ${res.name}.`;
+      if (c.probe && !res.props.probes.some(b => eqi(b.name, c.probe))) return `Health probe ${c.probe} does not exist on ${res.name}.`;
+    }
+    if (res.type === 'sqlServer' && ck === 'failoverGroups') {
+      const partner = findRes(env, 'sqlServer', c.partnerServer);
+      if (!partner) return `Secondary server ${c.partnerServer} not found.`;
+      if (partner === res) return 'The secondary server must be a different server.';
+      if (partner.location === res.location) return 'The secondary server must be in a different region from the primary server.';
+      const missing = (c.databases || []).filter(d => !env.resources.some(r => r.type === 'sqlDatabase' && eqi(r.name, d) && eqi(r.props.server, res.name)));
+      if (missing.length) return `Database(s) ${missing.join(', ')} not found on server ${res.name}.`;
+    }
+    if (res.type === 'containerRegistry' && ck === 'replications' && res.props.sku !== 'Premium') return 'Geo-replication requires the Premium tier.';
+    if (res.type === 'containerRegistry' && ck === 'replications' && eqi(c.name, res.location)) return 'The home region is already a replica.';
+    if (res.type === 'vm' && ck === 'dataDisks') {
+      if (res.props.dataDisks.some(d => d !== existing && Number(d.lun) === Number(c.lun))) return `LUN ${c.lun} is already in use.`;
+      if (/UltraSSD|PremiumV2/.test(c.sku) && c.caching !== 'None') return 'Ultra Disks and Premium SSD v2 only support host caching None.';
+      if (/ZRS/.test(c.sku) && res.props.availabilityOption === 'Availability zone') { /* ok */ }
+    }
+    if (res.type === 'cosmosAccount' && ck === 'regions' && res.props.capacityMode === 'Serverless' && res.props.regions.length >= 1 && !existing) return 'Serverless accounts can only run in a single region.';
+    return null;
+  }
+
+  function addChild(env, type, name, rg, ck, data) {
+    const res = findRes(env, type, name, rg);
+    if (!res) return fail(`${T[type] ? T[type].label : type} ${name} not found.`);
+    const cdef = (T[type].children || {})[ck];
+    if (!cdef) return fail(`Unknown collection ${ck}.`);
+    const blocked = lockBlocks(env, scopeOf(res), 'update');
+    if (blocked) return fail(blocked);
+    const r = validateChild(env, res, ck, cdef, data, null);
+    if (!r.ok) { log(env, `Add ${cdef.singular}`, `${name}/${data[cdef.key] || ''}`, false, r.error); return r; }
+    res.props[ck].push(r.item);
+    log(env, `Add ${cdef.singular}`, `${name}/${r.item[cdef.key]}`, true);
+    return done({ item: r.item });
+  }
+  function updateChild(env, type, name, rg, ck, key, data) {
+    const res = findRes(env, type, name, rg);
+    if (!res) return fail(`${type} ${name} not found.`);
+    const cdef = T[type].children[ck];
+    const existing = res.props[ck].find(c => eqi(c[cdef.key], key));
+    if (!existing) return fail(`${cdef.singular} ${key} not found.`);
+    const blocked = lockBlocks(env, scopeOf(res), 'update');
+    if (blocked) return fail(blocked);
+    const r = validateChild(env, res, ck, cdef, { ...data, [cdef.key]: existing[cdef.key] }, existing);
+    if (!r.ok) { log(env, `Update ${cdef.singular}`, `${name}/${key}`, false, r.error); return r; }
+    Object.assign(existing, r.item);
+    log(env, `Update ${cdef.singular}`, `${name}/${key}`, true);
+    return done({ item: existing });
+  }
+  function removeChild(env, type, name, rg, ck, key) {
+    const res = findRes(env, type, name, rg);
+    if (!res) return fail(`${type} ${name} not found.`);
+    const cdef = T[type].children[ck];
+    const blocked = lockBlocks(env, scopeOf(res), 'update');
+    if (blocked) return fail(blocked);
+    const item = res.props[ck].find(c => eqi(c[cdef.key], key));
+    if (!item) return fail(`${cdef.singular} ${key} not found.`);
+    if (type === 'vnet' && ck === 'subnets' && env.resources.some(r => eqi(r.props.vnet, res.name) && eqi(r.props.subnet, item.name))) return fail(`Subnet ${item.name} is in use by a resource and can't be deleted.`);
+    res.props[ck] = res.props[ck].filter(c => c !== item);
+    log(env, `Delete ${cdef.singular}`, `${name}/${key}`, true);
+    return done();
+  }
+
+  // Power operations for VMs
+  function vmPower(env, name, rg, action) {
+    const vm = findRes(env, 'vm', name, rg);
+    if (!vm) return fail(`Virtual machine ${name} not found.`);
+    const map = { start: 'running', stop: 'stopped', deallocate: 'deallocated', restart: 'running' };
+    if (!map[action]) return fail('Unknown action.');
+    const blocked = lockBlocks(env, scopeOf(vm), 'update');
+    if (blocked && action !== 'restart') return fail(blocked);
+    vm.props.powerState = map[action];
+    log(env, `${action[0].toUpperCase()}${action.slice(1)} virtual machine`, name, true);
+    return done({ item: vm });
+  }
+
+  // ---- Entra ID -------------------------------------------------------------------------------
+  function createUser(env, d) {
+    const domain = env.tenant.domain;
+    let upn = String(d.upn || '').trim();
+    if (upn && !upn.includes('@')) upn = `${upn}@${domain}`;
+    if (!/^[A-Za-z0-9._'-]+@[A-Za-z0-9.-]+$/.test(upn)) return fail('Enter a valid user principal name (alias@domain).');
+    if (!eqi(upn.split('@')[1], domain) && d.userType !== 'Guest') return fail(`The domain part must be a verified domain of the tenant (${domain}).`);
+    if (findUser(env, upn)) return fail(`A user with UPN ${upn} already exists.`);
+    if (!String(d.displayName || '').trim()) return fail('Display name is required.');
+    const u = { upn, displayName: String(d.displayName).trim(), jobTitle: d.jobTitle || '', department: d.department || '', usageLocation: d.usageLocation || '', city: d.city || '', accountEnabled: d.accountEnabled !== false && d.accountEnabled !== 'false', userType: d.userType === 'Guest' ? 'Guest' : 'Member', manager: d.manager || '', licenses: list(d.licenses) };
+    env.users.push(u);
+    log(env, 'Create user', upn, true);
+    refreshDynamicGroups(env);
+    return done({ item: u });
+  }
+  function inviteGuest(env, d) {
+    const email = String(d.email || '').trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail('Enter a valid e-mail address.');
+    const upn = `${email.replace('@', '_')}#EXT#@${env.tenant.domain}`;
+    if (findUser(env, upn)) return fail('This guest has already been invited.');
+    const u = { upn, mail: email, displayName: d.displayName || email, userType: 'Guest', accountEnabled: true, department: '', jobTitle: '', usageLocation: '', licenses: [] };
+    env.users.push(u);
+    log(env, 'Invite external user', email, true);
+    refreshDynamicGroups(env);
+    return done({ item: u });
+  }
+  function updateUser(env, upn, patch) {
+    const u = findUser(env, upn);
+    if (!u) return fail(`User ${upn} not found.`);
+    ['displayName', 'jobTitle', 'department', 'usageLocation', 'city', 'manager'].forEach(k => { if (patch[k] !== undefined) u[k] = String(patch[k]); });
+    if (patch.accountEnabled !== undefined) u.accountEnabled = patch.accountEnabled === true || patch.accountEnabled === 'true';
+    if (patch.licenses !== undefined) {
+      const lic = list(patch.licenses);
+      if (lic.length && !u.usageLocation) return fail('A usage location must be set before a license can be assigned.');
+      u.licenses = lic;
+    }
+    log(env, 'Update user', u.upn, true);
+    refreshDynamicGroups(env);
+    return done({ item: u });
+  }
+  function deleteUser(env, upn) {
+    const u = findUser(env, upn);
+    if (!u) return fail(`User ${upn} not found.`);
+    env.users = env.users.filter(x => x !== u);
+    env.groups.forEach(g => { g.members = g.members.filter(m => !eqi(m, u.upn)); g.owners = (g.owners || []).filter(m => !eqi(m, u.upn)); });
+    env.roleAssignments = env.roleAssignments.filter(a => !eqi(a.principal, u.upn));
+    log(env, 'Delete user', u.upn, true);
+    return done();
+  }
+  function createGroup(env, d) {
+    const name = String(d.name || '').trim();
+    if (!name) return fail('Group name is required.');
+    if (findGroup(env, name)) return fail(`A group named ${name} already exists.`);
+    const type = d.type === 'Microsoft 365' ? 'Microsoft 365' : 'Security';
+    const membership = ['Assigned', 'Dynamic User', 'Dynamic Device'].includes(d.membership) ? d.membership : 'Assigned';
+    if (membership !== 'Assigned') {
+      if (!String(d.rule || '').trim()) return fail('A dynamic membership rule is required.');
+      const pr = parseRule(d.rule);
+      if (pr.error) return fail(`Invalid membership rule: ${pr.error}`);
+    }
+    const g = { name, type, membership, description: d.description || '', rule: membership === 'Assigned' ? '' : String(d.rule).trim(), members: [], owners: list(d.owners), assignableToRoles: !!d.assignableToRoles };
+    if (membership === 'Assigned') {
+      for (const m of list(d.members)) {
+        const u = findUser(env, m) || findGroup(env, m);
+        if (!u) return fail(`Member ${m} not found.`);
+        if (u.name && type === 'Microsoft 365') return fail('Microsoft 365 groups cannot contain other groups.');
+        g.members.push(u.upn || u.name);
+      }
+    }
+    env.groups.push(g);
+    refreshDynamicGroups(env);
+    log(env, 'Create group', name, true);
+    return done({ item: g });
+  }
+  function updateGroup(env, name, patch) {
+    const g = findGroup(env, name);
+    if (!g) return fail(`Group ${name} not found.`);
+    if (patch.description !== undefined) g.description = String(patch.description);
+    if (patch.rule !== undefined) {
+      if (g.membership === 'Assigned') return fail('This group has assigned membership.');
+      const pr = parseRule(patch.rule); if (pr.error) return fail(`Invalid membership rule: ${pr.error}`);
+      g.rule = String(patch.rule).trim();
+    }
+    refreshDynamicGroups(env);
+    log(env, 'Update group', g.name, true);
+    return done({ item: g });
+  }
+  function addMember(env, groupName, member) {
+    const g = findGroup(env, groupName);
+    if (!g) return fail(`Group ${groupName} not found.`);
+    if (g.membership !== 'Assigned') return fail('Members of a dynamic group are managed by the membership rule. You cannot add members manually.');
+    const u = findUser(env, member) || findGroup(env, member);
+    if (!u) return fail(`${member} not found.`);
+    if (u === g) return fail('A group cannot be a member of itself.');
+    if (u.name && g.type === 'Microsoft 365') return fail('Microsoft 365 groups cannot contain other groups.');
+    const id = u.upn || u.name;
+    if (g.members.some(m => eqi(m, id))) return fail(`${id} is already a member.`);
+    g.members.push(id);
+    log(env, 'Add member', `${g.name} ← ${id}`, true);
+    return done();
+  }
+  function removeMember(env, groupName, member) {
+    const g = findGroup(env, groupName);
+    if (!g) return fail(`Group ${groupName} not found.`);
+    if (g.membership !== 'Assigned') return fail('Members of a dynamic group are managed by the membership rule.');
+    const before = g.members.length;
+    g.members = g.members.filter(m => !eqi(m, member) && !eqi(m.split('@')[0], member));
+    if (before === g.members.length) return fail(`${member} is not a member.`);
+    log(env, 'Remove member', `${g.name} − ${member}`, true);
+    return done();
+  }
+  function deleteGroup(env, name) {
+    const g = findGroup(env, name);
+    if (!g) return fail(`Group ${name} not found.`);
+    env.groups = env.groups.filter(x => x !== g);
+    env.groups.forEach(x => { x.members = x.members.filter(m => !eqi(m, g.name)); });
+    env.roleAssignments = env.roleAssignments.filter(a => !eqi(a.principal, g.name));
+    log(env, 'Delete group', g.name, true);
+    return done();
+  }
+
+  // Dynamic membership rules: (user.department -eq "Sales") -and (user.usageLocation -in ["NO","SE"]) ...
+  function parseRule(rule) {
+    const src = String(rule || '').trim();
+    const tokens = [];
+    const re = /\s*(\(|\)|-and|-or|-not|user\.[A-Za-z]+|device\.[A-Za-z]+|-eq|-ne|-startsWith|-notStartsWith|-contains|-notContains|-match|-notMatch|-in|-notIn|"[^"]*"|\[[^\]]*\]|true|false|null)/iy;
+    let m; let pos = 0;
+    while (pos < src.length) {
+      re.lastIndex = pos;
+      m = re.exec(src);
+      if (!m) return { error: `unexpected text near "${src.slice(pos, pos + 15)}"` };
+      tokens.push(m[1]); pos = re.lastIndex;
+      while (pos < src.length && /\s/.test(src[pos])) pos++;
+    }
+    let i = 0;
+    function expr() { let l = term(); while (eqi(tokens[i], '-or')) { i++; const r = term(); const a = l; l = { or: [a, r] }; } return l; }
+    function term() { let l = factor(); while (eqi(tokens[i], '-and')) { i++; const r = factor(); const a = l; l = { and: [a, r] }; } return l; }
+    function factor() {
+      if (eqi(tokens[i], '-not')) { i++; return { not: factor() }; }
+      if (tokens[i] === '(') { i++; const e = expr(); if (tokens[i] !== ')') throw new Error('missing )'); i++; return e; }
+      const prop = tokens[i++]; const op = tokens[i++]; const val = tokens[i++];
+      if (!/^(user|device)\./i.test(prop || '')) throw new Error(`expected a property such as user.department, got ${prop}`);
+      if (!/^-/.test(op || '')) throw new Error(`expected an operator after ${prop}`);
+      if (val === undefined) throw new Error(`missing value after ${op}`);
+      let v;
+      if (/^"/.test(val)) v = val.slice(1, -1);
+      else if (/^\[/.test(val)) v = val.slice(1, -1).split(',').map(s => s.trim().replace(/^"|"$/g, '')).filter(Boolean);
+      else if (/^(true|false)$/i.test(val)) v = /^true$/i.test(val);
+      else v = null;
+      return { prop: prop.split('.')[1], op: op.toLowerCase(), v };
+    }
+    try {
+      if (!tokens.length) return { error: 'empty rule' };
+      const ast = expr();
+      if (i < tokens.length) return { error: `unexpected "${tokens[i]}"` };
+      return { ast };
+    } catch (e) { return { error: e.message }; }
+  }
+  function evalRule(ast, u) {
+    if (ast.and) return evalRule(ast.and[0], u) && evalRule(ast.and[1], u);
+    if (ast.or) return evalRule(ast.or[0], u) || evalRule(ast.or[1], u);
+    if (ast.not) return !evalRule(ast.not, u);
+    const key = Object.keys(u).find(k => eqi(k, ast.prop));
+    const val = key ? u[key] : undefined;
+    const s = lc(val); const v = Array.isArray(ast.v) ? ast.v.map(lc) : lc(ast.v);
+    switch (ast.op) {
+      case '-eq': return typeof ast.v === 'boolean' ? val === ast.v : s === v;
+      case '-ne': return typeof ast.v === 'boolean' ? val !== ast.v : s !== v;
+      case '-startswith': return s.startsWith(v);
+      case '-notstartswith': return !s.startsWith(v);
+      case '-contains': return s.includes(v);
+      case '-notcontains': return !s.includes(v);
+      case '-match': try { return new RegExp(ast.v, 'i').test(String(val || '')); } catch (e) { return false; }
+      case '-notmatch': try { return !new RegExp(ast.v, 'i').test(String(val || '')); } catch (e) { return true; }
+      case '-in': return Array.isArray(v) && v.includes(s);
+      case '-notin': return Array.isArray(v) && !v.includes(s);
+      default: return false;
+    }
+  }
+  function refreshDynamicGroups(env) {
+    env.groups.filter(g => g.membership === 'Dynamic User').forEach(g => {
+      const pr = parseRule(g.rule);
+      g.members = pr.ast ? env.users.filter(u => evalRule(pr.ast, u)).map(u => u.upn) : [];
+    });
+  }
+
+  // ---- RBAC, locks, policy -------------------------------------------------------------------------
+  function resolvePrincipal(env, p) {
+    const u = findUser(env, p); if (u) return { id: u.upn, kind: 'User' };
+    const g = findGroup(env, p); if (g) return { id: g.name, kind: 'Group' };
+    const mi = env.resources.find(r => r.type === 'userAssignedIdentity' && eqi(r.name, p)); if (mi) return { id: mi.name, kind: 'Managed identity' };
+    const sys = env.resources.find(r => r.props && r.props.systemAssignedIdentity && eqi(r.name, p)); if (sys) return { id: sys.name, kind: 'Managed identity (system)' };
+    return null;
+  }
+  function scopeExists(env, scope) {
+    if (scope === 'sub') return true;
+    let m = /^rg:(.+)$/.exec(scope); if (m) return !!findRg(env, m[1]);
+    m = /^mg:(.+)$/.exec(scope); if (m) return (env.managementGroups || []).some(g => eqi(g.name, m[1]));
+    m = /^res:([^:]+):([^:]*):(.+)$/.exec(scope); if (m) return !!findRes(env, m[1], m[3], m[2] || null);
+    return false;
+  }
+  function canonicalScope(env, scope) {
+    let m = /^rg:(.+)$/.exec(scope); if (m) { const g = findRg(env, m[1]); return g ? `rg:${g.name}` : scope; }
+    m = /^res:([^:]+):([^:]*):(.+)$/.exec(scope); if (m) { const r = findRes(env, m[1], m[3], m[2] || null); return r ? scopeOf(r) : scope; }
+    return scope;
+  }
+  function assignRole(env, d) {
+    const role = ROLE_NAMES.find(r => eqi(r, d.role));
+    if (!role) return fail(`Role "${d.role}" not found.`);
+    const pr = resolvePrincipal(env, d.principal);
+    if (!pr) return fail(`Principal ${d.principal} not found. Use a user principal name, group name or managed identity.`);
+    const scope = canonicalScope(env, normalizeScope(env, d.scope));
+    if (!scopeExists(env, scope)) return fail(`Scope ${scope} does not exist.`);
+    if (env.roleAssignments.some(a => eqi(a.principal, pr.id) && a.role === role && a.scope === scope)) return fail('The role assignment already exists.');
+    const a = { id: uid(), principal: pr.id, principalType: pr.kind, role, scope, condition: d.condition || '' };
+    env.roleAssignments.push(a);
+    log(env, 'Create role assignment', `${role} → ${pr.id} @ ${describeScope(env, scope)}`, true);
+    return done({ item: a });
+  }
+  function removeRole(env, id) {
+    const a = env.roleAssignments.find(x => x.id === id);
+    if (!a) return fail('Role assignment not found.');
+    env.roleAssignments = env.roleAssignments.filter(x => x !== a);
+    log(env, 'Delete role assignment', `${a.role} → ${a.principal}`, true);
+    return done();
+  }
+  function removeRoleBy(env, principal, role, scope) {
+    const sc = canonicalScope(env, normalizeScope(env, scope));
+    const a = env.roleAssignments.find(x => eqi(x.principal, principal) && eqi(x.role, role) && (!scope || x.scope === sc));
+    if (!a) return fail('Role assignment not found.');
+    return removeRole(env, a.id);
+  }
+  function createLock(env, d) {
+    const scope = canonicalScope(env, normalizeScope(env, d.scope));
+    if (!scopeExists(env, scope)) return fail(`Scope ${scope} does not exist.`);
+    const level = /read/i.test(d.level) ? 'ReadOnly' : 'CanNotDelete';
+    const name = String(d.name || '').trim();
+    if (!name) return fail('Lock name is required.');
+    if (env.locks.some(l => l.scope === scope && eqi(l.name, name))) return fail(`A lock named ${name} already exists at this scope.`);
+    const l = { id: uid(), name, level, scope, notes: d.notes || '' };
+    env.locks.push(l);
+    log(env, 'Create lock', `${name} (${level}) @ ${describeScope(env, scope)}`, true);
+    return done({ item: l });
+  }
+  function removeLock(env, id) {
+    const l = env.locks.find(x => x.id === id || x.name === id);
+    if (!l) return fail('Lock not found.');
+    env.locks = env.locks.filter(x => x !== l);
+    log(env, 'Delete lock', l.name, true);
+    return done();
+  }
+  function assignPolicy(env, d) {
+    // Accepts the simulator id, the display name, or the built-in definition name/ID (…/policyDefinitions/<guid>).
+    const defKey = String(d.policy || '').split('/').pop();
+    const def = POLICIES.find(p => p.id === d.policy || eqi(p.name, d.policy) || (p.defId && eqi(p.defId, defKey)));
+    if (!def) return fail(`Policy definition "${d.policy}" not found.`);
+    const scope = canonicalScope(env, normalizeScope(env, d.scope));
+    if (!scopeExists(env, scope)) return fail(`Scope ${scope} does not exist.`);
+    const name = String(d.name || def.name).trim();
+    if (env.policyAssignments.some(p => p.scope === scope && eqi(p.name, name))) return fail(`An assignment named ${name} already exists at this scope.`);
+    const params = {};
+    for (const p of def.params) {
+      const v = (d.params || {})[p.k];
+      if (v === undefined || v === '' || (Array.isArray(v) && !v.length)) return fail(`Parameter "${p.label}" is required.`);
+      params[p.k] = ['locations', 'vmSizes', 'types'].includes(p.kind) ? list(v) : String(v);
+      if (p.kind === 'locations') { const bad = params[p.k].filter(x => !LOC_KEYS.includes(lc(x))); if (bad.length) return fail(`Unknown location(s): ${bad.join(', ')}`); params[p.k] = params[p.k].map(lc); }
+    }
+    const a = { id: uid(), name, policy: def.id, policyName: def.name, scope, params, enforcement: d.enforcement === 'Disabled' ? 'Disabled' : 'Default', exclusions: list(d.exclusions).map(x => canonicalScope(env, normalizeScope(env, x))), createRemediation: !!d.createRemediation };
+    env.policyAssignments.push(a);
+    log(env, 'Create policy assignment', `${name} @ ${describeScope(env, scope)}`, true);
+    return done({ item: a });
+  }
+  function removePolicy(env, id) {
+    const a = env.policyAssignments.find(x => x.id === id || x.name === id);
+    if (!a) return fail('Policy assignment not found.');
+    env.policyAssignments = env.policyAssignments.filter(x => x !== a);
+    log(env, 'Delete policy assignment', a.name, true);
+    return done();
+  }
+  // Compliance view: which existing resources violate a deny/audit assignment
+  function compliance(env) {
+    return env.policyAssignments.map(a => {
+      const ids = [];
+      env.resources.forEach(r => {
+        if (!scopeChain(env, scopeOf(r)).includes(a.scope)) return;
+        const test = { ...clone(r) };
+        const one = { ...env, policyAssignments: [{ ...a, enforcement: 'Default' }] };
+        const before = JSON.stringify(test.tags);
+        const why = evaluatePolicy(one, test, false);
+        if (why || JSON.stringify(test.tags) !== before) ids.push(r.name);
+        if (a.policy === 'storage-secure-transfer' && r.type === 'storageAccount' && !r.props.httpsOnly) ids.push(r.name);
+      });
+      if (a.policy === 'allowed-locations-rg' || a.policy === 'require-tag-rg') env.resourceGroups.forEach(g => { const one = { ...env, policyAssignments: [{ ...a, scope: 'sub', enforcement: 'Default' }] }; if (evaluatePolicy(one, clone(g), true)) ids.push(g.name); });
+      return { assignment: a.name, nonCompliant: [...new Set(ids)] };
+    });
+  }
+
+  // Effective access (simple): roles that apply to a principal at a scope through inheritance and group membership
+  function effectiveRoles(env, principal, scope) {
+    const chain = scopeChain(env, scope);
+    const ids = [principal];
+    env.groups.forEach(g => { if (g.members.some(m => eqi(m, principal))) ids.push(g.name); });
+    return env.roleAssignments.filter(a => ids.some(i => eqi(i, a.principal)) && chain.includes(a.scope));
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Grader
+  // ------------------------------------------------------------------------------------------
+  function getPath(o, p) {
+    return String(p).split('.').reduce((v, k) => (v === undefined || v === null ? undefined : (Array.isArray(v) && !/^\d+$/.test(k) ? undefined : v[Object.keys(v).find(x => eqi(x, k)) || k])), o);
+  }
+  function matchValue(v, cond) {
+    if (cond && typeof cond === 'object' && !Array.isArray(cond)) {
+      return Object.entries(cond).every(([op, c]) => {
+        switch (op) {
+          case '$eq': return matchValue(v, c);
+          case '$ne': return !matchValue(v, c);
+          case '$in': return c.some(x => matchValue(v, x));
+          case '$nin': return !c.some(x => matchValue(v, x));
+          case '$gte': return Number(v) >= c;
+          case '$lte': return Number(v) <= c;
+          case '$gt': return Number(v) > c;
+          case '$lt': return Number(v) < c;
+          case '$exists': return c ? v !== undefined && v !== null && v !== '' : v === undefined || v === null || v === '';
+          case '$contains': return Array.isArray(v) ? v.some(x => matchValue(x, c)) : lc(v).includes(lc(c));
+          case '$containsAll': return Array.isArray(v) && c.every(cc => v.some(x => matchValue(x, cc)));
+          case '$regex': return new RegExp(c, 'i').test(String(v == null ? '' : v));
+          case '$len': return Array.isArray(v) && matchValue(v.length, c);
+          case '$some': return Array.isArray(v) && v.some(x => matchWhere(x, c));
+          case '$none': return !Array.isArray(v) || !v.some(x => matchWhere(x, c));
+          case '$all': return Array.isArray(v) && v.length > 0 && v.every(x => matchWhere(x, c));
+          case '$cidr': { const a = parseCidr(v); const b = parseCidr(c); return !!(a && b && a.start === b.start && a.bits === b.bits); }
+          case '$within': { const a = parseCidr(v); const b = parseCidr(c); return !!(a && b && cidrWithin(a, b)); }
+          case '$sameSet': return Array.isArray(v) && v.length === c.length && c.every(x => v.some(y => matchValue(y, x)));
+          default: return false;
+        }
+      });
+    }
+    if (Array.isArray(cond)) return Array.isArray(v) && cond.length === v.length && cond.every(x => v.some(y => matchValue(y, x)));
+    if (typeof cond === 'number') return Number(v) === cond;
+    if (typeof cond === 'boolean') return v === cond || (cond === false && (v === undefined || v === null || v === ''));
+    if (cond === null) return v === undefined || v === null || v === '';
+    if (typeof v === 'number') return v === Number(cond);
+    return lc(v) === lc(cond);
+  }
+  function matchWhere(obj, where) {
+    if (!where) return true;
+    if (where.$or) return where.$or.some(w => matchWhere(obj, w));
+    return Object.entries(where).every(([k, cond]) => (k === '$or' ? true : matchValue(getPath(obj, k), cond)));
+  }
+  const COLLECTIONS = ['resources', 'resourceGroups', 'users', 'groups', 'roleAssignments', 'locks', 'policyAssignments', 'managementGroups'];
+  function collectionItems(env, c) {
+    if (c.collection === 'resources' || c.resource) {
+      const type = c.resource || (c.where && c.where.type);
+      return env.resources.filter(r => !type || r.type === type);
+    }
+    if (c.collection === 'roleAssignments') return env.roleAssignments.map(a => ({ ...a, scopeName: describeScope(env, a.scope) }));
+    if (c.collection === 'groupMembers') {
+      const g = findGroup(env, c.group);
+      return g ? g.members.map(m => ({ member: m })) : [];
+    }
+    if (c.collection === 'effectiveRole') return effectiveRoles(env, c.principal, normalizeScope(env, c.scope));
+    return env[c.collection] || [];
+  }
+  function evaluateCheck(env, c) {
+    let items = collectionItems(env, c);
+    const where = { ...(c.where || {}) };
+    if (c.resource) delete where.type;
+    items = items.filter(x => matchWhere(x, where));
+    const n = items.length;
+    let ok;
+    if (c.count !== undefined) ok = matchValue(n, c.count);
+    else if (c.absent) ok = n === 0;
+    else ok = n > 0;
+    return ok;
+  }
+  function gradeTask(env, task) {
+    const checks = (task.checks || []).map(c => ({ label: c.label || '', passed: evaluateCheck(env, c) }));
+    return { id: task.id, title: task.title, passed: checks.length > 0 && checks.every(c => c.passed), checks };
+  }
+  function gradeLab(lab, env) { return lab.tasks.map(t => gradeTask(env, t)); }
+
+  function validateLab(lab) {
+    const errs = [];
+    let env;
+    try { env = initialEnv(lab); } catch (e) { return [`initialState invalid: ${e.message}`]; }
+    env.resources.forEach(r => { if (!T[r.type]) errs.push(`initialState resource ${r.name}: unknown type ${r.type}`); });
+    (lab.tasks || []).forEach(t => (t.checks || []).forEach((c, i) => {
+      if (c.resource && !T[c.resource]) errs.push(`task ${t.id} check ${i + 1}: unknown resource type ${c.resource}`);
+      if (!c.resource && !COLLECTIONS.includes(c.collection) && !['groupMembers', 'effectiveRole'].includes(c.collection)) errs.push(`task ${t.id} check ${i + 1}: unknown collection ${c.collection}`);
+      if (!c.label) errs.push(`task ${t.id} check ${i + 1}: label missing`);
+      if (c.resource && c.where) {
+        Object.keys(c.where).forEach(k => {
+          const m = /^props\.([A-Za-z]+)/.exec(k);
+          if (m && !T[c.resource].fields.some(f => f.k === m[1]) && !(T[c.resource].children || {})[m[1]] && !['powerState', 'nic', 'privateIp'].includes(m[1])) errs.push(`task ${t.id} check ${i + 1}: ${c.resource} has no property ${m[1]}`);
+        });
+      }
+      try { evaluateCheck(env, c); } catch (e) { errs.push(`task ${t.id} check ${i + 1}: ${e.message}`); }
+    }));
+    // a fresh environment should not already pass every task
+    const already = (lab.tasks || []).filter(t => gradeTask(env, t).passed).map(t => t.id);
+    if (already.length) errs.push(`tasks already complete in the initial state: ${already.join(', ')}`);
+    return errs;
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Azure CLI (subset) – returns { out, err } text
+  // ------------------------------------------------------------------------------------------
+  function tokenize(line) {
+    const out = []; let cur = ''; let q = null; let any = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (q) { if (ch === q) q = null; else cur += ch; continue; }
+      if (ch === '"' || ch === "'") { q = ch; any = true; continue; }
+      if (/\s/.test(ch)) { if (cur || any) { out.push(cur); cur = ''; any = false; } continue; }
+      if (ch === '\\' && i === line.length - 1) continue;
+      cur += ch;
+    }
+    if (q) throw new Error('unterminated quote');
+    if (cur || any) out.push(cur);
+    return out;
+  }
+  function parseArgs(tokens) {
+    const args = {}; const pos = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i];
+      if (/^--?[A-Za-z]/.test(t)) {
+        const key = t.replace(/^-+/, '');
+        const vals = [];
+        while (i + 1 < tokens.length && !/^--?[A-Za-z]/.test(tokens[i + 1])) vals.push(tokens[++i]);
+        args[key] = vals.length === 0 ? true : vals.length === 1 ? vals[0] : vals;
+      } else pos.push(t);
+    }
+    return { args, pos };
+  }
+  const A = (args, ...names) => { for (const n of names) if (args[n] !== undefined) return args[n]; return undefined; };
+  function parseTags(v) {
+    const tags = {};
+    (Array.isArray(v) ? v : v === undefined || v === true ? [] : [v]).forEach(p => { const i = String(p).indexOf('='); if (i > 0) tags[p.slice(0, i)] = p.slice(i + 1); else if (p) tags[p] = ''; });
+    return tags;
+  }
+  const json = o => JSON.stringify(o, null, 2);
+  function showRes(env, r) {
+    return json({ id: armId(env, r), name: r.name, type: T[r.type].provider, location: r.location, resourceGroup: r.resourceGroup, tags: r.tags, properties: r.props });
+  }
+  const yesNo = v => (v === true || v === 'true' || v === 'True' ? true : v === 'false' || v === 'False' ? false : undefined);
+
+  const SKU_MAP = { vm: { size: 'size' } };
+  function cli(env, line) {
+    line = String(line || '').trim();
+    if (!line || line.startsWith('#')) return { out: '' };
+    if (line === 'clear') return { clear: true };
+    if (line === 'help' || line === 'az' || line === 'az --help' || line === 'az help') return { out: CLI_HELP };
+    if (/^(ls|pwd|whoami|cd)\b/.test(line)) return { out: line.startsWith('whoami') ? 'labadmin' : line.startsWith('pwd') ? '/home/labadmin' : '' };
+    if (/^echo\s/.test(line)) return { out: line.slice(5).replace(/^["']|["']$/g, '') };
+    if (/^(Get|New|Set|Remove|Add|Connect)-Az/i.test(line)) return { err: 'This lab\'s Cloud Shell is running Bash. Use Azure CLI (az …) commands, or complete the task in the portal.' };
+    let tokens;
+    try { tokens = tokenize(line); } catch (e) { return { err: `ERROR: ${e.message}` }; }
+    if (tokens[0] !== 'az') return { err: `bash: ${tokens[0]}: command not found` };
+    const words = []; let i = 1;
+    while (i < tokens.length && !tokens[i].startsWith('-')) words.push(tokens[i++]);
+    const { args } = parseArgs(tokens.slice(i));
+    if (args.help || args.h) return { out: CLI_HELP };
+    const cmd = words.join(' ');
+    const rg = A(args, 'resource-group', 'g');
+    const name = A(args, 'name', 'n');
+    const loc = A(args, 'location', 'l');
+    const tags = args.tags !== undefined ? parseTags(args.tags) : undefined;
+    const res = r => (r.ok ? { out: r.item ? (r.item.type && T[r.item.type] && r.item.props ? showRes(env, r.item) : json(r.item)) : '' } : { err: `(${r.code || 'BadRequest'}) ${r.error}` });
+    const needRes = (type) => { const r = findRes(env, type, name, rg); return r || null; };
+    const handler = CLI[cmd];
+    if (!handler) {
+      const close = Object.keys(CLI).filter(k => k.startsWith(words.slice(0, 2).join(' '))).slice(0, 8);
+      return { err: `az: '${cmd}' is not supported in this simulated Cloud Shell.${close.length ? `\nSupported commands in this group:\n  az ${close.join('\n  az ')}` : '\nType "help" to list supported commands.'}` };
+    }
+    try { return handler({ env, args, rg, name, loc, tags, res, needRes }); } catch (e) { return { err: `ERROR: ${e.message}` }; }
+  }
+
+  const props = (args, map) => { const p = {}; Object.entries(map).forEach(([flag, k]) => { const v = A(args, ...flag.split('|')); if (v !== undefined) p[k] = v; }); return p; };
+  // --default-action Deny = "Enabled from selected virtual networks and IP addresses" (unless --public-network-access is given).
+  const storageProps = args => { const p = props(args, STORAGE_FLAGS); const da = A(args, 'default-action'); if (da !== undefined && p.publicNetworkAccess === undefined) p.publicNetworkAccess = lc(da) === 'deny' ? 'EnabledFromSelectedNetworks' : 'Enabled'; return p; };
+  const STORAGE_FLAGS = { sku: 'sku', kind: 'kind', 'access-tier': 'accessTier', 'https-only': 'httpsOnly', 'allow-blob-public-access': 'allowBlobPublicAccess', 'allow-shared-key-access': 'allowSharedKeyAccess', 'min-tls-version': 'minimumTlsVersion', 'public-network-access': 'publicNetworkAccess', 'enable-hierarchical-namespace|hns': 'hierarchicalNamespace' };
+  const CLI = {
+    'account show': ({ env }) => ({ out: json({ id: env.subscription.id, name: env.subscription.name, tenantDefaultDomain: env.tenant.domain, state: 'Enabled', isDefault: true }) }),
+    'account list': ({ env }) => ({ out: json([{ id: env.subscription.id, name: env.subscription.name, isDefault: true }]) }),
+    'group create': ({ env, name, loc, tags, res }) => res(createResourceGroup(env, { name, location: loc, tags })),
+    'group delete': ({ env, name, res }) => res(deleteResourceGroup(env, name)),
+    'group list': ({ env }) => ({ out: table(env.resourceGroups.map(g => ({ Name: g.name, Location: g.location, Tags: Object.entries(g.tags || {}).map(([k, v]) => `${k}=${v}`).join(' ') }))) }),
+    'group show': ({ env, name }) => { const g = findRg(env, name); return g ? { out: json({ id: armId(env, `rg:${g.name}`), ...g }) } : { err: `Resource group '${name}' could not be found.` }; },
+    'group update': ({ env, name, args, res }) => { const g = findRg(env, name); if (!g) return { err: `Resource group '${name}' could not be found.` }; const t = { ...g.tags }; const set = args.set ? (Array.isArray(args.set) ? args.set : [args.set]) : []; set.forEach(s => { const m = /^tags\.([^=]+)=(.*)$/.exec(s); if (m) t[m[1]] = m[2]; }); if (args.tags) Object.assign(t, parseTags(args.tags)); return res(updateResourceGroup(env, name, { tags: t })); },
+    'resource list': ({ env, rg }) => ({ out: table(env.resources.filter(r => !rg || eqi(r.resourceGroup, rg)).map(r => ({ Name: r.name, ResourceGroup: r.resourceGroup, Location: r.location, Type: T[r.type].provider }))) }),
+    'resource tag': ({ env, args, res }) => { const ids = A(args, 'ids'); const nm = A(args, 'name', 'n'); const r = ids ? env.resources.find(x => eqi(armId(env, x), ids)) : findAny(env, nm); if (!r) return { err: 'Resource not found.' }; const t = parseTags(args.tags); return res(updateResource(env, r.type, r.name, r.resourceGroup, { tags: args['is-incremental'] || args.i ? { ...r.tags, ...t } : t })); },
+    'tag update': ({ env, args, res }) => { const id = A(args, 'resource-id'); const op = lc(A(args, 'operation')); const r = env.resources.find(x => eqi(armId(env, x), id)); const t = parseTags(args.tags); if (!r) { const m = /resourceGroups\/([^/]+)$/i.exec(id || ''); if (m) { const g = findRg(env, m[1]); if (!g) return { err: 'Not found' }; const nt = op === 'replace' ? t : op === 'delete' ? Object.fromEntries(Object.entries(g.tags).filter(([k]) => !(k in t))) : { ...g.tags, ...t }; return res(updateResourceGroup(env, g.name, { tags: nt })); } return { err: 'Resource not found.' }; } const nt = op === 'replace' ? t : op === 'delete' ? Object.fromEntries(Object.entries(r.tags).filter(([k]) => !(k in t))) : { ...r.tags, ...t }; return res(updateResource(env, r.type, r.name, r.resourceGroup, { tags: nt })); },
+    'storage account create': ({ env, args, name, rg, loc, tags, res }) => { const p = storageProps(args); if (p.sku && /^Premium/.test(p.sku)) p.performance = 'Premium'; return res(createResource(env, 'storageAccount', { name, resourceGroup: rg, location: loc, tags, props: p })); },
+    'storage account update': ({ env, args, name, rg, tags, res }) => res(updateResource(env, 'storageAccount', name, rg, { props: storageProps(args), ...(tags ? { tags } : {}) })),
+    'storage account delete': ({ env, name, rg, res }) => res(deleteResource(env, 'storageAccount', name, rg)),
+    'storage account show': ({ env, needRes }) => { const r = needRes('storageAccount'); return r ? { out: showRes(env, r) } : { err: 'The storage account was not found.' }; },
+    'storage account list': ({ env, rg }) => ({ out: table(env.resources.filter(r => r.type === 'storageAccount' && (!rg || eqi(r.resourceGroup, rg))).map(r => ({ Name: r.name, ResourceGroup: r.resourceGroup, Location: r.location, Sku: r.props.sku, Kind: r.props.kind, AccessTier: r.props.accessTier }))) }),
+    'storage account blob-service-properties update': ({ env, args, rg, res }) => { const acc = A(args, 'account-name', 'n'); const p = {}; if (args['enable-versioning'] !== undefined) p.blobVersioning = yesNo(args['enable-versioning']); if (args['enable-delete-retention'] !== undefined) p.blobSoftDeleteDays = yesNo(args['enable-delete-retention']) ? Number(A(args, 'delete-retention-days') || 7) : 0; if (args['enable-container-delete-retention'] !== undefined) p.containerSoftDeleteDays = yesNo(args['enable-container-delete-retention']) ? Number(A(args, 'container-delete-retention-days') || 7) : 0; return res(updateResource(env, 'storageAccount', acc, rg, { props: p })); },
+    'storage account network-rule add': ({ env, args, rg, res }) => { const acc = A(args, 'account-name', 'name', 'n'); const ip = A(args, 'ip-address'); const vnet = A(args, 'vnet-name'); const sub = A(args, 'subnet'); return res(addChild(env, 'storageAccount', acc, rg, 'networkRules', ip ? { name: `ip-${ip}`, type: 'IPAddress', ipRange: ip } : { name: `${vnet}-${sub}`, type: 'VirtualNetwork', vnet, subnet: sub })); },
+    'storage container create': ({ env, args, name, res }) => { const acc = A(args, 'account-name'); const r = findRes(env, 'storageAccount', acc); if (!r) return { err: `Storage account ${acc} not found.` }; const pa = A(args, 'public-access'); return res(addChild(env, 'storageAccount', acc, r.resourceGroup, 'containers', { name, publicAccess: pa ? ({ off: 'None', blob: 'Blob', container: 'Container' })[lc(pa)] || pa : 'None' })); },
+    'storage container-rm create': ({ env, args, name, res }) => { const acc = A(args, 'storage-account'); const r = findRes(env, 'storageAccount', acc); if (!r) return { err: `Storage account ${acc} not found.` }; const pa = A(args, 'public-access'); return res(addChild(env, 'storageAccount', acc, r.resourceGroup, 'containers', { name, publicAccess: pa ? ({ none: 'None', blob: 'Blob', container: 'Container' })[lc(pa)] || pa : 'None' })); },
+    'storage share-rm create': ({ env, args, name, res }) => { const acc = A(args, 'storage-account'); const r = findRes(env, 'storageAccount', acc); if (!r) return { err: `Storage account ${acc} not found.` }; return res(addChild(env, 'storageAccount', acc, r.resourceGroup, 'fileShares', { name, quotaGiB: A(args, 'quota'), tier: A(args, 'access-tier') || 'TransactionOptimized' })); },
+    'storage share create': ({ env, args, name, res }) => { const acc = A(args, 'account-name'); const r = findRes(env, 'storageAccount', acc); if (!r) return { err: `Storage account ${acc} not found.` }; return res(addChild(env, 'storageAccount', acc, r.resourceGroup, 'fileShares', { name, quotaGiB: A(args, 'quota') })); },
+    'network vnet create': ({ env, args, name, rg, loc, tags, res }) => { const p = {}; const ap = A(args, 'address-prefixes', 'address-prefix'); if (ap) p.addressSpace = list(ap); const sn = A(args, 'subnet-name'); const sp = A(args, 'subnet-prefixes', 'subnet-prefix'); if (sn) p.subnets = [{ name: sn, prefix: list(sp || '10.0.0.0/24')[0] }]; const dns = A(args, 'dns-servers'); if (dns) p.dnsServers = list(dns); return res(createResource(env, 'vnet', { name, resourceGroup: rg, location: loc, tags, props: p })); },
+    'network vnet update': ({ env, args, name, rg, res }) => { const p = {}; const ap = A(args, 'address-prefixes'); if (ap) p.addressSpace = list(ap); const dns = A(args, 'dns-servers'); if (dns) p.dnsServers = list(dns); return res(updateResource(env, 'vnet', name, rg, { props: p })); },
+    'network vnet delete': ({ env, name, rg, res }) => res(deleteResource(env, 'vnet', name, rg)),
+    'network vnet list': ({ env, rg }) => ({ out: table(env.resources.filter(r => r.type === 'vnet' && (!rg || eqi(r.resourceGroup, rg))).map(r => ({ Name: r.name, ResourceGroup: r.resourceGroup, Location: r.location, AddressSpace: r.props.addressSpace.join(', '), Subnets: r.props.subnets.map(s => `${s.name}(${s.prefix})`).join(' ') }))) }),
+    'network vnet show': ({ env, needRes }) => { const r = needRes('vnet'); return r ? { out: showRes(env, r) } : { err: 'Virtual network not found.' }; },
+    'network vnet subnet create': ({ env, args, name, rg, res }) => res(addChild(env, 'vnet', A(args, 'vnet-name'), rg, 'subnets', subnetArgs(args, name, true))),
+    'network vnet subnet update': ({ env, args, name, rg, res }) => res(updateChild(env, 'vnet', A(args, 'vnet-name'), rg, 'subnets', name, subnetArgs(args, name, false))),
+    'network vnet subnet delete': ({ env, args, name, rg, res }) => res(removeChild(env, 'vnet', A(args, 'vnet-name'), rg, 'subnets', name)),
+    'network vnet subnet list': ({ env, args, rg }) => { const v = findRes(env, 'vnet', A(args, 'vnet-name'), rg); return v ? { out: table(v.props.subnets.map(s => ({ Name: s.name, AddressPrefix: s.prefix, NSG: s.nsg || '', RouteTable: s.routeTable || '', NatGateway: s.natGateway || '', ServiceEndpoints: (s.serviceEndpoints || []).join(',') }))) } : { err: 'Virtual network not found.' }; },
+    'network vnet peering create': ({ env, args, name, rg, res }) => { const remote = String(A(args, 'remote-vnet') || ''); const remoteName = remote.split('/').pop(); return res(addChild(env, 'vnet', A(args, 'vnet-name'), rg, 'peerings', { name, remoteVnet: remoteName, allowVnetAccess: args['allow-vnet-access'] === undefined ? true : yesNo(args['allow-vnet-access']) !== false, allowForwardedTraffic: args['allow-forwarded-traffic'] !== undefined && yesNo(args['allow-forwarded-traffic']) !== false, allowGatewayTransit: args['allow-gateway-transit'] !== undefined && yesNo(args['allow-gateway-transit']) !== false, useRemoteGateways: args['use-remote-gateways'] !== undefined && yesNo(args['use-remote-gateways']) !== false })); },
+    'network vnet peering list': ({ env, args, rg }) => { const v = findRes(env, 'vnet', A(args, 'vnet-name'), rg); if (!v) return { err: 'Virtual network not found.' }; return { out: table(v.props.peerings.map(p => ({ Name: p.name, Remote: p.remoteVnet, State: peeringState(env, v, p), AllowForwardedTraffic: p.allowForwardedTraffic, AllowGatewayTransit: p.allowGatewayTransit, UseRemoteGateways: p.useRemoteGateways }))) }; },
+    'network vnet peering delete': ({ env, args, name, rg, res }) => res(removeChild(env, 'vnet', A(args, 'vnet-name'), rg, 'peerings', name)),
+    'network nsg create': ({ env, name, rg, loc, tags, res }) => res(createResource(env, 'nsg', { name, resourceGroup: rg, location: loc, tags })),
+    'network nsg delete': ({ env, name, rg, res }) => res(deleteResource(env, 'nsg', name, rg)),
+    'network nsg list': ({ env, rg }) => ({ out: table(env.resources.filter(r => r.type === 'nsg' && (!rg || eqi(r.resourceGroup, rg))).map(r => ({ Name: r.name, ResourceGroup: r.resourceGroup, Location: r.location, Rules: r.props.rules.length }))) }),
+    'network nsg rule create': ({ env, args, name, rg, res }) => res(addChild(env, 'nsg', A(args, 'nsg-name'), rg, 'rules', nsgRuleArgs(args, name))),
+    'network nsg rule update': ({ env, args, name, rg, res }) => res(updateChild(env, 'nsg', A(args, 'nsg-name'), rg, 'rules', name, nsgRuleArgs(args, name, true))),
+    'network nsg rule delete': ({ env, args, name, rg, res }) => res(removeChild(env, 'nsg', A(args, 'nsg-name'), rg, 'rules', name)),
+    'network nsg rule list': ({ env, args, rg }) => { const n = findRes(env, 'nsg', A(args, 'nsg-name'), rg); return n ? { out: table(n.props.rules.slice().sort((a, b) => a.priority - b.priority).map(r => ({ Name: r.name, Priority: r.priority, Direction: r.direction, Access: r.access, Protocol: r.protocol, Source: r.source, DestPorts: r.destinationPorts }))) } : { err: 'NSG not found.' }; },
+    'network public-ip create': ({ env, args, name, rg, loc, tags, res }) => { const sku = A(args, 'sku'); if (sku && eqi(sku, 'Basic')) return { err: '(BadRequest) Basic SKU public IP addresses were retired on 30 September 2025. Use --sku Standard.' }; const z = A(args, 'zone', 'z'); return res(createResource(env, 'publicIp', { name, resourceGroup: rg, location: loc, tags, props: { sku: 'Standard', allocation: 'Static', zones: z ? (Array.isArray(z) && z.length === 3 ? 'Zone-redundant' : String(Array.isArray(z) ? z[0] : z)) : 'Zone-redundant', dnsLabel: A(args, 'dns-name') || '', tier: A(args, 'tier') || 'Regional' } })); },
+    'network public-ip delete': ({ env, name, rg, res }) => res(deleteResource(env, 'publicIp', name, rg)),
+    'network route-table create': ({ env, args, name, rg, loc, tags, res }) => res(createResource(env, 'routeTable', { name, resourceGroup: rg, location: loc, tags, props: args['disable-bgp-route-propagation'] !== undefined ? { propagateGatewayRoutes: !yesNo(args['disable-bgp-route-propagation'] === true ? 'true' : args['disable-bgp-route-propagation']) } : {} })),
+    'network route-table route create': ({ env, args, name, rg, res }) => res(addChild(env, 'routeTable', A(args, 'route-table-name'), rg, 'routes', { name, addressPrefix: A(args, 'address-prefix'), nextHopType: A(args, 'next-hop-type'), nextHopIp: A(args, 'next-hop-ip-address') || '' })),
+    'network nat gateway create': ({ env, args, name, rg, loc, tags, res }) => res(createResource(env, 'natGateway', { name, resourceGroup: rg, location: loc, tags, props: { publicIp: (A(args, 'public-ip-addresses') || '').toString().split('/').pop(), idleTimeout: A(args, 'idle-timeout') } })),
+    'network bastion create': ({ env, args, name, rg, loc, res }) => res(createResource(env, 'bastion', { name, resourceGroup: rg, location: loc, props: { vnet: A(args, 'vnet-name'), publicIp: A(args, 'public-ip-address'), sku: A(args, 'sku') || 'Basic', nativeClient: yesNo(A(args, 'enable-tunneling')) === true } })),
+    'network private-dns zone create': ({ env, name, rg, res }) => res(createResource(env, 'privateDnsZone', { name, resourceGroup: rg })),
+    'network private-dns link vnet create': ({ env, args, name, rg, res }) => res(addChild(env, 'privateDnsZone', A(args, 'zone-name', 'z'), rg, 'vnetLinks', { name, vnet: String(A(args, 'virtual-network', 'v') || '').split('/').pop(), autoRegistration: yesNo(A(args, 'registration-enabled', 'e')) === true })),
+    'network private-dns record-set a add-record': ({ env, args, rg, res }) => res(addChild(env, 'privateDnsZone', A(args, 'zone-name', 'z'), rg, 'records', { name: A(args, 'record-set-name', 'n'), type: 'A', value: A(args, 'ipv4-address', 'a') })),
+    'network dns zone create': ({ env, name, rg, res }) => res(createResource(env, 'dnsZone', { name, resourceGroup: rg })),
+    'network dns record-set a add-record': ({ env, args, rg, res }) => res(addChild(env, 'dnsZone', A(args, 'zone-name', 'z'), rg, 'records', { name: A(args, 'record-set-name', 'n'), type: 'A', value: A(args, 'ipv4-address', 'a') })),
+    'network dns record-set cname set-record': ({ env, args, rg, res }) => res(addChild(env, 'dnsZone', A(args, 'zone-name', 'z'), rg, 'records', { name: A(args, 'record-set-name', 'n'), type: 'CNAME', value: A(args, 'cname', 'c') })),
+    'vm create': ({ env, args, name, rg, loc, tags, res }) => {
+      const img = String(A(args, 'image') || 'Ubuntu2404');
+      const imgMap = { ubuntu2404: 'Ubuntu Server 24.04 LTS', ubuntu2204: 'Ubuntu Server 22.04 LTS', 'canonical:ubuntu-24_04-lts:server:latest': 'Ubuntu Server 24.04 LTS', debian11: 'Debian 12', debian12: 'Debian 12', rhel: 'Red Hat Enterprise Linux 9', win2025datacenter: 'Windows Server 2025 Datacenter', win2022datacenter: 'Windows Server 2022 Datacenter', win2022azureeditioncore: 'Windows Server 2022 Datacenter: Azure Edition', win2022azureedition: 'Windows Server 2022 Datacenter: Azure Edition' };
+      const z = A(args, 'zone', 'z');
+      const avset = A(args, 'availability-set');
+      const pip = A(args, 'public-ip-address');
+      const p = {
+        image: imgMap[lc(img)] || VM_IMAGES.find(x => eqi(x, img)) || img,
+        size: A(args, 'size') || 'Standard_D2s_v5', adminUsername: A(args, 'admin-username') || 'azureuser',
+        authType: A(args, 'admin-password') ? 'Password' : 'SSH public key',
+        vnet: A(args, 'vnet-name'), subnet: A(args, 'subnet'),
+        availabilityOption: z ? 'Availability zone' : avset ? 'Availability set' : 'No infrastructure redundancy required', zone: z ? String(z) : '', availabilitySet: avset || '',
+        publicIp: pip === undefined || pip === '' || pip === true ? '' : pip, nicNsg: A(args, 'nsg') === '' ? 'None' : A(args, 'nsg') ? 'Advanced' : 'Basic', nicNsgRef: A(args, 'nsg') || '',
+        osDiskType: A(args, 'storage-sku') || 'Premium_LRS', encryptionAtHost: yesNo(A(args, 'encryption-at-host')) === true,
+        systemAssignedIdentity: args['assign-identity'] !== undefined, securityType: lc(A(args, 'security-type')) === 'standard' ? 'Standard' : 'Trusted launch virtual machines',
+        licenseType: A(args, 'license-type') || 'None', spot: lc(A(args, 'priority')) === 'spot',
+      };
+      if (!p.vnet) return { err: 'This simulator requires --vnet-name and --subnet (existing network) for az vm create.' };
+      return res(createResource(env, 'vm', { name, resourceGroup: rg, location: loc, tags, props: p }));
+    },
+    'vm delete': ({ env, name, rg, res }) => res(deleteResource(env, 'vm', name, rg)),
+    'vm list': ({ env, rg }) => ({ out: table(env.resources.filter(r => r.type === 'vm' && (!rg || eqi(r.resourceGroup, rg))).map(r => ({ Name: r.name, ResourceGroup: r.resourceGroup, Location: r.location, Size: r.props.size, Zone: r.props.zone || '', PowerState: r.props.powerState }))) }),
+    'vm show': ({ env, needRes }) => { const r = needRes('vm'); return r ? { out: showRes(env, r) } : { err: 'VM not found.' }; },
+    'vm start': ({ env, name, rg, res }) => res(vmPower(env, name, rg, 'start')),
+    'vm stop': ({ env, name, rg, res }) => res(vmPower(env, name, rg, 'stop')),
+    'vm deallocate': ({ env, name, rg, res }) => res(vmPower(env, name, rg, 'deallocate')),
+    'vm restart': ({ env, name, rg, res }) => res(vmPower(env, name, rg, 'restart')),
+    'vm resize': ({ env, args, name, rg, res }) => res(updateResource(env, 'vm', name, rg, { props: { size: A(args, 'size') } })),
+    'vm update': ({ env, args, name, rg, res }) => { const p = {}; const set = args.set ? (Array.isArray(args.set) ? args.set : [args.set]) : []; set.forEach(s => { const m = /^([^=]+)=(.*)$/.exec(s); if (m && /encryptionAtHost/i.test(m[1])) p.encryptionAtHost = m[2]; if (m && /licenseType/i.test(m[1])) p.licenseType = m[2]; }); return res(updateResource(env, 'vm', name, rg, { props: p })); },
+    'vm identity assign': ({ env, name, rg, res }) => res(updateResource(env, 'vm', name, rg, { props: { systemAssignedIdentity: true } })),
+    'vm auto-shutdown': ({ env, args, name, rg, res }) => res(updateResource(env, 'vm', name, rg, { props: args.off ? { autoShutdown: false } : { autoShutdown: true, autoShutdownTime: String(A(args, 'time') || '1900').replace(/^(\d\d)(\d\d)$/, '$1:$2') } })),
+    'vm disk attach': ({ env, args, rg, res }) => { const vmName = A(args, 'vm-name'); const vm = findRes(env, 'vm', vmName, rg); if (!vm) return { err: 'VM not found.' }; return res(addChild(env, 'vm', vmName, rg, 'dataDisks', { name: A(args, 'name', 'n'), sizeGiB: A(args, 'size-gb') || 128, sku: A(args, 'sku') || 'Premium_LRS', lun: A(args, 'lun') !== undefined ? A(args, 'lun') : vm.props.dataDisks.length, caching: A(args, 'caching') || 'ReadOnly' })); },
+    'vm extension set': ({ env, args, rg, res }) => res(addChild(env, 'vm', A(args, 'vm-name'), rg, 'extensions', { name: A(args, 'name', 'n') })),
+    'vm availability-set create': ({ env, args, name, rg, loc, res }) => res(createResource(env, 'availabilitySet', { name, resourceGroup: rg, location: loc, props: { faultDomains: A(args, 'platform-fault-domain-count'), updateDomains: A(args, 'platform-update-domain-count') } })),
+    'vmss create': ({ env, args, name, rg, loc, res }) => { const z = A(args, 'zones', 'z'); return res(createResource(env, 'vmss', { name, resourceGroup: rg, location: loc, props: { size: A(args, 'vm-sku') || 'Standard_D2s_v5', instanceCount: A(args, 'instance-count') || 2, orchestrationMode: A(args, 'orchestration-mode') || 'Flexible', zones: z ? list(z) : [], vnet: A(args, 'vnet-name'), subnet: A(args, 'subnet'), loadBalancer: A(args, 'lb') ? String(A(args, 'lb')).split('/').pop() : undefined, upgradePolicy: A(args, 'upgrade-policy-mode') } })); },
+    'vmss scale': ({ env, args, name, rg, res }) => res(updateResource(env, 'vmss', name, rg, { props: { instanceCount: A(args, 'new-capacity') } })),
+    'appservice plan create': ({ env, args, name, rg, loc, res }) => res(createResource(env, 'appServicePlan', { name, resourceGroup: rg, location: loc, props: { sku: A(args, 'sku') || 'B1', os: args['is-linux'] ? 'Linux' : 'Windows', instances: A(args, 'number-of-workers') || 1, zoneRedundant: args['zone-redundant'] !== undefined } })),
+    'appservice plan update': ({ env, args, name, rg, res }) => res(updateResource(env, 'appServicePlan', name, rg, { props: props(args, { sku: 'sku', 'number-of-workers': 'instances' }) })),
+    'webapp create': ({ env, args, name, rg, res }) => { const plan = findRes(env, 'appServicePlan', A(args, 'plan', 'p'), rg); return res(createResource(env, 'webApp', { name, resourceGroup: rg, location: plan ? plan.location : undefined, props: { plan: A(args, 'plan', 'p'), runtime: A(args, 'runtime', 'r') ? mapRuntime(A(args, 'runtime', 'r')) : undefined } })); },
+    'webapp update': ({ env, args, name, rg, res }) => res(updateResource(env, 'webApp', name, rg, { props: props(args, { 'https-only': 'httpsOnly' }) })),
+    'webapp deployment slot create': ({ env, args, rg, res }) => res(addChild(env, 'webApp', A(args, 'name', 'n'), rg, 'slots', { name: A(args, 'slot', 's'), cloneFrom: A(args, 'configuration-source') ? 'production' : 'Do not clone settings' })),
+    'webapp config appsettings set': ({ env, args, name, rg, res }) => { const s = A(args, 'settings'); const arr = Array.isArray(s) ? s : [s]; let last; for (const kv of arr) { const i = String(kv).indexOf('='); last = addChild(env, 'webApp', name, rg, 'appSettings', { name: kv.slice(0, i), value: kv.slice(i + 1) }); if (!last.ok) break; } return res(last || fail('No settings given.')); },
+    'webapp identity assign': ({ env, name, rg, res }) => res(updateResource(env, 'webApp', name, rg, { props: { systemAssignedIdentity: true } })),
+    'keyvault create': ({ env, args, name, rg, loc, res }) => res(createResource(env, 'keyVault', { name, resourceGroup: rg, location: loc, props: { sku: A(args, 'sku') ? (lc(A(args, 'sku')) === 'premium' ? 'Premium' : 'Standard') : 'Standard', purgeProtection: args['enable-purge-protection'] !== undefined && yesNo(args['enable-purge-protection']) !== false, softDeleteDays: A(args, 'retention-days') || 90, permissionModel: yesNo(A(args, 'enable-rbac-authorization')) === false ? 'Vault access policy' : 'Azure role-based access control' } })),
+    'keyvault secret set': ({ env, args, name, res }) => { const v = findRes(env, 'keyVault', A(args, 'vault-name')); if (!v) return { err: 'Vault not found.' }; return res(addChild(env, 'keyVault', v.name, v.resourceGroup, 'secrets', { name, value: A(args, 'value') })); },
+    'identity create': ({ env, name, rg, loc, res }) => res(createResource(env, 'userAssignedIdentity', { name, resourceGroup: rg, location: loc })),
+    'monitor log-analytics workspace create': ({ env, args, rg, loc, res }) => res(createResource(env, 'logAnalytics', { name: A(args, 'workspace-name', 'name', 'n'), resourceGroup: rg, location: loc, props: { retentionDays: A(args, 'retention-time') } })),
+    'monitor action-group create': ({ env, args, name, rg, res }) => { const r = createResource(env, 'actionGroup', { name, resourceGroup: rg, props: { shortName: A(args, 'short-name') || name.slice(0, 12) } }); if (!r.ok) return res(r); const act = A(args, 'action', 'a'); if (act) { const a = Array.isArray(act) ? act : [act]; if (lc(a[0]) === 'email') addChild(env, 'actionGroup', name, rg, 'receivers', { name: a[1], type: 'Email', value: a[2] }); } return res(r); },
+    'backup vault create': ({ env, name, rg, loc, res }) => res(createResource(env, 'recoveryVault', { name, resourceGroup: rg, location: loc })),
+    'backup vault backup-properties set': ({ env, args, name, rg, res }) => { const p = {}; const sr = A(args, 'backup-storage-redundancy'); if (sr) p.storageRedundancy = sr; if (args['cross-region-restore-flag'] !== undefined) p.crossRegionRestore = yesNo(A(args, 'cross-region-restore-flag')); if (A(args, 'soft-delete-feature-state')) p.softDelete = lc(A(args, 'soft-delete-feature-state')) === 'disable' ? 'Disabled' : 'Enabled'; return res(updateResource(env, 'recoveryVault', name, rg, { props: p })); },
+    'backup protection enable-for-vm': ({ env, args, rg, res }) => res(addChild(env, 'recoveryVault', A(args, 'vault-name', 'v'), rg, 'protectedItems', { name: A(args, 'vm'), workload: 'Azure Virtual Machine', policy: A(args, 'policy-name', 'p') || 'EnhancedPolicy' })),
+    'sql server create': ({ env, args, name, rg, loc, res }) => res(createResource(env, 'sqlServer', { name, resourceGroup: rg, location: loc, props: { authentication: args['enable-ad-only-auth'] ? 'Use Microsoft Entra-only authentication' : A(args, 'admin-user', 'u') ? 'Use SQL authentication' : undefined } })),
+    'sql db create': ({ env, args, name, rg, res }) => { const srv = findRes(env, 'sqlServer', A(args, 'server', 's'), rg); return res(createResource(env, 'sqlDatabase', { name, resourceGroup: rg, location: srv ? srv.location : undefined, props: { server: A(args, 'server', 's'), sku: A(args, 'service-objective') || undefined, zoneRedundant: yesNo(A(args, 'zone-redundant', 'z')) === true, backupRedundancy: A(args, 'backup-storage-redundancy') ? ({ local: 'Locally-redundant', zone: 'Zone-redundant', geo: 'Geo-redundant', geozone: 'Geo-zone-redundant' })[lc(A(args, 'backup-storage-redundancy'))] : undefined } })); },
+    'acr create': ({ env, args, name, rg, loc, res }) => res(createResource(env, 'containerRegistry', { name, resourceGroup: rg, location: loc, props: { sku: A(args, 'sku') ? A(args, 'sku')[0].toUpperCase() + A(args, 'sku').slice(1).toLowerCase() : 'Standard', adminUser: args['admin-enabled'] !== undefined && yesNo(args['admin-enabled']) !== false } })),
+    'container create': ({ env, args, name, rg, loc, res }) => res(createResource(env, 'containerInstance', { name, resourceGroup: rg, location: loc, props: { image: A(args, 'image'), cpu: A(args, 'cpu'), memoryGb: A(args, 'memory'), os: A(args, 'os-type') || 'Linux', dnsLabel: A(args, 'dns-name-label') || '', ports: A(args, 'ports') ? list(A(args, 'ports')) : undefined, restartPolicy: A(args, 'restart-policy'), networking: A(args, 'ip-address') && lc(A(args, 'ip-address')) === 'public' ? 'Public' : A(args, 'vnet') ? 'Private' : 'Public' } })),
+    'role assignment create': ({ env, args, rg, res }) => res(assignRole(env, { principal: A(args, 'assignee', 'assignee-object-id'), role: A(args, 'role'), scope: A(args, 'scope') || (rg ? `rg:${rg}` : 'sub') })),
+    'role assignment delete': ({ env, args, rg, res }) => res(removeRoleBy(env, A(args, 'assignee'), A(args, 'role'), A(args, 'scope') || (rg ? `rg:${rg}` : undefined))),
+    'role assignment list': ({ env, args, rg }) => { const sc = A(args, 'scope') ? normalizeScope(env, A(args, 'scope')) : rg ? `rg:${rg}` : null; const who = A(args, 'assignee'); return { out: table(env.roleAssignments.filter(a => (!sc || a.scope === canonicalScope(env, sc)) && (!who || eqi(a.principal, who))).map(a => ({ Principal: a.principal, Role: a.role, Scope: describeScope(env, a.scope) }))) }; },
+    'role definition list': () => ({ out: table(ROLES.map(r => ({ RoleName: r[0], Description: r[1] }))) }),
+    'lock create': ({ env, args, name, rg, res }) => { const rn = A(args, 'resource', 'resource-name'); const rt = A(args, 'resource-type'); let scope = rg ? `rg:${rg}` : 'sub'; if (rn) { const r = env.resources.find(x => eqi(x.name, rn) && (!rg || eqi(x.resourceGroup, rg)) && (!rt || eqi(T[x.type].provider, rt))); if (!r) return { err: `Resource ${rn} not found.` }; scope = scopeOf(r); } return res(createLock(env, { name, level: A(args, 'lock-type', 't'), scope, notes: A(args, 'notes') })); },
+    'lock delete': ({ env, name, rg, res }) => { const l = env.locks.find(x => eqi(x.name, name) && (!rg || x.scope === `rg:${rg}` || x.scope.includes(`:${rg}:`))); return res(l ? removeLock(env, l.id) : fail(`Lock ${name} not found.`)); },
+    'lock list': ({ env }) => ({ out: table(env.locks.map(l => ({ Name: l.name, Level: l.level, Scope: describeScope(env, l.scope) }))) }),
+    'policy assignment create': ({ env, args, name, rg, res }) => { let params = {}; const p = A(args, 'params', 'p'); if (p) { try { const o = JSON.parse(Array.isArray(p) ? p.join(' ') : p); Object.entries(o).forEach(([k, v]) => { params[k] = v && typeof v === 'object' && 'value' in v ? v.value : v; }); } catch (e) { return { err: 'ERROR: --params must be JSON, e.g. \'{"listOfAllowedLocations":{"value":["westeurope"]}}\'' }; } } return res(assignPolicy(env, { name, policy: A(args, 'policy'), scope: A(args, 'scope') || (rg ? `rg:${rg}` : 'sub'), params, enforcement: lc(A(args, 'enforcement-mode')) === 'donotenforce' ? 'Disabled' : 'Default' })); },
+    'policy assignment list': ({ env }) => ({ out: table(env.policyAssignments.map(a => ({ Name: a.name, Policy: a.policyName, Scope: describeScope(env, a.scope), Enforcement: a.enforcement }))) }),
+    'policy assignment delete': ({ env, name, res }) => res(removePolicy(env, name)),
+    'policy definition list': () => ({ out: table(POLICIES.map(p => ({ Name: p.id, DisplayName: p.name, Effect: p.effect }))) }),
+    'ad user create': ({ env, args, res }) => res(createUser(env, { displayName: A(args, 'display-name'), upn: A(args, 'user-principal-name'), department: A(args, 'department') || '', jobTitle: A(args, 'job-title') || '', accountEnabled: args['account-enabled'] === undefined ? true : yesNo(args['account-enabled']) !== false })),
+    'ad user list': ({ env }) => ({ out: table(env.users.map(u => ({ UserPrincipalName: u.upn, DisplayName: u.displayName, Department: u.department, UserType: u.userType, Enabled: u.accountEnabled }))) }),
+    'ad user update': ({ env, args, res }) => { const id = A(args, 'id'); const p = {}; if (A(args, 'display-name')) p.displayName = A(args, 'display-name'); if (args['account-enabled'] !== undefined) p.accountEnabled = yesNo(args['account-enabled']); return res(updateUser(env, id, p)); },
+    'ad user delete': ({ env, args, res }) => res(deleteUser(env, A(args, 'id'))),
+    'ad group create': ({ env, args, res }) => res(createGroup(env, { name: A(args, 'display-name'), description: A(args, 'description') || '' })),
+    'ad group list': ({ env }) => ({ out: table(env.groups.map(g => ({ DisplayName: g.name, Type: g.type, Membership: g.membership, Members: g.members.length }))) }),
+    'ad group member add': ({ env, args, res }) => res(addMember(env, A(args, 'group', 'g'), A(args, 'member-id'))),
+    'ad group member remove': ({ env, args, res }) => res(removeMember(env, A(args, 'group', 'g'), A(args, 'member-id'))),
+    'ad group member list': ({ env, args }) => { const g = findGroup(env, A(args, 'group', 'g')); return g ? { out: table(g.members.map(m => ({ Member: m }))) } : { err: 'Group not found.' }; },
+    'ad group delete': ({ env, args, res }) => res(deleteGroup(env, A(args, 'group', 'g'))),
+    // ---- added for AZ-104 labs (additive) ----
+    // az rest: the subset of Microsoft Graph / ARM calls an administrator needs when az has no dedicated command
+    // (user attributes such as department, dynamic groups, budgets with notifications).
+    'rest': ({ env, args, res }) => restCall(env, args, res),
+    'consumption budget create': ({ env, args, rg, res }) => {
+      const name = A(args, 'budget-name', 'n');
+      const grain = { monthly: 'Monthly', quarterly: 'Quarterly', annually: 'Annually' }[lc(A(args, 'time-grain') || 'monthly')];
+      if (!grain) return { err: 'ERROR: --time-grain must be monthly, quarterly or annually.' };
+      if (A(args, 'amount') === undefined) return { err: 'ERROR: --amount is required.' };
+      return res(upsertBudget(env, name, rg, { amount: A(args, 'amount'), resetPeriod: grain }));
+    },
+    // ---- added for AZ-305 design labs (additive) ----
+    'account management-group create': ({ env, args, name, res }) => res(createManagementGroup(env, { name, displayName: A(args, 'display-name', 'd'), parent: A(args, 'parent', 'p') })),
+    'account management-group list': ({ env }) => ({ out: table((env.managementGroups || []).map(g => ({ Name: g.name, DisplayName: g.displayName || g.name, Parent: g.parent || '', Subscriptions: (g.subscriptions || []).join(', ') }))) }),
+    'account management-group subscription add': ({ env, args, name, res }) => res(moveSubscription(env, name, A(args, 'subscription'))),
+    'keyvault update': ({ env, args, name, rg, res }) => { const v = findRes(env, 'keyVault', name, rg); if (!v) return { err: 'Vault not found.' }; const p = {}; if (args['enable-purge-protection'] !== undefined) p.purgeProtection = yesNo(args['enable-purge-protection']) !== false; if (args['enable-rbac-authorization'] !== undefined) p.permissionModel = yesNo(args['enable-rbac-authorization']) === false ? 'Vault access policy' : 'Azure role-based access control'; if (A(args, 'public-network-access')) p.publicNetworkAccess = lc(A(args, 'public-network-access')) === 'disabled' ? 'Disabled' : 'All networks'; return res(updateResource(env, 'keyVault', v.name, v.resourceGroup, { props: p })); },
+    'network lb create': ({ env, args, name, rg, loc, tags, res }) => { const sku = A(args, 'sku') || 'Standard'; if (eqi(sku, 'Basic')) return { err: '(BadRequest) Basic SKU load balancers were retired on 30 September 2025. Use --sku Standard.' }; const pip = A(args, 'public-ip-address'); const pool = A(args, 'backend-pool-name'); return res(createResource(env, 'loadBalancer', { name, resourceGroup: rg, location: loc, tags, props: { sku, type: pip ? 'Public' : 'Internal', frontendPublicIp: pip ? String(pip).split('/').pop() : '', frontendVnet: pip ? '' : A(args, 'vnet-name'), frontendSubnet: pip ? '' : A(args, 'subnet'), backendPools: pool ? [{ name: pool }] : [] } })); },
+    'network lb address-pool create': ({ env, args, name, rg, res }) => res(addChild(env, 'loadBalancer', A(args, 'lb-name'), rg, 'backendPools', { name })),
+    'network lb probe create': ({ env, args, name, rg, res }) => res(addChild(env, 'loadBalancer', A(args, 'lb-name'), rg, 'probes', { name, protocol: String(A(args, 'protocol') || 'Tcp').toUpperCase(), port: A(args, 'port'), path: A(args, 'path') || '/', interval: A(args, 'interval') })),
+    'network lb rule create': ({ env, args, name, rg, res }) => res(addChild(env, 'loadBalancer', A(args, 'lb-name'), rg, 'rules', { name, protocol: ({ tcp: 'TCP', udp: 'UDP', all: 'All' })[lc(A(args, 'protocol') || 'tcp')] || A(args, 'protocol'), frontendPort: A(args, 'frontend-port'), backendPort: A(args, 'backend-port'), backendPool: A(args, 'backend-pool-name') || '', probe: A(args, 'probe-name', 'probe') || '', floatingIp: yesNo(A(args, 'floating-ip')) === true })),
+    'network bastion update': ({ env, args, name, rg, res }) => { const p = {}; if (A(args, 'sku')) p.sku = A(args, 'sku'); if (args['enable-tunneling'] !== undefined) p.nativeClient = yesNo(args['enable-tunneling']) !== false; if (A(args, 'scale-units')) p.scaleUnits = A(args, 'scale-units'); return res(updateResource(env, 'bastion', name, rg, { props: p })); },
+    'monitor autoscale create': ({ env, args, rg, res }) => { const r = resolveTarget(env, A(args, 'resource'), rg, ['vmss', 'appServicePlan']); if (!r) return { err: 'Target resource not found. Use --resource <name or resource ID> of a scale set or App Service plan.' }; const min = A(args, 'min-count'); const max = A(args, 'max-count'); const count = A(args, 'count'); if (r.type === 'vmss') return res(updateResource(env, 'vmss', r.name, r.resourceGroup, { props: { scalingPolicy: 'Autoscaling', minInstances: min, maxInstances: max, ...(count !== undefined ? { instanceCount: count } : {}) } })); return res(updateResource(env, 'appServicePlan', r.name, r.resourceGroup, { props: { autoscale: 'Rules Based', ...(count !== undefined ? { instances: count } : {}) } })); },
+    'monitor metrics alert create': ({ env, args, name, rg, res }) => {
+      const r = resolveTarget(env, A(args, 'scopes'), rg, ['vm', 'storageAccount', 'webApp', 'appServicePlan', 'sqlDatabase', 'vmss']);
+      if (!r) return { err: 'Target resource not found. Use --scopes <resource ID or name>.' };
+      const m = /^\s*(avg|average|max|maximum|min|minimum|total|count)\s+(.+?)\s*(>=|<=|>|<)\s*([\d.]+)\s*$/i.exec(String(A(args, 'condition') || ''));
+      if (!m) return { err: 'ERROR: --condition must look like "avg Percentage CPU > 80".' };
+      const agg = { avg: 'Average', average: 'Average', max: 'Maximum', maximum: 'Maximum', min: 'Minimum', minimum: 'Minimum', total: 'Total', count: 'Count' }[lc(m[1])];
+      const op = { '>': 'Greater than', '>=': 'Greater than or equal to', '<': 'Less than', '<=': 'Less than or equal to' }[m[3]];
+      const ws = lc(A(args, 'window-size') || '5m');
+      const win = { '5m': '1 minute / 5 minutes', '15m': '5 minutes / 15 minutes', '1h': '15 minutes / 1 hour', '6h': '1 hour / 6 hours' }[ws] || '1 minute / 5 minutes';
+      const sev = A(args, 'severity');
+      const ag = A(args, 'action', 'actions', 'a');
+      return res(createResource(env, 'metricAlert', { name, resourceGroup: rg, props: { targetType: r.type, target: r.name, signal: m[2], aggregation: agg, operator: op, threshold: m[4], window: win, severity: sev !== undefined ? T.metricAlert.fields.find(f => f.k === 'severity').options.find(o => o.startsWith(String(sev))) : undefined, actionGroup: ag ? String(Array.isArray(ag) ? ag[0] : ag).split('/').pop() : undefined, enabled: args.disabled === undefined ? true : yesNo(args.disabled) === false } }));
+    },
+    'backup policy create': ({ env, args, name, rg, res }) => {
+      const vault = A(args, 'vault-name', 'v');
+      let o;
+      try { const raw = A(args, 'policy'); o = JSON.parse(Array.isArray(raw) ? raw.join(' ') : raw); } catch (e) { return { err: 'ERROR: --policy must be JSON (the policy object, e.g. from az backup policy get-default-for-vm).' }; }
+      const p = o.properties || o;
+      const sp = p.schedulePolicy || {};
+      const rp = p.retentionPolicy || {};
+      const cnt = s => (s && s.retentionDuration ? s.retentionDuration.count : (s && s.retentionTimes ? undefined : undefined));
+      const wl = { vm: 'Azure Virtual Machine', azurefileshare: 'Azure File Share', mssql: 'SQL Server in Azure VM', saphana: 'SAP HANA in Azure VM' }[lc(A(args, 'workload-type') || 'VM')] || 'Azure Virtual Machine';
+      const d = {
+        name, workload: p.workload || wl,
+        policySubType: p.policySubType || (lc(p.policyType) === 'v2' || sp.schedulePolicyType === 'SimpleSchedulePolicyV2' ? 'Enhanced' : 'Standard'),
+        frequency: p.frequency || sp.scheduleRunFrequency || 'Daily',
+        hourlyInterval: p.hourlyInterval !== undefined ? String(p.hourlyInterval) : (sp.hourlySchedule && sp.hourlySchedule.interval !== undefined ? String(sp.hourlySchedule.interval) : undefined),
+        instantRestoreDays: p.instantRestoreDays !== undefined ? p.instantRestoreDays : p.instantRpRetentionRangeInDays,
+        dailyRetentionDays: p.dailyRetentionDays !== undefined ? p.dailyRetentionDays : cnt(rp.dailySchedule),
+        weeklyRetentionWeeks: p.weeklyRetentionWeeks !== undefined ? p.weeklyRetentionWeeks : (cnt(rp.weeklySchedule) || 0),
+        monthlyRetentionMonths: p.monthlyRetentionMonths !== undefined ? p.monthlyRetentionMonths : (cnt(rp.monthlySchedule) || 0),
+        yearlyRetentionYears: p.yearlyRetentionYears !== undefined ? p.yearlyRetentionYears : (cnt(rp.yearlySchedule) || 0),
+      };
+      if (p.time) d.time = p.time;
+      Object.keys(d).forEach(k => { if (d[k] === undefined) delete d[k]; });
+      return res(addChild(env, 'recoveryVault', vault, rg, 'policies', d));
+    },
+    'sql failover-group create': ({ env, args, name, rg, res }) => { const srv = A(args, 'server', 's'); const dbs = A(args, 'add-db'); return res(addChild(env, 'sqlServer', srv, rg, 'failoverGroups', { name, partnerServer: String(A(args, 'partner-server') || '').split('/').pop(), databases: dbs === undefined ? [] : list(dbs), failoverPolicy: lc(A(args, 'failover-policy')) === 'manual' ? 'Manual' : 'Automatic', gracePeriodHours: A(args, 'grace-period') })); },
+    'acr update': ({ env, args, name, rg, res }) => { const r = findRes(env, 'containerRegistry', name, rg); if (!r) return { err: `Registry ${name} not found.` }; const p = {}; if (A(args, 'sku')) p.sku = A(args, 'sku')[0].toUpperCase() + A(args, 'sku').slice(1).toLowerCase(); if (args['public-network-enabled'] !== undefined) p.publicNetworkAccess = yesNo(args['public-network-enabled']) === false ? 'Disabled' : 'Enabled'; if (args['admin-enabled'] !== undefined) p.adminUser = yesNo(args['admin-enabled']) !== false; return res(updateResource(env, 'containerRegistry', r.name, r.resourceGroup, { props: p })); },
+    'afd profile create': ({ env, args, rg, tags, res }) => { const sku = String(A(args, 'sku') || 'Standard_AzureFrontDoor'); if (!/^(Standard|Premium)_AzureFrontDoor$/i.test(sku)) return { err: '(BadRequest) --sku must be Standard_AzureFrontDoor or Premium_AzureFrontDoor (Front Door classic cannot be created any more).' }; return res(createResource(env, 'frontDoor', { name: A(args, 'profile-name'), resourceGroup: rg, tags, props: { tier: /^premium/i.test(sku) ? 'Premium' : 'Standard' } })); },
+    'afd endpoint create': ({ env, args, rg, res }) => res(updateResource(env, 'frontDoor', A(args, 'profile-name'), rg, { props: { endpoint: A(args, 'endpoint-name') } })),
+    'afd origin-group create': ({ env, args, rg }) => { const fd = findRes(env, 'frontDoor', A(args, 'profile-name'), rg); if (!fd) return { err: 'Front Door profile not found.' }; return { out: json({ name: A(args, 'origin-group-name'), profile: fd.name, healthProbe: A(args, 'probe-path') || '/', provisioningState: 'Succeeded' }) }; },
+    'afd origin create': ({ env, args, rg, res }) => res(addChild(env, 'frontDoor', A(args, 'profile-name'), rg, 'origins', { name: A(args, 'origin-name'), hostName: A(args, 'host-name'), priority: A(args, 'priority'), weight: A(args, 'weight'), privateLink: yesNo(A(args, 'enable-private-link')) === true })),
+    'network front-door waf-policy create': ({ env, args, name, rg }) => { env.wafPolicies = env.wafPolicies || {}; const mode = lc(A(args, 'mode')) === 'detection' ? 'Detection' : 'Prevention'; env.wafPolicies[lc(name)] = { name, resourceGroup: rg, mode, sku: A(args, 'sku') || 'Premium_AzureFrontDoor' }; log(env, 'Create WAF policy', name, true); return { out: json(env.wafPolicies[lc(name)]) }; },
+    'afd security-policy create': ({ env, args, rg, res }) => { const w = String(A(args, 'waf-policy') || '').split('/').pop(); if (!w) return { err: 'ERROR: --waf-policy is required.' }; const wp = (env.wafPolicies || {})[lc(w)]; return res(updateResource(env, 'frontDoor', A(args, 'profile-name'), rg, { props: { wafPolicy: wp ? wp.name : w, ...(wp ? { wafMode: wp.mode } : {}) } })); },
+  };
+  // Budgets: create or update (used by az consumption budget create and az rest PUT …/Microsoft.Consumption/budgets/<name>).
+  function upsertBudget(env, name, rg, p) {
+    if (!name) return fail('Budget name is required.');
+    if (rg && !findRg(env, rg)) return fail(`Resource group ${rg} does not exist.`);
+    const rgName = rg ? findRg(env, rg).name : '';
+    const props = { ...p, scope: rgName || 'subscription' };
+    Object.keys(props).forEach(k => { if (props[k] === undefined) delete props[k]; });
+    const existing = env.resources.find(r => r.type === 'budget' && eqi(r.name, name) && eqi(r.resourceGroup, rgName));
+    return existing ? updateResource(env, 'budget', existing.name, existing.resourceGroup, { props }) : createResource(env, 'budget', { name, resourceGroup: rgName || undefined, props });
+  }
+  function restCall(env, args, res) {
+    const method = lc(A(args, 'method', 'm') || 'get');
+    const url = String(A(args, 'url', 'uri', 'u') || '').replace(/\?.*$/, '').replace(/\/+$/, '');
+    let body = A(args, 'body', 'b');
+    let data = {};
+    if (body !== undefined && body !== true) {
+      if (Array.isArray(body)) body = body.join(' ');
+      try { data = JSON.parse(body); } catch (e) { return { err: 'ERROR: --body must be valid JSON (wrap it in single quotes).' }; }
+    }
+    const graph = /^https:\/\/graph\.microsoft\.com\/(?:v1\.0|beta)\/(.+)$/i.exec(url);
+    if (graph) {
+      const path = graph[1];
+      let m = /^users\/([^/]+)$/i.exec(path);
+      if (m) {
+        const id = decodeURIComponent(m[1]);
+        if (method === 'get') { const u = findUser(env, id); return u ? { out: json(u) } : { err: `Not Found: user ${id} does not exist.` }; }
+        if (method === 'patch') { const r = updateUser(env, id, data); return r.ok ? { out: '' } : res(r); }
+      }
+      if (/^users$/i.test(path) && method === 'post') return res(createUser(env, { upn: data.userPrincipalName, displayName: data.displayName, department: data.department, jobTitle: data.jobTitle, usageLocation: data.usageLocation, city: data.city, accountEnabled: data.accountEnabled !== false }));
+      if (/^groups$/i.test(path) && method === 'post') {
+        const types = (data.groupTypes || []).map(lc);
+        const dynamic = types.includes('dynamicmembership');
+        return res(createGroup(env, { name: data.displayName, description: data.description || '', type: types.includes('unified') ? 'Microsoft 365' : 'Security', membership: dynamic ? (/^\s*\(?\s*device\./i.test(data.membershipRule || '') ? 'Dynamic Device' : 'Dynamic User') : 'Assigned', rule: data.membershipRule, assignableToRoles: data.isAssignableToRole === true }));
+      }
+      m = /^groups\/([^/]+)$/i.exec(path);
+      if (m && method === 'patch' && data.membershipRule !== undefined) return res(updateGroup(env, decodeURIComponent(m[1]), { rule: data.membershipRule }));
+      return { err: 'az rest: this simulated Cloud Shell supports these Microsoft Graph calls: GET/PATCH /users/{upn}, POST /users, POST /groups, PATCH /groups/{name} (membershipRule).' };
+    }
+    const budget = /^https:\/\/management\.azure\.com\/subscriptions\/[^/]+(?:\/resourceGroups\/([^/]+))?\/providers\/Microsoft\.Consumption\/budgets\/([^/]+)$/i.exec(url);
+    if (budget && method === 'put') {
+      const p = data.properties || {};
+      const grain = ['Monthly', 'Quarterly', 'Annually', 'BillingMonth', 'BillingQuarter', 'BillingAnnual'].find(g => eqi(g, p.timeGrain || 'Monthly'));
+      if (!grain) return { err: '(BadRequest) properties.timeGrain must be Monthly, Quarterly, Annually, BillingMonth, BillingQuarter or BillingAnnual.' };
+      if (p.amount === undefined) return { err: '(BadRequest) properties.amount is required.' };
+      const notes = Object.values(p.notifications || {}).filter(n => n && n.enabled !== false);
+      const n = notes[0];
+      if (n && !(n.contactEmails || []).length && !(n.contactGroups || []).length && !(n.contactRoles || []).length) return { err: '(BadRequest) A notification needs at least one contact e-mail, contact group or contact role.' };
+      return res(upsertBudget(env, decodeURIComponent(budget[2]), budget[1] ? decodeURIComponent(budget[1]) : '', {
+        amount: p.amount, resetPeriod: grain,
+        alertPercent: n ? n.threshold : undefined,
+        alertEmails: n ? (n.contactEmails || []) : undefined,
+        actionGroup: n && (n.contactGroups || []).length ? String(n.contactGroups[0]).split('/').pop() : undefined,
+      }));
+    }
+    return { err: 'az rest: this simulated Cloud Shell supports Microsoft Graph user/group calls and PUT …/providers/Microsoft.Consumption/budgets/{name}.' };
+  }
+  // Resolves --resource / --scopes values (ARM id or plain name) to a resource of one of the given types.
+  function resolveTarget(env, v, rg, types) {
+    if (!v) return null;
+    const s = String(Array.isArray(v) ? v[0] : v);
+    const sc = normalizeScope(env, s);
+    const m = /^res:([^:]+):([^:]*):(.+)$/.exec(sc);
+    if (m) return env.resources.find(r => types.includes(r.type) && eqi(r.name, m[3])) || null;
+    return env.resources.find(r => types.includes(r.type) && eqi(r.name, s) && (!rg || eqi(r.resourceGroup, rg))) || env.resources.find(r => types.includes(r.type) && eqi(r.name, s)) || null;
+  }
+  function createManagementGroup(env, d) {
+    const name = String(d.name || '').trim();
+    if (!/^[A-Za-z0-9._()-]{1,90}$/.test(name)) return fail('Management group IDs: up to 90 characters – letters, digits, hyphens, underscores, periods and parentheses.');
+    env.managementGroups = env.managementGroups || [];
+    if (env.managementGroups.some(g => eqi(g.name, name))) return fail(`Management group ${name} already exists.`);
+    let parent = d.parent ? String(d.parent).split('/').pop() : '';
+    if (parent && !env.managementGroups.some(g => eqi(g.name, parent))) return fail(`Parent management group ${parent} not found.`);
+    if (parent) parent = env.managementGroups.find(g => eqi(g.name, parent)).name;
+    const g = { name, displayName: d.displayName || name, parent, subscriptions: [] };
+    env.managementGroups.push(g);
+    log(env, 'Create management group', name, true);
+    return done({ item: g });
+  }
+  function moveSubscription(env, mgName, sub) {
+    const g = (env.managementGroups || []).find(x => eqi(x.name, mgName));
+    if (!g) return fail(`Management group ${mgName} not found.`);
+    if (sub && !eqi(sub, env.subscription.name) && !eqi(sub, env.subscription.id)) return fail(`Subscription ${sub} not found.`);
+    env.managementGroups.forEach(x => { x.subscriptions = (x.subscriptions || []).filter(s => !eqi(s, env.subscription.name)); });
+    g.subscriptions = [...(g.subscriptions || []), env.subscription.name];
+    log(env, 'Move subscription', `${env.subscription.name} → ${g.name}`, true);
+    return done({ item: g });
+  }
+  function subnetArgs(args, name, isNew) {
+    const d = { name };
+    const p = A(args, 'address-prefixes', 'address-prefix'); if (p) d.prefix = list(p)[0];
+    const nsg = A(args, 'network-security-group', 'nsg'); if (nsg !== undefined) d.nsg = nsg === '""' ? '' : String(nsg).split('/').pop();
+    const rt = A(args, 'route-table'); if (rt !== undefined) d.routeTable = String(rt).split('/').pop();
+    const nat = A(args, 'nat-gateway'); if (nat !== undefined) d.natGateway = String(nat).split('/').pop();
+    const se = A(args, 'service-endpoints'); if (se !== undefined) d.serviceEndpoints = list(se);
+    const del = A(args, 'delegations'); if (del !== undefined) d.delegation = del;
+    const dos = A(args, 'default-outbound-access'); if (dos !== undefined) d.privateSubnet = yesNo(dos) === false;
+    if (isNew && !d.prefix) d.prefix = '';
+    return d;
+  }
+  function nsgRuleArgs(args, name, partial) {
+    const d = { name };
+    const map = { priority: 'priority', direction: 'direction', access: 'access', protocol: 'protocol', 'source-address-prefixes': 'source', 'source-port-ranges': 'sourcePorts', 'destination-address-prefixes': 'destination', 'destination-port-ranges': 'destinationPorts' };
+    Object.entries(map).forEach(([f, k]) => { const v = A(args, f); if (v !== undefined) d[k] = Array.isArray(v) ? v.join(',') : v; });
+    if (d.protocol) d.protocol = ({ tcp: 'TCP', udp: 'UDP', icmp: 'ICMP', '*': 'Any', any: 'Any' })[lc(d.protocol)] || d.protocol;
+    if (d.direction) d.direction = /^in/i.test(d.direction) ? 'Inbound' : 'Outbound';
+    if (d.access) d.access = /^allow/i.test(d.access) ? 'Allow' : 'Deny';
+    if (!partial) { if (!d.source) d.source = 'Any'; if (!d.destination) d.destination = 'Any'; if (!d.sourcePorts) d.sourcePorts = '*'; if (!d.destinationPorts) d.destinationPorts = '80'; if (!d.protocol) d.protocol = 'Any'; if (!d.access) d.access = 'Allow'; if (!d.direction) d.direction = 'Inbound'; }
+    if (d.source === '*') d.source = 'Any'; if (d.destination === '*') d.destination = 'Any';
+    return d;
+  }
+  function mapRuntime(r) {
+    const s = lc(r);
+    if (s.includes('dotnet') && s.includes('9')) return '.NET 9 (STS)';
+    if (s.includes('dotnet')) return '.NET 8 (LTS)';
+    if (s.includes('node')) return 'Node 22 LTS';
+    if (s.includes('python')) return 'Python 3.12';
+    if (s.includes('java')) return 'Java 21';
+    if (s.includes('php')) return 'PHP 8.3';
+    return r;
+  }
+  function peeringState(env, vnet, p) {
+    const remote = findRes(env, 'vnet', p.remoteVnet);
+    if (!remote) return 'Disconnected';
+    return remote.props.peerings.some(x => eqi(x.remoteVnet, vnet.name)) ? 'Connected' : 'Initiated';
+  }
+  function table(rows) {
+    if (!rows.length) return '[]';
+    const cols = Object.keys(rows[0]);
+    const w = cols.map(c => Math.min(48, Math.max(c.length, ...rows.map(r => String(r[c] == null ? '' : r[c]).length))));
+    const line = r => cols.map((c, i) => String(r[c] == null ? '' : r[c]).slice(0, 48).padEnd(w[i])).join('  ');
+    return [cols.map((c, i) => c.padEnd(w[i])).join('  '), w.map(n => '-'.repeat(n)).join('  '), ...rows.map(line)].join('\n');
+  }
+  const CLI_HELP = [
+    'Simulated Azure Cloud Shell (Bash) – supported Azure CLI commands:',
+    '',
+    ...Object.keys(CLI).map(k => `  az ${k}`),
+    '',
+    'Common parameters: --name/-n, --resource-group/-g, --location/-l, --tags key=value …',
+    'Example: az network vnet create -g RG1 -n VNet1 --address-prefixes 10.1.0.0/16 --subnet-name app --subnet-prefixes 10.1.1.0/24',
+  ].join('\n');
+
+  return {
+    TYPES: T, LOCATIONS, LOC_KEYS, PAIRS, ROLES, ROLE_NAMES, POLICIES, VM_SIZES, SERVICE_TAGS,
+    initialEnv, normalizeResource, clone, parseCidr, cidrOverlap, cidrWithin, describeScope, normalizeScope, scopeOf, armId, peeringState,
+    createResourceGroup, updateResourceGroup, deleteResourceGroup,
+    createResource, updateResource, deleteResource, addChild, updateChild, removeChild, vmPower,
+    createUser, inviteGuest, updateUser, deleteUser, createGroup, updateGroup, addMember, removeMember, deleteGroup, parseRule,
+    assignRole, removeRole, createLock, removeLock, assignPolicy, removePolicy, compliance, effectiveRoles, effectiveLocks,
+    gradeTask, gradeLab, validateLab, evaluateCheck, matchWhere,
+    cli, cliCommands: () => Object.keys(CLI),
+  };
+});

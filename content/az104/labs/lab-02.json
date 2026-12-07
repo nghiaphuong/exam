@@ -1,0 +1,136 @@
+{
+  "id": "az104-lab-02",
+  "cert": "az104",
+  "title": "Lab 2: Build a hub-and-spoke network (VNets, peering, NSG, UDR, NAT gateway, Bastion, private DNS)",
+  "level": "Intermediate",
+  "durationMin": 50,
+  "tenant": "contoso.onmicrosoft.com",
+  "subscriptionName": "Contoso Connectivity",
+  "description": "Contoso is building its network in **Norway East**. The hub virtual network **vnet-hub** already exists in the resource group **rg-network**. A network virtual appliance (NVA) that inspects outbound traffic will be deployed in the hub at **10.10.1.4**.\n\nYou must add an application spoke, connect it to the hub, secure and route its traffic, provide outbound internet access, secure administrative access and name resolution.\n\n**Existing environment**\n\n| Item | Details |\n|---|---|\n| Resource group | rg-network (Norway East) |\n| vnet-hub | 10.10.0.0/16, subnet snet-shared 10.10.1.0/24 |\n\n> Since 31 March 2026, subnets in newly created virtual networks are **private by default**: they have no default outbound internet access. Outbound connectivity must be provided explicitly (for example with a NAT gateway).\n\nCreate every resource in **rg-network** and in **Norway East** unless a task says otherwise.",
+  "initialState": {
+    "resourceGroups": [
+      { "name": "rg-network", "location": "norwayeast", "tags": { "Workload": "Connectivity" } }
+    ],
+    "resources": [
+      { "type": "vnet", "name": "vnet-hub", "resourceGroup": "rg-network", "location": "norwayeast", "props": { "addressSpace": ["10.10.0.0/16"], "subnets": [ { "name": "snet-shared", "prefix": "10.10.1.0/24" } ] } }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "t1",
+      "title": "Create the spoke virtual network",
+      "text": "You need to create a virtual network for the application tier.\n\n- Name: **vnet-spoke-app**\n- Region: **Norway East**\n- Address space: **10.20.0.0/16**\n- Subnet **snet-web**: **10.20.1.0/24**\n- Subnet **snet-app**: **10.20.2.0/24**\n\nThe address space must not overlap with vnet-hub, because the two networks will be peered.",
+      "checks": [
+        { "label": "vnet-spoke-app exists in Norway East with address space 10.20.0.0/16", "resource": "vnet", "where": { "name": "vnet-spoke-app", "location": "norwayeast", "props.addressSpace": { "$contains": "10.20.0.0/16" } } },
+        { "label": "Subnet snet-web is 10.20.1.0/24", "resource": "vnet", "where": { "name": "vnet-spoke-app", "props.subnets": { "$some": { "name": "snet-web", "prefix": { "$cidr": "10.20.1.0/24" } } } } },
+        { "label": "Subnet snet-app is 10.20.2.0/24", "resource": "vnet", "where": { "name": "vnet-spoke-app", "props.subnets": { "$some": { "name": "snet-app", "prefix": { "$cidr": "10.20.2.0/24" } } } } }
+      ],
+      "solution": "**Portal**\n1. **Virtual networks** > **+ Create**. Resource group **rg-network**, name `vnet-spoke-app`, region **Norway East**.\n2. **IP addresses** tab: replace the default address space with `10.20.0.0/16`. Edit/delete the default subnet and add `snet-web` (10.20.1.0/24) and `snet-app` (10.20.2.0/24). Leave **Enable private subnet (no default outbound access)** selected.\n3. **Review + create** > **Create**.\n\n**Azure CLI**\n\n```bash\naz network vnet create --resource-group rg-network --name vnet-spoke-app --location norwayeast \\\n  --address-prefixes 10.20.0.0/16 --subnet-name snet-web --subnet-prefixes 10.20.1.0/24\n\naz network vnet subnet create --resource-group rg-network --vnet-name vnet-spoke-app \\\n  --name snet-app --address-prefixes 10.20.2.0/24\n```",
+      "cli": [
+        "az network vnet create --resource-group rg-network --name vnet-spoke-app --location norwayeast --address-prefixes 10.20.0.0/16 --subnet-name snet-web --subnet-prefixes 10.20.1.0/24",
+        "az network vnet subnet create --resource-group rg-network --vnet-name vnet-spoke-app --name snet-app --address-prefixes 10.20.2.0/24"
+      ]
+    },
+    {
+      "id": "t2",
+      "title": "Peer the hub and the spoke",
+      "text": "You need to connect **vnet-hub** and **vnet-spoke-app** by using virtual network peering so that resources in both networks can communicate.\n\nTraffic from the spoke will later be forwarded through the NVA in the hub, so **vnet-spoke-app** must accept **forwarded traffic** from vnet-hub. Peering names are your choice.",
+      "checks": [
+        { "label": "vnet-hub has a peering to vnet-spoke-app with access allowed", "resource": "vnet", "where": { "name": "vnet-hub", "props.peerings": { "$some": { "remoteVnet": "vnet-spoke-app", "allowVnetAccess": true } } } },
+        { "label": "vnet-spoke-app has a peering to vnet-hub with access allowed", "resource": "vnet", "where": { "name": "vnet-spoke-app", "props.peerings": { "$some": { "remoteVnet": "vnet-hub", "allowVnetAccess": true } } } },
+        { "label": "vnet-spoke-app allows forwarded traffic from vnet-hub", "resource": "vnet", "where": { "name": "vnet-spoke-app", "props.peerings": { "$some": { "remoteVnet": "vnet-hub", "allowForwardedTraffic": true } } } }
+      ],
+      "solution": "**Portal**\n1. **Virtual networks** > **vnet-spoke-app** > **Peerings** > **+ Add**.\n2. *Remote virtual network summary*: peering link name `peer-hub-to-spoke`, virtual network **vnet-hub**; allow vnet-hub to access vnet-spoke-app.\n3. *Local virtual network summary*: peering link name `peer-spoke-to-hub`; allow access to vnet-hub and select **Allow vnet-spoke-app to receive forwarded traffic from vnet-hub**.\n4. **Add**. Both links appear and the status becomes **Connected**.\n\nPeering is non-transitive and requires non-overlapping address spaces. In the CLI each direction is a separate command; the status is *Initiated* until both sides exist.\n\n**Azure CLI**\n\n```bash\naz network vnet peering create --resource-group rg-network --name peer-hub-to-spoke \\\n  --vnet-name vnet-hub --remote-vnet vnet-spoke-app --allow-vnet-access\n\naz network vnet peering create --resource-group rg-network --name peer-spoke-to-hub \\\n  --vnet-name vnet-spoke-app --remote-vnet vnet-hub --allow-vnet-access --allow-forwarded-traffic\n```",
+      "cli": [
+        "az network vnet peering create --resource-group rg-network --name peer-hub-to-spoke --vnet-name vnet-hub --remote-vnet vnet-spoke-app --allow-vnet-access",
+        "az network vnet peering create --resource-group rg-network --name peer-spoke-to-hub --vnet-name vnet-spoke-app --remote-vnet vnet-hub --allow-vnet-access --allow-forwarded-traffic"
+      ]
+    },
+    {
+      "id": "t3",
+      "title": "Filter traffic to the web subnet",
+      "text": "You need to create a network security group named **nsg-web** and associate it with the **snet-web** subnet. Configure inbound security rules so that:\n\n1. HTTPS (**TCP 443**) from the **Internet** is allowed.\n2. SSH (**TCP 22**) is allowed only from the hub address space **10.10.0.0/16**.\n\nRule names and priorities are your choice. All other inbound traffic from the internet must remain blocked by the default rules.",
+      "checks": [
+        { "label": "nsg-web exists in Norway East", "resource": "nsg", "where": { "name": "nsg-web", "location": "norwayeast" } },
+        { "label": "Inbound rule allows TCP 443 from Internet", "resource": "nsg", "where": { "name": "nsg-web", "props.rules": { "$some": { "direction": "Inbound", "access": "Allow", "protocol": { "$in": ["TCP", "Any"] }, "source": { "$in": ["Internet", "Any"] }, "destinationPorts": { "$regex": "(^|,)443(,|$)" } } } } },
+        { "label": "Inbound rule allows TCP 22 from 10.10.0.0/16 only", "resource": "nsg", "where": { "name": "nsg-web", "props.rules": { "$some": { "direction": "Inbound", "access": "Allow", "protocol": { "$in": ["TCP", "Any"] }, "source": { "$cidr": "10.10.0.0/16" }, "destinationPorts": { "$regex": "(^|,)22(,|$)" } } } } },
+        { "label": "SSH is not opened to the internet", "resource": "nsg", "where": { "name": "nsg-web", "props.rules": { "$some": { "direction": "Inbound", "access": "Allow", "source": { "$in": ["Internet", "Any"] }, "destinationPorts": { "$regex": "(^|,)(22|\\*)(,|$)" } } } }, "absent": true },
+        { "label": "nsg-web is associated with snet-web", "resource": "vnet", "where": { "name": "vnet-spoke-app", "props.subnets": { "$some": { "name": "snet-web", "nsg": "nsg-web" } } } }
+      ],
+      "solution": "**Portal**\n1. **Network security groups** > **+ Create**: resource group **rg-network**, name `nsg-web`, region **Norway East** (must match the VNet region) > **Create**.\n2. **nsg-web** > **Inbound security rules** > **+ Add**: Source **Service Tag** = *Internet*, Destination port ranges `443`, Protocol **TCP**, Action **Allow**, Priority `200`, Name `Allow-HTTPS-Internet`.\n3. **+ Add**: Source **IP Addresses** = `10.10.0.0/16`, Destination port ranges `22`, Protocol **TCP**, Action **Allow**, Priority `210`, Name `Allow-SSH-Hub`.\n4. **nsg-web** > **Subnets** > **+ Associate**: virtual network **vnet-spoke-app**, subnet **snet-web**.\n\nThe default rule *DenyAllInBound* (65500) blocks everything else; *AllowVnetInBound* (65000) covers peered VNets for all ports, so the SSH rule documents intent and still matters if you later add a deny rule for VirtualNetwork traffic.\n\n**Azure CLI**\n\n```bash\naz network nsg create --resource-group rg-network --name nsg-web --location norwayeast\n\naz network nsg rule create --resource-group rg-network --nsg-name nsg-web --name Allow-HTTPS-Internet \\\n  --priority 200 --direction Inbound --access Allow --protocol Tcp \\\n  --source-address-prefixes Internet --destination-port-ranges 443\n\naz network nsg rule create --resource-group rg-network --nsg-name nsg-web --name Allow-SSH-Hub \\\n  --priority 210 --direction Inbound --access Allow --protocol Tcp \\\n  --source-address-prefixes 10.10.0.0/16 --destination-port-ranges 22\n\naz network vnet subnet update --resource-group rg-network --vnet-name vnet-spoke-app \\\n  --name snet-web --network-security-group nsg-web\n```",
+      "cli": [
+        "az network nsg create --resource-group rg-network --name nsg-web --location norwayeast",
+        "az network nsg rule create --resource-group rg-network --nsg-name nsg-web --name Allow-HTTPS-Internet --priority 200 --direction Inbound --access Allow --protocol Tcp --source-address-prefixes Internet --destination-port-ranges 443",
+        "az network nsg rule create --resource-group rg-network --nsg-name nsg-web --name Allow-SSH-Hub --priority 210 --direction Inbound --access Allow --protocol Tcp --source-address-prefixes 10.10.0.0/16 --destination-port-ranges 22",
+        "az network vnet subnet update --resource-group rg-network --vnet-name vnet-spoke-app --name snet-web --network-security-group nsg-web"
+      ]
+    },
+    {
+      "id": "t4",
+      "title": "Route application traffic through the NVA",
+      "text": "All traffic from **snet-app** to the internet must be inspected by the NVA in the hub at **10.10.1.4**.\n\nYou need to create a route table named **rt-spoke-app** with a route named **default-via-nva** that sends **0.0.0.0/0** to the NVA, and associate the route table with **snet-app**.",
+      "checks": [
+        { "label": "rt-spoke-app exists in Norway East", "resource": "routeTable", "where": { "name": "rt-spoke-app", "location": "norwayeast" } },
+        { "label": "Route default-via-nva: 0.0.0.0/0 to VirtualAppliance 10.10.1.4", "resource": "routeTable", "where": { "name": "rt-spoke-app", "props.routes": { "$some": { "name": "default-via-nva", "addressPrefix": { "$cidr": "0.0.0.0/0" }, "nextHopType": "VirtualAppliance", "nextHopIp": "10.10.1.4" } } } },
+        { "label": "rt-spoke-app is associated with snet-app", "resource": "vnet", "where": { "name": "vnet-spoke-app", "props.subnets": { "$some": { "name": "snet-app", "routeTable": "rt-spoke-app" } } } }
+      ],
+      "solution": "**Portal**\n1. **Route tables** > **+ Create**: resource group **rg-network**, region **Norway East**, name `rt-spoke-app` > **Create**.\n2. **rt-spoke-app** > **Routes** > **+ Add**: name `default-via-nva`, destination type **IP Addresses**, destination `0.0.0.0/0`, next hop type **Virtual appliance**, next hop address `10.10.1.4` > **Add**.\n3. **Subnets** > **+ Associate**: **vnet-spoke-app** / **snet-app**.\n\nThe user-defined route overrides the system route to the internet. The NVA itself must have IP forwarding enabled on its NIC, and the hub-side peering does not need *allow forwarded traffic* for this direction (the spoke receives the return traffic, which you already allowed).\n\n**Azure CLI**\n\n```bash\naz network route-table create --resource-group rg-network --name rt-spoke-app --location norwayeast\n\naz network route-table route create --resource-group rg-network --route-table-name rt-spoke-app \\\n  --name default-via-nva --address-prefix 0.0.0.0/0 \\\n  --next-hop-type VirtualAppliance --next-hop-ip-address 10.10.1.4\n\naz network vnet subnet update --resource-group rg-network --vnet-name vnet-spoke-app \\\n  --name snet-app --route-table rt-spoke-app\n```",
+      "cli": [
+        "az network route-table create --resource-group rg-network --name rt-spoke-app --location norwayeast",
+        "az network route-table route create --resource-group rg-network --route-table-name rt-spoke-app --name default-via-nva --address-prefix 0.0.0.0/0 --next-hop-type VirtualAppliance --next-hop-ip-address 10.10.1.4",
+        "az network vnet subnet update --resource-group rg-network --vnet-name vnet-spoke-app --name snet-app --route-table rt-spoke-app"
+      ]
+    },
+    {
+      "id": "t5",
+      "title": "Provide outbound internet access for the web subnet",
+      "text": "Virtual machines in **snet-web** must be able to download operating system updates from the internet by using a fixed public IP address. **snet-web** is a private subnet and must stay private (do not re-enable default outbound access).\n\nYou need to:\n\n1. Create a **Standard** SKU public IP address named **pip-natgw-spoke**.\n2. Create a NAT gateway named **natgw-spoke** that uses pip-natgw-spoke.\n3. Associate natgw-spoke with **snet-web**.",
+      "checks": [
+        { "label": "pip-natgw-spoke is a Standard SKU static public IP in Norway East", "resource": "publicIp", "where": { "name": "pip-natgw-spoke", "location": "norwayeast", "props.sku": "Standard", "props.allocation": "Static" } },
+        { "label": "natgw-spoke uses pip-natgw-spoke", "resource": "natGateway", "where": { "name": "natgw-spoke", "props.publicIp": "pip-natgw-spoke" } },
+        { "label": "snet-web uses natgw-spoke and is still a private subnet", "resource": "vnet", "where": { "name": "vnet-spoke-app", "props.subnets": { "$some": { "name": "snet-web", "natGateway": "natgw-spoke", "privateSubnet": true } } } }
+      ],
+      "solution": "**Portal**\n1. **Public IP addresses** > **+ Create**: name `pip-natgw-spoke`, region **Norway East**, SKU **Standard** (Basic was retired on 30 September 2025), assignment **Static**.\n2. **NAT gateways** > **+ Create**: name `natgw-spoke`, region **Norway East**. **Outbound IP** tab: select **pip-natgw-spoke**. **Subnet** tab: select **vnet-spoke-app** > **snet-web** > **Create**.\n\nA NAT gateway provides explicit outbound connectivity, so the subnet keeps *default outbound access* disabled. It does not allow inbound connections from the internet.\n\n**Azure CLI**\n\n```bash\naz network public-ip create --resource-group rg-network --name pip-natgw-spoke \\\n  --location norwayeast --sku Standard --allocation-method Static\n\naz network nat gateway create --resource-group rg-network --name natgw-spoke \\\n  --location norwayeast --public-ip-addresses pip-natgw-spoke --idle-timeout 4\n\naz network vnet subnet update --resource-group rg-network --vnet-name vnet-spoke-app \\\n  --name snet-web --nat-gateway natgw-spoke\n```",
+      "cli": [
+        "az network public-ip create --resource-group rg-network --name pip-natgw-spoke --location norwayeast --sku Standard --allocation-method Static",
+        "az network nat gateway create --resource-group rg-network --name natgw-spoke --location norwayeast --public-ip-addresses pip-natgw-spoke --idle-timeout 4",
+        "az network vnet subnet update --resource-group rg-network --vnet-name vnet-spoke-app --name snet-web --nat-gateway natgw-spoke"
+      ]
+    },
+    {
+      "id": "t6",
+      "title": "Deploy Azure Bastion in the hub",
+      "text": "Administrators must connect to virtual machines in **both** vnet-hub and the peered vnet-spoke-app over RDP/SSH from the Azure portal, without public IP addresses on the VMs.\n\nYou need to deploy Azure Bastion:\n\n- Bastion name: **bas-hub**, deployed into **vnet-hub**\n- Use the address range **10.10.255.0/26** for the required Bastion subnet\n- Public IP address name: **pip-bas-hub** (Standard SKU)\n- Choose a tier that supports connecting to VMs in peered virtual networks",
+      "checks": [
+        { "label": "vnet-hub contains AzureBastionSubnet 10.10.255.0/26", "resource": "vnet", "where": { "name": "vnet-hub", "props.subnets": { "$some": { "name": "AzureBastionSubnet", "prefix": { "$cidr": "10.10.255.0/26" } } } } },
+        { "label": "pip-bas-hub is a Standard SKU public IP", "resource": "publicIp", "where": { "name": "pip-bas-hub", "props.sku": "Standard" } },
+        { "label": "bas-hub is deployed in vnet-hub with pip-bas-hub", "resource": "bastion", "where": { "name": "bas-hub", "props.vnet": "vnet-hub", "props.publicIp": "pip-bas-hub" } },
+        { "label": "Tier supports peered VNets (Basic, Standard or Premium, not Developer)", "resource": "bastion", "where": { "name": "bas-hub", "props.sku": { "$in": ["Basic", "Standard", "Premium"] } } }
+      ],
+      "solution": "**Portal**\n1. **Virtual networks** > **vnet-hub** > **Subnets** > **+ Subnet**: subnet purpose **Azure Bastion** (the name must be exactly `AzureBastionSubnet`), range `10.10.255.0/26` (/26 or larger).\n2. **Bastions** > **+ Create**: name `bas-hub`, region **Norway East**, tier **Basic** (or Standard/Premium), virtual network **vnet-hub**, public IP **Create new** `pip-bas-hub` > **Create**.\n\nThe **Developer** tier is free but does not support connections to VMs in peered virtual networks, so it does not meet the requirement. Bastion in a hub can reach VMs in directly peered spokes.\n\n**Azure CLI**\n\n```bash\naz network vnet subnet create --resource-group rg-network --vnet-name vnet-hub \\\n  --name AzureBastionSubnet --address-prefixes 10.10.255.0/26\n\naz network public-ip create --resource-group rg-network --name pip-bas-hub \\\n  --location norwayeast --sku Standard --allocation-method Static\n\naz network bastion create --resource-group rg-network --name bas-hub --location norwayeast \\\n  --vnet-name vnet-hub --public-ip-address pip-bas-hub --sku Basic\n```",
+      "cli": [
+        "az network vnet subnet create --resource-group rg-network --vnet-name vnet-hub --name AzureBastionSubnet --address-prefixes 10.10.255.0/26",
+        "az network public-ip create --resource-group rg-network --name pip-bas-hub --location norwayeast --sku Standard --allocation-method Static",
+        "az network bastion create --resource-group rg-network --name bas-hub --location norwayeast --vnet-name vnet-hub --public-ip-address pip-bas-hub --sku Basic"
+      ]
+    },
+    {
+      "id": "t7",
+      "title": "Configure private name resolution",
+      "text": "You need to configure internal DNS for both virtual networks by using an Azure Private DNS zone named **contoso.internal**:\n\n1. Link the zone to **vnet-hub** and to **vnet-spoke-app**.\n2. Virtual machines in **vnet-spoke-app** must register their host names in the zone automatically.\n3. Create an **A** record named **db** that resolves to **10.20.2.10**.",
+      "checks": [
+        { "label": "Private DNS zone contoso.internal exists in rg-network", "resource": "privateDnsZone", "where": { "name": "contoso.internal", "resourceGroup": "rg-network" } },
+        { "label": "The zone is linked to vnet-hub", "resource": "privateDnsZone", "where": { "name": "contoso.internal", "props.vnetLinks": { "$some": { "vnet": "vnet-hub" } } } },
+        { "label": "The zone is linked to vnet-spoke-app with auto registration", "resource": "privateDnsZone", "where": { "name": "contoso.internal", "props.vnetLinks": { "$some": { "vnet": "vnet-spoke-app", "autoRegistration": true } } } },
+        { "label": "A record db = 10.20.2.10", "resource": "privateDnsZone", "where": { "name": "contoso.internal", "props.records": { "$some": { "name": "db", "type": "A", "value": "10.20.2.10" } } } }
+      ],
+      "solution": "**Portal**\n1. **Private DNS zones** > **+ Create**: resource group **rg-network**, name `contoso.internal` (a private DNS zone is a global resource) > **Create**.\n2. **contoso.internal** > **Virtual network links** > **+ Add**: link name `link-hub`, virtual network **vnet-hub**, auto registration off.\n3. **+ Add** again: link name `link-spoke-app`, virtual network **vnet-spoke-app**, select **Enable auto registration**.\n4. **Recordsets** (Overview) > **+ Record set**: name `db`, type **A**, TTL 3600, IP address `10.20.2.10`.\n\nA virtual network can have auto registration enabled for only one private DNS zone, but can be linked for resolution to many zones.\n\n**Azure CLI**\n\n```bash\naz network private-dns zone create --resource-group rg-network --name contoso.internal\n\naz network private-dns link vnet create --resource-group rg-network --zone-name contoso.internal \\\n  --name link-hub --virtual-network vnet-hub --registration-enabled false\n\naz network private-dns link vnet create --resource-group rg-network --zone-name contoso.internal \\\n  --name link-spoke-app --virtual-network vnet-spoke-app --registration-enabled true\n\naz network private-dns record-set a add-record --resource-group rg-network \\\n  --zone-name contoso.internal --record-set-name db --ipv4-address 10.20.2.10\n```",
+      "cli": [
+        "az network private-dns zone create --resource-group rg-network --name contoso.internal",
+        "az network private-dns link vnet create --resource-group rg-network --zone-name contoso.internal --name link-hub --virtual-network vnet-hub --registration-enabled false",
+        "az network private-dns link vnet create --resource-group rg-network --zone-name contoso.internal --name link-spoke-app --virtual-network vnet-spoke-app --registration-enabled true",
+        "az network private-dns record-set a add-record --resource-group rg-network --zone-name contoso.internal --record-set-name db --ipv4-address 10.20.2.10"
+      ]
+    }
+  ]
+}

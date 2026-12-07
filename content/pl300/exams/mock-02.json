@@ -1,0 +1,2284 @@
+{
+  "id": "pl300-mock-02",
+  "cert": "pl300",
+  "title": "Mock Exam 2",
+  "caseStudies": [
+    {
+      "id": "cs1",
+      "title": "Fabrikam, Inc.",
+      "tabs": [
+        {
+          "title": "Overview",
+          "body": "**Fabrikam, Inc.** manufactures industrial pumps and valves. The company has three plants: **Hamburg** (Germany), **Leeds** (United Kingdom) and **Brno** (Czech Republic), plus a head office in Hamburg. Each plant runs two production lines per product family and works in three shifts.\n\nFabrikam is replacing a set of Excel-based production and quality reports with a central Power BI solution. The project is owned by the **Operations Excellence** team, which includes two Power BI developers. Process engineers in each plant will build some of their own reports.\n\nThe company has Microsoft 365 E5 licenses for all office staff and a **Fabric F64 capacity**. All Power BI developers and process engineers have Power BI Pro licenses."
+        },
+        {
+          "title": "Existing environment",
+          "body": "**Data sources**\n\n| Source | Location | Content |\n|---|---|---|\n| **ProductionDB** | SQL Server 2022 in the Hamburg datacenter | Tables **ProductionOrders** (OrderID, ProductID, LineID, StartDateKey, CompletionDateKey, PlannedQty, GoodQty, ScrapQty), **Products**, **Lines**, **MachineEvents** (EventID, MachineID, EventTime, Status, Temperature) |\n| **Inspection workbooks** | SharePoint Online site *Quality*, document library *Inspections* | Each plant uploads one workbook per week. All workbooks have the same sheet **Results** with the columns InspectionID, OrderID, InspectionDate, DefectCode, DefectCount, Inspector. |\n| **Defect codes** | SharePoint Online list *DefectCodes* on the *Quality* site | DefectCode, Description, Severity |\n\n**Data quality observations**\n\n- InspectionDate is stored as text. The Hamburg and Brno workbooks use the format *dd.MM.yyyy* (for example, 03.11.2026).\n- Inspectors sometimes type text such as *see note* in DefectCount. These cells cause errors after DefectCount is converted to Whole Number.\n- New workbooks are added to the *Inspections* library every week. Older workbooks are never moved.\n\n**Infrastructure**\n\n- No on-premises data gateway is installed today.\n- MachineEvents receives about 50 new rows per minute. The SQL Server DBA is concerned about extra query load.\n- Fabrikam uses Microsoft Purview sensitivity labels. The label **Confidential** applies encryption that limits access to Fabrikam employees."
+        },
+        {
+          "title": "Requirements",
+          "body": "**Business requirements**\n\n1. **Production analysis.** Production managers must compare quantities by **start date** and **completion date** on the same line chart (two lines). The model must contain a **single date table**, and the solution must minimize the number of tables.\n2. **Machine status page.** A *Machine Status* page must show the current status of every machine. When a new machine event arrives, the page must update within **one minute**. Load on ProductionDB must be minimized when no new events arrive.\n3. **Quality analysis.** Quality analysts need one table of all inspection results from all plants, enriched with the defect description and severity. Inspection workbooks added in future weeks must be included automatically.\n4. **Inspection data cleaning.** Inspection dates must be interpreted correctly regardless of the locale of the developer's computer. Invalid DefectCount values must appear as blank, not as zero, and the inspection rows must be kept.\n5. **Self-service.** Process engineers must be able to create their own reports in Power BI Desktop and Excel by connecting to the published production semantic model. They must not be able to edit or delete any content in the Operations workspace.\n6. **Protection.** If process engineers export data from the production semantic model to Excel, the exported files must be protected so they can't be opened outside Fabrikam.\n\n**Technical requirements**\n\n- The production semantic model uses **Import** mode for ProductionOrders, Products, Lines and the inspection data, and **DirectQuery** for MachineEvents.\n- The production semantic model must refresh every day at 05:00 and 13:00.\n- The number of components that must be installed and maintained on-premises must be minimized.\n- All content is published to the **Operations** workspace, which is assigned to the F64 capacity."
+        }
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "id": "s1",
+      "kind": "standard",
+      "title": "Section 1",
+      "questions": [
+        {
+          "id": "pl300-m02-q001",
+          "type": "single",
+          "domain": "prepare",
+          "skill": "Get or connect to data",
+          "difficulty": 1,
+          "stem": "You publish a Power BI Desktop file that imports data from an Azure SQL database by using SQL Server authentication. The next morning, the scheduled refresh of the semantic model fails with the error *\"The credentials provided for the SQL source are invalid.\"* The database administrator confirms that the password of the SQL login was rotated overnight.\n\nYou need to restore the scheduled refresh as quickly as possible. The report and the model must not change.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Open the .pbix file in Power BI Desktop, update the credentials in Data source settings, and republish the file."
+            },
+            {
+              "id": "B",
+              "text": "In the Power BI service, open the settings of the semantic model, edit the Data source credentials, and enter the new password."
+            },
+            {
+              "id": "C",
+              "text": "Install an on-premises data gateway in standard mode and map the semantic model to it."
+            },
+            {
+              "id": "D",
+              "text": "Change the privacy level of the data source to Organizational in the semantic model settings."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "Credentials are never published with a .pbix file. Republishing does not fix the stored credentials in the service and it changes the model unnecessarily.",
+            "B": "Correct: credentials for cloud sources are stored with the semantic model in the service and are edited under Settings > Data source credentials.",
+            "C": "Azure SQL Database is a cloud source and does not need a gateway. A gateway would not fix an invalid password anyway.",
+            "D": "Privacy levels control how data from sources can be combined. They have nothing to do with authentication failures."
+          },
+          "explanation": "**Answer: B.**\n\nFor a cloud source such as Azure SQL Database, the Power BI service stores the credentials with the semantic model. When a password changes, refresh fails and (after the service detects invalid credentials) the schedule is deactivated. Fix it in **Semantic model settings > Data source credentials > Edit credentials**, then turn the schedule back on if it was disabled.\n\n- **A** is wrong: credentials are stored on the machine for Desktop and separately in the service. Republishing does not carry credentials and is not needed.\n- **C** is wrong: a gateway is required only for on-premises or private-network sources. Azure SQL Database is reachable from the cloud.\n- **D** is wrong: privacy levels isolate data between sources during combination. They do not authenticate.\n\n**Remember:** \"Credentials invalid\" after publish → update credentials on the semantic model (cloud source) or in the gateway connection (on-premises source).",
+          "refs": [
+            {
+              "title": "Configure scheduled refresh",
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/refresh-scheduled-refresh"
+            },
+            {
+              "title": "Data refresh in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/refresh-data"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q002",
+          "type": "yesno",
+          "domain": "prepare",
+          "skill": "Get or connect to data",
+          "difficulty": 2,
+          "stem": "A Power Query query combines three sources:\n\n| Source | Privacy level |\n|---|---|\n| On-premises SQL Server database *Production* | Organizational |\n| SharePoint Online list *PlantContacts* | Organizational |\n| Public REST API for exchange rates | Public |\n\nFor each of the following statements, select **Yes** if the statement is true. Otherwise, select **No**.",
+          "statements": [
+            {
+              "text": "Power Query can combine data from Production and PlantContacts, including folding values from one source into a query sent to the other.",
+              "answer": true
+            },
+            {
+              "text": "If you change the privacy level of PlantContacts to Private, Power Query can still send values from PlantContacts to the exchange-rate API, because the API is Public.",
+              "answer": false
+            },
+            {
+              "text": "Privacy levels are set per data source (for example, per server or site), not per query, in Data source settings.",
+              "answer": true
+            }
+          ],
+          "explanation": "**Statement 1 – Yes.** Sources marked **Organizational** can share data with other Organizational sources. Data can flow between them during evaluation, for example a value from one source used in a filter that folds to the other. They are isolated only from Public sources.\n\n**Statement 2 – No.** **Private** data is isolated from *all* other sources, including Public and other Private sources. Power Query will not send Private data to another source. A query that tries to do that raises a *Formula.Firewall* error, or Power Query buffers the data locally instead of folding it.\n\n**Statement 3 – Yes.** Privacy levels belong to the data source definition (the server, site or file path). You set them in **File > Options and settings > Data source settings > Edit Permissions**, and in the service in the data source or gateway connection settings. All queries that use that source share the setting.\n\n**Remember:** Organizational data can be shared with other Organizational sources but not sent to Public ones. Private data is never shared with any other source.",
+          "refs": [
+            {
+              "title": "Privacy levels (Power Query)",
+              "url": "https://learn.microsoft.com/en-us/power-query/privacy-levels"
+            },
+            {
+              "title": "Power BI Desktop privacy levels",
+              "url": "https://learn.microsoft.com/en-us/power-bi/admin/desktop-privacy-levels"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q003",
+          "type": "dropdown",
+          "domain": "prepare",
+          "skill": "Get or connect to data",
+          "difficulty": 2,
+          "stem": "You are building a semantic model that must connect to a development SQL Server during authoring and to a production server after publishing. You create two text parameters in Power Query Editor named **ServerName** and **DatabaseName**.\n\nYou need to complete the source step so that it uses the parameters, and you need to identify how to switch to production after publishing **without republishing** the .pbix file.\n\n```m\nlet\n    Source = Sql.Database([[1]], DatabaseName),\n    Orders = Source{[Schema = \"dbo\", Item = \"ProductionOrders\"]}[Data]\nin\n    Orders\n```\n\nAfter publishing, change the server by using [[2]].",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "ServerName",
+                "\"ServerName\"",
+                "#\"Parameter ServerName\"",
+                "Parameter.ServerName"
+              ],
+              "answer": "ServerName"
+            },
+            {
+              "id": "2",
+              "options": [
+                "the Parameters section of the semantic model settings in the Power BI service",
+                "the Data source credentials section of the semantic model settings",
+                "the Edit interactions option of the report",
+                "a new privacy level for the data source"
+              ],
+              "answer": "the Parameters section of the semantic model settings in the Power BI service"
+            }
+          ],
+          "explanation": "**Blank 1 – `ServerName`.** A Power Query parameter is a query that returns a value, so you reference it by its name like any other identifier. **`\"ServerName\"`** is a text literal: Power Query would try to connect to a server literally named *ServerName*. **`#\"Parameter ServerName\"`** and **`Parameter.ServerName`** are not valid references to a parameter with that name.\n\n**Blank 2 – Parameters in the semantic model settings.** After publishing, the owner can change parameter values in the service (**Settings > Parameters**) and then refresh. Nothing has to be republished. If the server changes, you might also need to enter credentials or map a gateway connection for the new source, but the value itself is changed under Parameters.\n\n- **Data source credentials** only authenticate the source. They cannot change which server the query targets.\n- **Edit interactions** controls cross-filtering between visuals.\n- **Privacy levels** control data isolation between sources.\n\n**Remember:** Parameterize server and database names to move between environments, then edit parameters in the service.",
+          "refs": [
+            {
+              "title": "Using parameters (Power Query)",
+              "url": "https://learn.microsoft.com/en-us/power-query/power-query-query-parameters"
+            },
+            {
+              "title": "Semantic model settings: parameters",
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/service-parameters"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q004",
+          "type": "single",
+          "domain": "prepare",
+          "skill": "Transform and load the data",
+          "difficulty": 2,
+          "stem": "A query that imports a large table from SQL Server contains the following applied steps, in this order:\n\n1. Source\n2. Navigation (dbo.QualityInspections)\n3. Removed Other Columns\n4. Filtered Rows (InspectionDate is in the last 2 years)\n5. Added Index (an index column from 1)\n6. Renamed Columns\n7. Changed Type\n\nWhen you right-click step 7, **View Native Query** is unavailable. You need to identify the **first** step that prevents query folding so that you can move it later in the query or remove it.\n\nWhich step should you identify?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Removed Other Columns"
+            },
+            {
+              "id": "B",
+              "text": "Filtered Rows"
+            },
+            {
+              "id": "C",
+              "text": "Added Index"
+            },
+            {
+              "id": "D",
+              "text": "Renamed Columns"
+            }
+          ],
+          "answer": [
+            "C"
+          ],
+          "optionNotes": {
+            "A": "Choosing columns translates to a SELECT column list and folds to SQL Server.",
+            "B": "A row filter on a date column translates to a WHERE clause and folds.",
+            "C": "Correct: an index column has no SQL equivalent that Power Query generates for this source, so folding stops here and every later step runs in the mashup engine.",
+            "D": "Renaming columns folds (column aliases). It does not fold here only because a previous step already broke folding."
+          },
+          "explanation": "**Answer: C – Added Index.**\n\nQuery folding translates Power Query steps into a single native query (here, T-SQL). Steps such as choosing columns, filtering rows, renaming columns, grouping and changing most data types fold to relational sources. **Adding an index column** is a classic step that breaks folding for SQL sources: once it runs, the remaining steps (Renamed Columns, Changed Type) are evaluated locally by the mashup engine, even though they could fold on their own.\n\nTo check, right-click each step: **View Native Query** is available up to step 4 and greyed out from step 5. You can also use the folding indicators in Power Query Online.\n\n- **A**, **B** and **D** all fold. D only appears not to fold because it comes after the step that broke folding.\n\n**Remember:** Put foldable steps (filters, column removal) first and non-foldable steps (index columns, some custom M functions) as late as possible. This matters even more for incremental refresh, where the RangeStart/RangeEnd filter must fold.",
+          "refs": [
+            {
+              "title": "Query folding guidance in Power BI Desktop",
+              "url": "https://learn.microsoft.com/en-us/power-bi/guidance/power-query-folding"
+            },
+            {
+              "title": "Overview of query evaluation and query folding",
+              "url": "https://learn.microsoft.com/en-us/power-query/query-folding-basics"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q005",
+          "type": "multi",
+          "select": 2,
+          "domain": "prepare",
+          "skill": "Profile and clean the data",
+          "difficulty": 2,
+          "stem": "You import a CSV file of scrap records. After the **Changed Type** step sets the **ScrapQty** column to *Whole Number*, the column quality bar shows 3% errors. You find that operators type **N/A** in ScrapQty when no scrap was measured.\n\nYou need to ensure that:\n\n- every row is loaded into the model;\n- ScrapQty is a numeric column;\n- rows where the operator typed N/A have a blank (null) ScrapQty.\n\nWhich two actions should you perform? Each correct answer presents a complete solution.\n\nNOTE: Each correct selection is worth one point.",
+          "options": [
+            {
+              "id": "A",
+              "text": "After the Changed Type step, select ScrapQty and use Replace Errors with the value null."
+            },
+            {
+              "id": "B",
+              "text": "After the Changed Type step, select ScrapQty and use Remove Errors."
+            },
+            {
+              "id": "C",
+              "text": "Change the data type of ScrapQty to Text."
+            },
+            {
+              "id": "D",
+              "text": "Before the Changed Type step, use Replace Values on ScrapQty to replace N/A with null, then keep the Whole Number type."
+            },
+            {
+              "id": "E",
+              "text": "After the Changed Type step, select ScrapQty and use Keep Errors."
+            }
+          ],
+          "answer": [
+            "A",
+            "D"
+          ],
+          "optionNotes": {
+            "A": "Correct: the error cells become null, the rows stay, and the column stays numeric.",
+            "B": "Remove Errors deletes the whole rows that contain errors, which violates the requirement to load every row.",
+            "C": "A Text column loads without errors but is no longer numeric, so you could not sum it.",
+            "D": "Correct: removing the N/A text before conversion means the type change produces null instead of an error, and every row is kept.",
+            "E": "Keep Errors keeps only the error rows. It is a diagnostic step, not a fix."
+          },
+          "explanation": "**Answers: A and D.** Each is a complete solution.\n\nThe errors are *cell-level* errors: converting the text **N/A** to Whole Number fails. You can fix them in two ways:\n\n- **Replace Errors (A)** after the type change swaps each error value for a value you choose, here `null`. Rows are kept and the column keeps its numeric type.\n- **Replace Values (D)** *before* the type change removes the bad text at the source of the problem. The later conversion then turns null into null without errors.\n\nWhy the others are wrong:\n\n- **B – Remove Errors** removes entire rows, so scrap records would go missing.\n- **C – Text** avoids the error but breaks the requirement for a numeric column (no SUM, no numeric aggregation).\n- **E – Keep Errors** filters the table *down to* the error rows. It is useful only for investigating the problem.\n\n**Remember:** For data import errors, decide whether you want to fix the value (Replace Values / Replace Errors), drop the row (Remove Errors) or investigate (Keep Errors). Use column quality and column profile to find them.",
+          "refs": [
+            {
+              "title": "Dealing with errors in Power Query",
+              "url": "https://learn.microsoft.com/en-us/power-query/dealing-with-errors"
+            },
+            {
+              "title": "Replace values and errors",
+              "url": "https://learn.microsoft.com/en-us/power-query/replace-values"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q006",
+          "type": "single",
+          "domain": "prepare",
+          "skill": "Transform and load the data",
+          "difficulty": 2,
+          "stem": "A query named **StgShipments** imports a wide extract from an ERP system and performs 15 cleaning steps. You need to derive a **Customer** dimension query and a **Shipments** fact query from StgShipments. The solution must meet the following requirements:\n\n- Any cleaning step added to StgShipments later must apply automatically to both derived queries.\n- StgShipments must not appear as a table in the model.\n- Minimize maintenance.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Create Customer and Shipments as reference queries of StgShipments, and clear Enable load for StgShipments."
+            },
+            {
+              "id": "B",
+              "text": "Create Customer and Shipments as duplicate queries of StgShipments, and clear Enable load for StgShipments."
+            },
+            {
+              "id": "C",
+              "text": "Create Customer and Shipments as reference queries of StgShipments, and clear Include in report refresh for StgShipments."
+            },
+            {
+              "id": "D",
+              "text": "Create Customer and Shipments as duplicate queries of StgShipments, and hide the StgShipments table in Model view."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: referencing queries start from the output of StgShipments, so new cleaning steps flow through. Disabling load keeps it out of the model.",
+            "B": "A duplicate copies all steps at the time of duplication. Later changes to StgShipments are not reflected, which increases maintenance.",
+            "C": "Clearing Include in report refresh would stop refreshing the source of the derived queries. StgShipments would also still load as a table.",
+            "D": "Duplicates do not pick up later changes, and a hidden table is still loaded into the model and uses memory."
+          },
+          "explanation": "**Answer: A.**\n\nA **reference** query has a single step, `Source = StgShipments`. It always starts from the current output of the referenced query, so a cleaning step added to StgShipments later automatically affects Customer and Shipments. A **duplicate** is an independent copy of every step. After you duplicate, the two queries drift apart and you must maintain the steps twice.\n\nTo keep a staging query out of the model, clear **Enable load**. The query is still evaluated as an input for the queries that reference it, but no table is created.\n\n- **B / D** use duplicates, which break the first and third requirements. Hiding a table (D) still loads its data and uses memory.\n- **C** – *Include in report refresh* controls whether the query refreshes. It doesn't stop the table loading, and clearing it on a staging query is the wrong lever.\n\n**Remember:** Reference = shared upstream logic. Duplicate = independent copy. Staging queries: disable load.",
+          "refs": [
+            {
+              "title": "Referencing Power Query queries",
+              "url": "https://learn.microsoft.com/en-us/power-bi/guidance/power-query-referenced-queries"
+            },
+            {
+              "title": "Query overview in Power BI Desktop",
+              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-query-overview"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q007",
+          "type": "order",
+          "domain": "manage",
+          "skill": "Create and manage workspaces and assets",
+          "difficulty": 2,
+          "stem": "A fact table named **MachineEvents** in an on-premises SQL Server database contains 600 million rows and grows by 1 million rows per day. A full scheduled refresh no longer finishes in time. You need to configure incremental refresh so that only the last 7 days are refreshed and 3 years of history are kept.\n\nWhich four actions should you perform in sequence? To answer, move the appropriate actions from the list of actions to the answer area and arrange them in the correct order.",
+          "pick": 4,
+          "items": [
+            {
+              "id": "a",
+              "text": "In Power Query Editor, create two parameters of type Date/Time named RangeStart and RangeEnd."
+            },
+            {
+              "id": "b",
+              "text": "Filter the EventTime column so that rows are >= RangeStart and < RangeEnd."
+            },
+            {
+              "id": "c",
+              "text": "Define an incremental refresh policy on MachineEvents: archive 3 years, incrementally refresh 7 days."
+            },
+            {
+              "id": "d",
+              "text": "Publish the model to the Power BI service and run the first refresh."
+            },
+            {
+              "id": "e",
+              "text": "In Power Query Editor, create two parameters of type Text named RangeStart and RangeEnd."
+            },
+            {
+              "id": "f",
+              "text": "In the Power BI service, open the semantic model settings and define the incremental refresh policy."
+            }
+          ],
+          "answer": [
+            "a",
+            "b",
+            "c",
+            "d"
+          ],
+          "explanation": "**Correct sequence:**\n\n1. **Create RangeStart and RangeEnd as Date/Time parameters.** The names are reserved and case-sensitive, and the type must be Date/Time (for integer date keys you convert the parameter inside the filter).\n2. **Filter the date column with `>= RangeStart` and `< RangeEnd`.** Using *greater than or equal* on one side and *less than* on the other prevents rows on a boundary being loaded into two partitions. The filter should fold to SQL Server.\n3. **Define the policy in Power BI Desktop** (Incremental refresh and real-time data dialog): store 3 years, refresh 7 days. The toggle is available only after the table is filtered on the parameters.\n4. **Publish and run the first refresh.** The service creates the partitions on the first refresh and then refreshes only the last 7 days on later refreshes. Because the source is on-premises, the model also needs a gateway connection.\n\nDistractors:\n\n- **e** – Text parameters are not supported. RangeStart/RangeEnd must be Date/Time.\n- **f** – The policy is authored in Power BI Desktop, not in the semantic model settings in the service.\n\n**Remember:** Incremental refresh works with Pro, PPU and capacity. The real-time DirectQuery partition (hybrid table) needs Premium/Fabric capacity or PPU.",
+          "refs": [
+            {
+              "title": "Incremental refresh and real-time data overview",
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/incremental-refresh-overview"
+            },
+            {
+              "title": "Configure incremental refresh",
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/incremental-refresh-configure"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q008",
+          "type": "match",
+          "domain": "prepare",
+          "skill": "Transform and load the data",
+          "difficulty": 2,
+          "reuse": false,
+          "stem": "You are shaping production data in Power Query Editor. Which operation should you use for each requirement? To answer, drag the appropriate operations to the correct requirements. Each operation may be used once or not at all.",
+          "choices": [
+            {
+              "id": "v1",
+              "text": "Append queries"
+            },
+            {
+              "id": "v2",
+              "text": "Merge queries – Left outer join"
+            },
+            {
+              "id": "v3",
+              "text": "Merge queries – Left anti join"
+            },
+            {
+              "id": "v4",
+              "text": "Merge queries – Inner join"
+            },
+            {
+              "id": "v5",
+              "text": "Merge queries – Full outer join"
+            }
+          ],
+          "targets": [
+            {
+              "id": "t1",
+              "text": "Combine the Oslo, Bergen and Trondheim output tables, which have identical columns, into one table."
+            },
+            {
+              "id": "t2",
+              "text": "Add the PlantName column from Plants to every row of Orders. Orders rows without a matching plant must be kept."
+            },
+            {
+              "id": "t3",
+              "text": "List the products in Products that have never appeared in Orders."
+            },
+            {
+              "id": "t4",
+              "text": "Keep only the Orders rows whose ProductID also exists in the ApprovedProducts table, and add the approval date."
+            }
+          ],
+          "answer": {
+            "t1": "v1",
+            "t2": "v2",
+            "t3": "v3",
+            "t4": "v4"
+          },
+          "explanation": "- **Combine three tables with identical columns → Append.** Append stacks rows (like UNION ALL). Merge would add columns, not rows.\n- **Add PlantName and keep unmatched orders → Left outer.** All rows from the first (left) table are kept. Matching rows from the second table are added, and unmatched orders get null.\n- **Products never ordered → Left anti.** Left anti returns only the rows from the left table (Products) that have *no* match in the right table (Orders).\n- **Only orders whose product is approved, with the approval date → Inner.** Inner join keeps only rows that match in both tables and lets you expand columns from the right table.\n\n**Full outer** is not used: it keeps all rows from both tables, matched or not, so it would neither filter orders nor isolate unmatched products.\n\n**Remember:** Append = more rows (same structure). Merge = more columns (lookup/join). Choose the join kind from which unmatched rows you want to keep.",
+          "refs": [
+            {
+              "title": "Append queries",
+              "url": "https://learn.microsoft.com/en-us/power-query/append-queries"
+            },
+            {
+              "title": "Merge queries overview",
+              "url": "https://learn.microsoft.com/en-us/power-query/merge-queries-overview"
+            },
+            {
+              "title": "Left anti join",
+              "url": "https://learn.microsoft.com/en-us/power-query/merge-queries-left-anti"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q009",
+          "type": "single",
+          "domain": "prepare",
+          "skill": "Profile and clean the data",
+          "difficulty": 2,
+          "stem": "In Power Query Editor, you enable **Column quality**, **Column distribution** and **Column profile** for a table of 2 million sensor readings. All columns show **0% Error** and **0% Empty**. After you select **Close & Apply**, the load reports errors in the **Temperature** column, and the min and max values in the profile don't match what the plant engineers expect.\n\nYou need the profiling statistics in Power Query Editor to reflect all rows in the table.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Enable query folding for the Temperature column."
+            },
+            {
+              "id": "B",
+              "text": "Change the data type of the Temperature column to Decimal Number."
+            },
+            {
+              "id": "C",
+              "text": "Clear Enable load for the query and select Refresh Preview."
+            },
+            {
+              "id": "D",
+              "text": "In the status bar, change Column profiling based on top 1000 rows to Column profiling based on entire data set."
+            }
+          ],
+          "answer": [
+            "D"
+          ],
+          "optionNotes": {
+            "A": "Folding is not a column setting, and it does not control how many rows the profile examines.",
+            "B": "Changing the type might create or remove errors, but the statistics would still cover only the top 1,000 rows.",
+            "C": "Disabling load removes the table from the model. It does not change the profiling scope.",
+            "D": "Correct: by default profiling uses the first 1,000 rows. Switching to the entire data set evaluates all rows, so errors and min/max values further down become visible."
+          },
+          "explanation": "**Answer: D.**\n\nBy default, the data profiling tools in Power Query Editor (column quality, distribution and profile) are calculated over **the top 1,000 rows** of the preview. If the bad readings sit after row 1,000, the profile shows 0% errors and misleading min/max values, while the full load hits the errors. Select the text **Column profiling based on top 1000 rows** in the status bar and change it to **entire data set**. Profiling then reads every row, which is slower on large tables.\n\n- **A** – Query folding is decided by the steps and the source, not by a column option. It doesn't change the profile scope.\n- **B** – A new data type doesn't widen the profiling sample.\n- **C** – Enable load only decides whether the query creates a model table.\n\n**Remember:** \"Profile is clean but the load fails\" usually means you're profiling a sample. Switch to the entire data set before you trust the statistics.",
+          "refs": [
+            {
+              "title": "Using the data profiling tools",
+              "url": "https://learn.microsoft.com/en-us/power-query/data-profiling-tools"
+            },
+            {
+              "title": "Dealing with errors in Power Query",
+              "url": "https://learn.microsoft.com/en-us/power-query/dealing-with-errors"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q010",
+          "type": "dropdown",
+          "domain": "model",
+          "skill": "Create model calculations by using DAX",
+          "difficulty": 2,
+          "stem": "The **Orders** table has two relationships to the **Date** table:\n\n| From column | To column | Active |\n|---|---|---|\n| Orders[OrderDateKey] | Date[DateKey] | Yes |\n| Orders[ShipDateKey] | Date[DateKey] | No |\n\nThe measure **[Order Qty]** is defined as `SUM ( Orders[Quantity] )`. You need a measure that returns the quantity by **ship date** when a visual uses columns from the Date table.\n\nHow should you complete the DAX expression?\n\n```dax\nShipped Qty =\n[[1]] (\n    [Order Qty],\n    [[2]] ( Orders[ShipDateKey], 'Date'[DateKey] )\n)\n```",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "CALCULATE",
+                "SUMX",
+                "FILTER",
+                "RELATEDTABLE"
+              ],
+              "answer": "CALCULATE"
+            },
+            {
+              "id": "2",
+              "options": [
+                "USERELATIONSHIP",
+                "CROSSFILTER",
+                "RELATED",
+                "TREATAS"
+              ],
+              "answer": "USERELATIONSHIP"
+            }
+          ],
+          "explanation": "**Blank 1 – CALCULATE.** USERELATIONSHIP is a filter modifier. It works only as an argument of a function that modifies filter context, such as **CALCULATE** (or CALCULATETABLE). **SUMX** is an iterator that expects a table as its first argument. **FILTER** returns a table, not a scalar measure. **RELATEDTABLE** returns related rows and doesn't accept modifiers.\n\n**Blank 2 – USERELATIONSHIP.** It activates the inactive relationship between Orders[ShipDateKey] and Date[DateKey] for the duration of the calculation. The active OrderDate relationship is ignored while it does so. **CROSSFILTER** changes the direction of an existing relationship (or disables it), but it cannot make an inactive relationship active. **RELATED** fetches a value from the one-side in a row context. **TREATAS** could apply a virtual relationship, but it takes a table expression, not two column references in this form.\n\n**Remember:** Role-playing dimension with one Date table: one active relationship plus inactive ones, and a measure per role using `CALCULATE ( [Measure], USERELATIONSHIP ( ... ) )`.",
+          "refs": [
+            {
+              "title": "USERELATIONSHIP function (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/userelationship-function-dax"
+            },
+            {
+              "title": "Active vs inactive relationship guidance",
+              "url": "https://learn.microsoft.com/en-us/power-bi/guidance/relationships-active-inactive"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q011",
+          "type": "single",
+          "domain": "model",
+          "skill": "Design and implement a data model",
+          "difficulty": 2,
+          "stem": "A model contains a **Date** table and a **Deliveries** table with two date keys: **DispatchDateKey** (active relationship) and **ArrivalDateKey** (inactive relationship). Report authors build their own visuals and are not comfortable writing DAX.\n\nLogistics managers need a single report page with **two slicers**: one for dispatch month and one for arrival month. Both slicers must filter all Deliveries measures at the same time, for example to show deliveries dispatched in March **and** arrived in April.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Create a measure for each existing measure that uses USERELATIONSHIP on ArrivalDateKey."
+            },
+            {
+              "id": "B",
+              "text": "Set the cross-filter direction of both relationships to Both."
+            },
+            {
+              "id": "C",
+              "text": "Add a second date table named Arrival Date (for example, a calculated table or a referenced query of Date) and create an active relationship from Deliveries[ArrivalDateKey] to it."
+            },
+            {
+              "id": "D",
+              "text": "Make the ArrivalDateKey relationship active as well as the DispatchDateKey relationship."
+            }
+          ],
+          "answer": [
+            "C"
+          ],
+          "optionNotes": {
+            "A": "USERELATIONSHIP switches the role for one measure but still uses one Date table, so you cannot filter by dispatch month and arrival month at the same time. It also needs DAX for every measure.",
+            "B": "Cross-filter direction does not make the inactive relationship filter anything.",
+            "C": "Correct: a separate role-playing date table with its own active relationship lets two independent slicers filter Deliveries simultaneously, without DAX in each measure.",
+            "D": "Only one active relationship can exist between two tables. Power BI does not allow two active paths between Date and Deliveries."
+          },
+          "explanation": "**Answer: C.**\n\nA *role-playing dimension* is a dimension that relates to a fact table more than once. There are two ways to implement it:\n\n1. **One dimension table, one active and one or more inactive relationships**, plus measures that use `USERELATIONSHIP`. This works when a visual shows one role at a time.\n2. **One table per role** (Dispatch Date and Arrival Date), each with an **active** relationship. This is needed when users must filter by **both roles at the same time** and authors should not have to write DAX.\n\nThe requirement for two independent slicers that filter together points to option 2. You can create the copy as a calculated table (`Arrival Date = 'Date'`) or as a referenced Power Query query. Rename its columns so the field list is clear.\n\n- **A** keeps a single Date table, so the dispatch and arrival filters would conflict.\n- **B** doesn't activate the relationship.\n- **D** is not allowed: only one active relationship path can exist between two tables.",
+          "refs": [
+            {
+              "title": "Star schema: role-playing dimensions",
+              "url": "https://learn.microsoft.com/en-us/power-bi/guidance/star-schema"
+            },
+            {
+              "title": "Active vs inactive relationship guidance",
+              "url": "https://learn.microsoft.com/en-us/power-bi/guidance/relationships-active-inactive"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q012",
+          "type": "single",
+          "domain": "model",
+          "skill": "Design and implement a data model",
+          "difficulty": 3,
+          "stem": "A model contains a **Product** dimension (one row per product, with a **Category** column) and a **Sales** fact table related to Product on ProductID. You import a **Budget** table that stores one row per **Category** and month. Category values are not unique in Product, and you cannot change the source data.\n\nYou need visuals that use **Product[Category]** to show Sales and Budget side by side. Filters on Product must filter Budget, but filters on Budget must **not** filter Product or Sales. The solution must avoid creating extra tables.\n\nHow should you relate Budget to Product?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Create a one-to-many relationship from Product[Category] to Budget[Category] with a cross-filter direction of Both."
+            },
+            {
+              "id": "B",
+              "text": "Create a many-to-many relationship between Budget[Category] and Product[Category] with a single cross-filter direction in which Product filters Budget."
+            },
+            {
+              "id": "C",
+              "text": "Create a many-to-many relationship between Budget[Category] and Product[Category] with a cross-filter direction of Both."
+            },
+            {
+              "id": "D",
+              "text": "Merge the Budget query into the Sales query on Category and remove the Budget table."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "A one-to-many relationship requires unique values on the one-side. Product[Category] isn't unique, so this cardinality cannot be created.",
+            "B": "Correct: many-to-many cardinality relates tables on a non-unique column without a bridge table, and a single direction (Product filters Budget) meets the filtering requirement.",
+            "C": "Both directions would let Budget filter Product and therefore Sales, which the requirement forbids.",
+            "D": "Merging budget rows into the sales rows duplicates the monthly budget across every sales row and gives wrong totals."
+          },
+          "explanation": "**Answer: B.**\n\nBudget is stored at a **higher grain** (category × month) than the Product dimension (product). Product[Category] repeats, so a standard one-to-many relationship isn't possible. The two classic options are a bridging Category table, or a relationship with **many-to-many cardinality** directly on Category. The requirement to avoid extra tables points to the many-to-many relationship.\n\nA many-to-many relationship can have a **single** or **both** cross-filter direction. Here the direction must be single, **Product filters Budget**, so that a slicer on Category or another Product column filters the budget, but Budget never filters Product or Sales.\n\n- **A** – One-to-many needs unique keys on the one-side.\n- **C** – Bidirectional filtering violates the requirement and can create ambiguity.\n- **D** – Joining a higher-grain table into a fact table repeats values and inflates totals.\n\n**Remember:** Different grain + non-unique key → many-to-many relationship (or bridge table). Set the direction from the dimension to the fact-like table. Budget totals at product level are still not meaningful, so show them only at category level.",
+          "refs": [
+            {
+              "title": "Many-to-many relationship guidance",
+              "url": "https://learn.microsoft.com/en-us/power-bi/guidance/relationships-many-to-many"
+            },
+            {
+              "title": "Apply many-to-many relationships in Power BI Desktop",
+              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-many-to-many-relationships"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q013",
+          "type": "yesno",
+          "domain": "model",
+          "skill": "Design and implement a data model",
+          "difficulty": 3,
+          "stem": "A star schema contains **Product**, **Customer** and **Sales**. Both dimension relationships are one-to-many to Sales and use a **Single** cross-filter direction. Row-level security (RLS) is defined on the Customer table.\n\nFor each of the following statements, select **Yes** if the statement is true. Otherwise, select **No**.",
+          "statements": [
+            {
+              "text": "A measure that uses CROSSFILTER ( Sales[CustomerID], Customer[CustomerID], BOTH ) inside CALCULATE enables bidirectional filtering for that measure only, without changing the relationship in the model.",
+              "answer": true
+            },
+            {
+              "text": "If you set the Customer–Sales relationship to Both, a slicer on Product[Color] can reduce the list of customers shown in a table that lists Customer[Name] without measures.",
+              "answer": true
+            },
+            {
+              "text": "If you set the Product–Sales relationship to Both, the RLS filter on Customer automatically propagates through Sales to Product, even if Apply security filter in both directions is not selected.",
+              "answer": false
+            }
+          ],
+          "explanation": "**Statement 1 – Yes.** `CROSSFILTER` changes the direction of an existing relationship only during the evaluation of the CALCULATE expression. This is the recommended way to get bidirectional behavior for a specific calculation (such as counting customers that bought a product) without the side effects of a model-wide Both setting.\n\n**Statement 2 – Yes.** A filter on Product[Color] flows Product → Sales (single direction). With Customer–Sales set to Both, it continues Sales → Customer. Customers with no sales of that color are removed from the list, even with no measure in the visual.\n\n**Statement 3 – No.** For row-level security, bidirectional relationships propagate the *security* filter only when **Apply security filter in both directions** is selected on the relationship. Without it, RLS filters flow only in the single direction (one → many), so the Customer filter reaches Sales but not Product.\n\n**Remember:** Prefer single direction plus CROSSFILTER in specific measures. Bidirectional relationships can create ambiguous paths, slow queries and surprising RLS behavior.",
+          "refs": [
+            {
+              "title": "Bi-directional relationship guidance",
+              "url": "https://learn.microsoft.com/en-us/power-bi/guidance/relationships-bidirectional-filtering"
+            },
+            {
+              "title": "CROSSFILTER function (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/crossfilter-function-dax"
+            },
+            {
+              "title": "Create and manage relationships in Power BI Desktop",
+              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-create-and-manage-relationships"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q014",
+          "type": "match",
+          "domain": "model",
+          "skill": "Design and implement a data model",
+          "difficulty": 2,
+          "reuse": true,
+          "stem": "You are extending an import-mode semantic model. Which object should you create for each requirement? To answer, drag the appropriate object types to the correct requirements. Each object type may be used once, more than once, or not at all.",
+          "choices": [
+            {
+              "id": "v1",
+              "text": "Calculated column"
+            },
+            {
+              "id": "v2",
+              "text": "Calculated table"
+            },
+            {
+              "id": "v3",
+              "text": "Measure"
+            }
+          ],
+          "targets": [
+            {
+              "id": "t1",
+              "text": "An Age Band value (for example, 30–39) for each employee that must be used in a slicer."
+            },
+            {
+              "id": "t2",
+              "text": "A date table generated with CALENDARAUTO and marked as the date table."
+            },
+            {
+              "id": "t3",
+              "text": "A defect rate that must recalculate for any combination of slicer selections."
+            },
+            {
+              "id": "t4",
+              "text": "A copy of the Employee table named Manager, to be used as a separate role-playing dimension."
+            }
+          ],
+          "answer": {
+            "t1": "v1",
+            "t2": "v2",
+            "t3": "v3",
+            "t4": "v2"
+          },
+          "explanation": "- **Age Band → Calculated column.** The value is evaluated row by row and stored in the table, so it can be placed in a slicer, axis or filter. Measures can't be used as slicer fields.\n- **CALENDARAUTO date table → Calculated table.** CALENDARAUTO (or CALENDAR) returns a table, and a DAX expression that returns a table creates a calculated table. You then mark it as a date table.\n- **Defect rate → Measure.** Ratios must be evaluated at query time in the current filter context. A calculated column is computed at refresh and wouldn't respond to slicers correctly.\n- **Manager copy of Employee → Calculated table.** `Manager = Employee` creates an independent table for a role-playing dimension with its own relationships. A referenced Power Query query would also work, but of the options given it's the calculated table.\n\n**Remember:** Column = per-row value stored at refresh (good for grouping/filtering). Table = a whole new table from a DAX table expression. Measure = aggregation evaluated in filter context. Calculated columns and tables use memory, so prefer Power Query when the logic doesn't need DAX.",
+          "refs": [
+            {
+              "title": "Create calculated columns",
+              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-calculated-columns"
+            },
+            {
+              "title": "Create calculated tables",
+              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-calculated-tables"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q015",
+          "type": "single",
+          "domain": "model",
+          "skill": "Design and implement a data model",
+          "difficulty": 2,
+          "stem": "You import a **Calendar** table from the data warehouse. It contains one row per day with no gaps, a **Date** column of data type *Date*, and an integer **DateKey** column (format yyyymmdd). The **Production** fact table is related to Calendar on **DateKey**. You turned off Auto date/time.\n\nA measure that uses `TOTALYTD ( [Good Units], Calendar[Date] )` returns the same value as [Good Units] in a matrix by month.\n\nYou need the time intelligence measure to return correct year-to-date values.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Mark Calendar as a date table and select the Calendar[Date] column."
+            },
+            {
+              "id": "B",
+              "text": "Turn on Auto date/time for new files."
+            },
+            {
+              "id": "C",
+              "text": "Change the data type of DateKey to Date."
+            },
+            {
+              "id": "D",
+              "text": "Change the relationship cross-filter direction to Both."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: marking the table as a date table makes time intelligence functions remove filters on the whole Calendar table, even though the relationship uses an integer key.",
+            "B": "Auto date/time creates hidden date tables per date column. It does not fix a custom Calendar table related on an integer key.",
+            "C": "yyyymmdd integers cannot simply be retyped as Date. It would also break the relationship to Production[DateKey].",
+            "D": "Cross-filter direction does not affect how time intelligence functions modify the filter context."
+          },
+          "explanation": "**Answer: A.**\n\nWhen a fact table relates to a date table on a column that isn't of data type Date (here an integer DateKey), time intelligence functions such as TOTALYTD don't automatically remove the existing filters on other Calendar columns (such as Month). The YTD calculation is then filtered back down to the current month and returns the monthly value. **Mark as date table** with a valid Date column (unique values, no blanks, contiguous days spanning full years) tells the engine to apply the implicit `ALL ( Calendar )` that time intelligence needs.\n\n- **B** – Auto date/time is for models without a proper date table and adds hidden tables that increase model size.\n- **C** – A yyyymmdd integer isn't a valid date serial, and the fact key would still be an integer.\n- **D** – The direction is irrelevant to time intelligence.\n\n**Remember:** A common date table should be marked as a date table, especially when relationships use surrogate keys.",
+          "refs": [
+            {
+              "title": "Set and use date tables in Power BI Desktop",
+              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-date-tables"
+            },
+            {
+              "title": "Date table guidance",
+              "url": "https://learn.microsoft.com/en-us/power-bi/guidance/model-date-tables"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q016",
+          "type": "dropdown",
+          "domain": "model",
+          "skill": "Create model calculations by using DAX",
+          "difficulty": 3,
+          "stem": "The **Inventory** table stores a stock snapshot (**OnHand**) for each product on **working days only**. There are no rows for weekends or holidays. The table is related to a marked **Date** table.\n\nYou need a measure that returns the closing stock for any period: for a month, it must return the stock of the **last date in that month that has a snapshot**, even when the month ends on a weekend. Stock must be summed across products but not across dates.\n\nHow should you complete the measure?\n\n```dax\nClosing Stock =\nCALCULATE (\n    SUM ( Inventory[OnHand] ),\n    [[1]] ( 'Date'[Date], [[2]] )\n)\n```",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "LASTNONBLANK",
+                "LASTDATE",
+                "ENDOFMONTH",
+                "MAX"
+              ],
+              "answer": "LASTNONBLANK"
+            },
+            {
+              "id": "2",
+              "options": [
+                "CALCULATE ( SUM ( Inventory[OnHand] ) )",
+                "SUM ( Inventory[OnHand] )",
+                "COUNTROWS ( 'Date' )",
+                "TRUE ()"
+              ],
+              "answer": "CALCULATE ( SUM ( Inventory[OnHand] ) )"
+            }
+          ],
+          "explanation": "This is a **semi-additive** measure: it adds up across products but not over time.\n\n**Blank 1 – LASTNONBLANK.** `LASTNONBLANK ( column, expression )` returns the last date in the current context for which the expression isn't blank, so a month ending on a Saturday returns Friday's snapshot. **LASTDATE** and **ENDOFMONTH** return the last calendar date of the period, which has no snapshot on a weekend, so the measure would return blank. **MAX** returns a scalar, not a table, so it can't be used as a filter argument in this way.\n\n**Blank 2 – `CALCULATE ( SUM ( Inventory[OnHand] ) )`.** LASTNONBLANK iterates the dates in a row context. **CALCULATE** performs context transition, so the sum is evaluated for each specific date. Without CALCULATE (**`SUM ( Inventory[OnHand] )`** on its own), the expression ignores the current date row and returns the same total for every date, so the last date in the column is chosen. **COUNTROWS ( 'Date' )** and **TRUE ()** are never blank, so they also behave like LASTDATE.\n\n**Remember:** Balances (stock, account balance, headcount) need LASTNONBLANK / LASTDATE patterns, not SUM over time.",
+          "refs": [
+            {
+              "title": "LASTNONBLANK function (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/lastnonblank-function-dax"
+            },
+            {
+              "title": "LASTDATE function (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/lastdate-function-dax"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q017",
+          "type": "single",
+          "domain": "model",
+          "skill": "Create model calculations by using DAX",
+          "difficulty": 2,
+          "stem": "A production semantic model has 14 base measures (for example, **Good Units**, **Scrap Units**, **Machine Hours**). Analysts ask for **YTD**, **Prior Year** and **YoY %** versions of every base measure. You need to meet the requirement while minimizing the number of objects to maintain. Users must be able to choose the time calculation in a slicer.\n\nWhat should you create?",
+          "options": [
+            {
+              "id": "A",
+              "text": "42 new measures that use TOTALYTD, SAMEPERIODLASTYEAR and DIVIDE."
+            },
+            {
+              "id": "B",
+              "text": "A field parameter that lists the 14 base measures."
+            },
+            {
+              "id": "C",
+              "text": "A calculated column in the Date table for each time calculation."
+            },
+            {
+              "id": "D",
+              "text": "A calculation group with three calculation items that use SELECTEDMEASURE()."
+            }
+          ],
+          "answer": [
+            "D"
+          ],
+          "optionNotes": {
+            "A": "This works but creates 42 objects to maintain, which doesn't meet the requirement to minimize objects.",
+            "B": "A field parameter lets users switch between measures, but it doesn't create time-intelligence variants of them.",
+            "C": "Calculated columns are evaluated at refresh per row and cannot implement measure-level time intelligence that responds to the filter context.",
+            "D": "Correct: each calculation item applies its logic to whichever measure is in the visual, so three items replace 42 measures, and the calculation group column can be used in a slicer."
+          },
+          "explanation": "**Answer: D.**\n\nA **calculation group** contains *calculation items* whose DAX wraps the measure currently being evaluated. For example:\n\n```dax\nYTD = CALCULATE ( SELECTEDMEASURE (), DATESYTD ( 'Date'[Date] ) )\nPY  = CALCULATE ( SELECTEDMEASURE (), SAMEPERIODLASTYEAR ( 'Date'[Date] ) )\n```\n\nThree items work for all 14 measures, and the calculation group appears as a table with a column you can put in a slicer or on the columns of a matrix. Calculation groups can be authored directly in Power BI Desktop Model view. Creating one sets *Discourage implicit measures* on the model.\n\n- **A** multiplies objects.\n- **B** – Field parameters switch fields or measures but don't transform them.\n- **C** – Columns can't do filter-context time intelligence.\n\n**Remember:** \"Same logic over many measures\" → calculation group.",
+          "refs": [
+            {
+              "title": "Create calculation groups in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/calculation-groups"
+            },
+            {
+              "title": "SELECTEDMEASURE function (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/selectedmeasure-function-dax"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q018",
+          "type": "multi",
+          "select": 2,
+          "domain": "model",
+          "skill": "Optimize model performance",
+          "difficulty": 2,
+          "stem": "An import-mode semantic model is near its size limit. The largest table, **SensorReadings**, has these columns:\n\n| Column | Notes |\n|---|---|\n| ReadingGUID | Unique per row, not used in any report or relationship |\n| MachineID | Related to Machine dimension |\n| ReadingTimestamp | Date and time to the millisecond |\n| Temperature | Decimal |\n| Vibration | Decimal |\n\nAll reports analyze readings by machine and **day** only (average and maximum values).\n\nWhich two actions reduce the model size the most while still meeting the reporting requirements? Each correct answer presents part of the solution.\n\nNOTE: Each correct selection is worth one point.",
+          "options": [
+            {
+              "id": "A",
+              "text": "Set the cross-filter direction between Machine and SensorReadings to Both."
+            },
+            {
+              "id": "B",
+              "text": "Remove the ReadingGUID column in Power Query."
+            },
+            {
+              "id": "C",
+              "text": "Group the rows in Power Query by MachineID and reading date, and store the average and maximum of Temperature and Vibration."
+            },
+            {
+              "id": "D",
+              "text": "Add a calculated column that converts ReadingTimestamp to text."
+            },
+            {
+              "id": "E",
+              "text": "Hide the ReadingGUID column in Model view."
+            }
+          ],
+          "answer": [
+            "B",
+            "C"
+          ],
+          "optionNotes": {
+            "A": "Cross-filter direction doesn't change storage size, and Both can slow queries.",
+            "B": "Correct: a unique GUID has the highest possible cardinality and compresses very poorly. Removing an unused column saves the most memory.",
+            "C": "Correct: reducing the grain from milliseconds to one row per machine per day cuts the row count dramatically, and the reports need only daily aggregates.",
+            "D": "A calculated column adds data (and a high-cardinality text column), so the model gets larger.",
+            "E": "Hidden columns are still loaded and compressed in the model. Hiding saves no memory."
+          },
+          "explanation": "**Answers: B and C.**\n\nVertiPaq compresses columns by their distinct values, so **cardinality** drives size.\n\n- **Remove unnecessary columns (B).** ReadingGUID is unique per row, so it's the worst-compressing column, and nothing uses it. Remove it in Power Query so it's never loaded.\n- **Reduce granularity (C).** Reports need only machine × day, so pre-aggregate with **Group By**: one row per machine per day with AVG and MAX columns. Row count drops by orders of magnitude.\n\nWhy the others don't help:\n\n- **A** – Relationship direction affects filtering, not storage.\n- **D** – Calculated columns *add* stored data.\n- **E** – Hidden columns are still stored. Hiding is only a usability feature.\n\n**Remember:** Optimize model performance by removing unnecessary rows and columns, splitting or reducing high-cardinality columns (for example, splitting datetime into date and time), and loading data at the grain the reports need.",
+          "refs": [
+            {
+              "title": "Data reduction techniques for import modeling",
+              "url": "https://learn.microsoft.com/en-us/power-bi/guidance/import-modeling-data-reduction"
+            },
+            {
+              "title": "Group rows (Power Query)",
+              "url": "https://learn.microsoft.com/en-us/power-query/group-by"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q019",
+          "type": "order",
+          "domain": "model",
+          "skill": "Optimize model performance",
+          "difficulty": 2,
+          "stem": "A report page in Power BI Desktop renders slowly. You need to identify which visual is slow and then test alternative versions of its measure **without changing the measure in the model** until you find a faster version.\n\nWhich four actions should you perform in sequence? To answer, move the appropriate actions from the list of actions to the answer area and arrange them in the correct order.",
+          "pick": 4,
+          "items": [
+            {
+              "id": "a",
+              "text": "Open Performance Analyzer and select Start recording."
+            },
+            {
+              "id": "b",
+              "text": "Select Refresh visuals and review the DAX query duration of each visual."
+            },
+            {
+              "id": "c",
+              "text": "For the slowest visual, select Copy query."
+            },
+            {
+              "id": "d",
+              "text": "Paste the query in DAX query view, add a DEFINE MEASURE block with the alternative definition, and run it."
+            },
+            {
+              "id": "e",
+              "text": "Turn on Auto date/time and refresh the model."
+            },
+            {
+              "id": "f",
+              "text": "Open the Selection pane and hide the slowest visual."
+            }
+          ],
+          "answer": [
+            "a",
+            "b",
+            "c",
+            "d"
+          ],
+          "explanation": "**Correct sequence:**\n\n1. **Start recording** in Performance Analyzer (Optimize ribbon).\n2. **Refresh visuals** so every visual on the page runs its query. Performance Analyzer logs **DAX query**, **Visual display** and **Other** durations per visual.\n3. **Copy query** for the slowest visual. This copies the exact DAX query the visual sends.\n4. **Paste it into DAX query view.** In the query you can override a model measure with a query-scoped `DEFINE MEASURE` and run it repeatedly to compare timings. The model doesn't change until you choose to update it.\n\nDistractors:\n\n- **e** – Auto date/time adds hidden tables and usually makes the model larger, not faster.\n- **f** – Hiding a visual in the Selection pane only removes it from view. It doesn't identify or fix the slow measure.\n\n**Remember:** Performance Analyzer finds *which* visual is slow and whether the time is in DAX, rendering or waiting. DAX query view lets you test alternative DAX safely.",
+          "refs": [
+            {
+              "title": "Use Performance Analyzer to examine report element performance",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/performance-analyzer"
+            },
+            {
+              "title": "Work with DAX query view",
+              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/dax-query-view"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q020",
+          "type": "single",
+          "domain": "visualize",
+          "skill": "Create reports",
+          "difficulty": 2,
+          "stem": "You create the following measure:\n\n```dax\nScrap Color =\nSWITCH (\n    TRUE (),\n    [Scrap %] > 0.05, \"#C0392B\",\n    [Scrap %] > 0.02, \"#F39C12\",\n    \"#1E8449\"\n)\n```\n\nYou need the **Scrap %** values in a table visual to be displayed in the color that the measure returns.\n\nWhich conditional formatting option should you configure for the **Scrap %** column of the table visual?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Font color with the Format style set to Gradient, based on Scrap Color."
+            },
+            {
+              "id": "B",
+              "text": "Font color with the Format style set to Field value, based on Scrap Color."
+            },
+            {
+              "id": "C",
+              "text": "Font color with the Format style set to Rules, based on Scrap Color."
+            },
+            {
+              "id": "D",
+              "text": "Data bars based on Scrap Color."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "Gradient needs a numeric field and builds a color scale from min to max. It can't use a measure that returns color codes.",
+            "B": "Correct: Field value applies the color returned by a text measure (hex code or color name) directly.",
+            "C": "Rules compare a numeric value with ranges. A text measure that returns hex codes can't be evaluated as numeric rules.",
+            "D": "Data bars draw bars proportional to a numeric value. They don't use color codes from a measure."
+          },
+          "explanation": "**Answer: B.**\n\nConditional formatting has three format styles for colors:\n\n- **Gradient** – a color scale based on a numeric field.\n- **Rules** – numeric ranges (or text values) mapped to colors you choose in the dialog.\n- **Field value** – the color comes *from the data itself*: a column or measure that returns a valid color (hex code such as `#C0392B` or a CSS color name).\n\nBecause Scrap Color already contains the business logic and returns hex codes, choose **Field value** and select the Scrap Color measure. This keeps the thresholds in one place in DAX and lets you reuse the measure across visuals (for example, for background color or titles).\n\n- **A / C** need numeric input.\n- **D** – Data bars show magnitude, not colors from a measure.\n\n**Remember:** \"Measure returns a color\" → Format style **Field value**.",
+          "refs": [
+            {
+              "title": "Apply conditional table formatting in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-conditional-table-formatting"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q021",
+          "type": "dropdown",
+          "domain": "visualize",
+          "skill": "Create reports",
+          "difficulty": 3,
+          "stem": "A matrix shows the measure **Scrap %**, which returns decimal values between 0 and 1 formatted as a percentage (for example, 0.034 is displayed as 3.4%). Across plants the values range from 0.8% to 7.5%.\n\nYou need the cell background to be **green** when Scrap % is below 2%, **amber** from 2% to below 5%, and **red** from 5% upward. The thresholds must stay fixed when the range of values in the visual changes.\n\nHow should you configure conditional formatting for the background color?\n\nFormat style: [[1]]\n\nFirst rule: *If value* **>= 0** and **< 0.02** [[2]], then green.",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "Rules",
+                "Gradient",
+                "Field value"
+              ],
+              "answer": "Rules"
+            },
+            {
+              "id": "2",
+              "options": [
+                "Number",
+                "Percent"
+              ],
+              "answer": "Number"
+            }
+          ],
+          "explanation": "**Blank 1 – Rules.** Rules map fixed value ranges to the colors you choose, which matches three bands with fixed thresholds. **Gradient** produces a continuous color scale between the lowest and highest values, so colors shift when the data changes. **Field value** needs a field or measure that returns color codes, and no such measure exists.\n\n**Blank 2 – Number.** In the Rules dialog, the **Percent** option doesn't mean \"the value is a percentage\". It means *percent of the range between the minimum and maximum values in the visual*. With Percent, 0–2 would cover only the lowest 2% of the 0.8%–7.5% range, and the thresholds would move as filters change. Because Scrap % is stored as a decimal, choose **Number** and enter the thresholds as decimals (0, 0.02, 0.05).\n\n**Remember:** Rules + Number = fixed thresholds on the stored value. Rules + Percent = relative position within the visual's range.",
+          "refs": [
+            {
+              "title": "Apply conditional table formatting in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-conditional-table-formatting"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q022",
+          "type": "multi",
+          "select": 2,
+          "domain": "visualize",
+          "skill": "Enhance reports for usability and storytelling",
+          "difficulty": 2,
+          "stem": "A report page shows a clustered column chart and a table of the same data at exactly the same position, with the table placed on top. You add two buttons, **Chart** and **Table**, and you plan to create two bookmarks, **Show chart** and **Show table**, that the buttons will trigger.\n\nWhen users switch between the chart and the table, the slicer selections they made on the page must be kept.\n\nWhich two actions should you perform? Each correct answer presents part of the solution.\n\nNOTE: Each correct selection is worth one point.",
+          "options": [
+            {
+              "id": "A",
+              "text": "Before you add each bookmark, use the Selection pane to show only the visual that the bookmark should display."
+            },
+            {
+              "id": "B",
+              "text": "Turn off the Current page option for both bookmarks."
+            },
+            {
+              "id": "C",
+              "text": "Configure sync slicers for the slicers on the page."
+            },
+            {
+              "id": "D",
+              "text": "Clear the Data option for both bookmarks."
+            },
+            {
+              "id": "E",
+              "text": "Configure a drillthrough page that uses the same slicer fields."
+            }
+          ],
+          "answer": [
+            "A",
+            "D"
+          ],
+          "optionNotes": {
+            "A": "Correct: a bookmark captures the visibility state from the Selection pane, so each bookmark must be added while only its visual is visible.",
+            "B": "Current page makes the bookmark navigate to the page it was created on. Both visuals are on the same page, and turning it off isn't what keeps slicer selections.",
+            "C": "Sync slicers keeps slicer selections in step across pages. It doesn't stop a bookmark from overwriting them.",
+            "D": "Correct: with Data cleared, the bookmark doesn't store filters and slicer selections, so applying it changes only what is displayed.",
+            "E": "Drillthrough navigates to another page filtered by the selected value. It doesn't toggle visuals on the same page."
+          },
+          "explanation": "**Answers: A and D.**\n\nA bookmark can capture three things:\n\n- **Data** – filters, slicer selections, sort order, drill location.\n- **Display** – visibility (from the Selection pane), spotlight and focus mode.\n- **Current page** – which page is shown.\n\nFor a show/hide toggle that must not reset the user's slicers:\n\n1. **Use the Selection pane** to make only the chart visible, add *Show chart*. Then make only the table visible and add *Show table* (A).\n2. **Clear the Data option** on both bookmarks (D) so that applying them doesn't restore the filters captured at creation time.\n\nWhy the others are wrong:\n\n- **B** – Current page handles navigation, not filter state.\n- **C** – Sync slicers is about the same slicer on several pages.\n- **E** – Drillthrough moves to another page.\n\n**Remember:** \"Toggle visuals but keep my filters\" → Display-only bookmarks (Data cleared) + Selection pane visibility.",
+          "refs": [
+            {
+              "title": "Create page and bookmark navigators / bookmarks in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-bookmarks"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q023",
+          "type": "yesno",
+          "domain": "visualize",
+          "skill": "Enhance reports for usability and storytelling",
+          "difficulty": 2,
+          "stem": "You are designing a report page that has an information panel made from a rectangle shape, a text box and a close button. The panel overlaps a map visual. You use the **Selection pane** to manage the objects.\n\nFor each of the following statements, select **Yes** if the statement is true. Otherwise, select **No**.",
+          "statements": [
+            {
+              "text": "The order of objects in the Layer order list of the Selection pane determines which object appears on top when objects overlap.",
+              "answer": true
+            },
+            {
+              "text": "You can group the rectangle, text box and close button so that a single bookmark can show or hide the whole panel.",
+              "answer": true
+            },
+            {
+              "text": "A slicer that you hide by using the Selection pane stops filtering the other visuals on the page.",
+              "answer": false
+            }
+          ],
+          "explanation": "**Statement 1 – Yes.** The Selection pane has a **Layer order** list (and a separate **Tab order** list for keyboard navigation). Objects higher in the layer order list are drawn on top of objects lower in the list, so you can place the panel above the map.\n\n**Statement 2 – Yes.** You can select several objects and **Group** them (in the Selection pane or on the canvas). The group appears as one item with its own visibility toggle, so a bookmark can show or hide all its members at once.\n\n**Statement 3 – No.** Hiding a visual changes only whether it's displayed. A hidden slicer **keeps applying its current selection** to the page. This is a common technique (for example, a hidden slicer that a bookmark sets) and a common source of confusion when users can't see why data is filtered.\n\n**Remember:** Selection pane = visibility, grouping, layer order and tab order. Hidden ≠ inactive for slicers and filters.",
+          "refs": [
+            {
+              "title": "Create bookmarks in Power BI (Selection pane)",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-bookmarks"
+            },
+            {
+              "title": "Design reports for accessibility (tab order)",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-accessibility-creating-reports"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q024",
+          "type": "single",
+          "domain": "visualize",
+          "skill": "Create reports",
+          "difficulty": 1,
+          "stem": "The quality department needs a **Certificate of Conformance** for every shipped batch. Requirements:\n\n- A fixed A4 layout with the company letterhead, signature block and page numbers.\n- A table of all test results for the batch, which can run to several pages. Every row must print, with the column headers repeated on each page.\n- Users select a batch number and export the document to PDF.\n\nThe data is already in a published Power BI semantic model.\n\nWhat should you create?",
+          "options": [
+            {
+              "id": "A",
+              "text": "A Power BI report page with a table visual and a Batch slicer, exported by using Export to PDF."
+            },
+            {
+              "id": "B",
+              "text": "A dashboard with the table visual pinned as a tile."
+            },
+            {
+              "id": "C",
+              "text": "A paginated report authored in Power BI Report Builder that uses the semantic model as its data source and has a BatchNumber parameter."
+            },
+            {
+              "id": "D",
+              "text": "A Power BI report with a page sized to A4 and a report page tooltip."
+            }
+          ],
+          "answer": [
+            "C"
+          ],
+          "optionNotes": {
+            "A": "Export to PDF of an interactive report captures what is visible on the canvas. A table visual that scrolls doesn't print all its rows across pages.",
+            "B": "Dashboards are single-canvas tiles for monitoring. They don't support a multi-page print layout.",
+            "C": "Correct: paginated reports are designed for pixel-perfect, printable output in which tables grow across pages, headers repeat, and parameters select the data.",
+            "D": "An A4 page size still shows one fixed canvas. Visuals don't expand onto extra pages."
+          },
+          "explanation": "**Answer: C.**\n\nChoose a **paginated report** when the output must be **printed or exported with an exact layout** and **all rows** must render, across as many pages as needed. Examples are invoices, certificates, operational lists and regulatory documents. Paginated reports are authored in **Power BI Report Builder**. They can use a published Power BI semantic model as a data source, support report parameters (here, BatchNumber), repeat table headers on each page and export cleanly to PDF, Word or Excel.\n\n- **A / D** – Power BI (interactive) reports are optimized for exploration on a screen. Visuals have fixed sizes and scroll, so export captures only what is visible.\n- **B** – Dashboards are for monitoring KPIs with pinned tiles.\n\n**Remember:** Interactive exploration → Power BI report. Pixel-perfect, printable, all rows → paginated report.",
+          "refs": [
+            {
+              "title": "When to use paginated reports in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/guidance/report-paginated-or-power-bi"
+            },
+            {
+              "title": "Power BI Report Builder",
+              "url": "https://learn.microsoft.com/en-us/power-bi/paginated-reports/report-builder-power-bi"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q025",
+          "type": "single",
+          "domain": "visualize",
+          "skill": "Create reports",
+          "difficulty": 2,
+          "stem": "You connect a new report to a published semantic model about plant maintenance. Copilot is enabled for your tenant, and the workspace is on a supported paid Fabric capacity. You have edit permissions on the report.\n\nBefore building anything, you want Copilot to look at the model and **propose several possible report pages** (with a title and a short description of the visuals for each), so that you can choose which pages to generate.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Open the Copilot pane in editing mode, ask Copilot to suggest content for a new report page, review the proposed outlines, and select Create for the page you want."
+            },
+            {
+              "id": "B",
+              "text": "Add a narrative visual, select Copilot, and choose to summarize the entire report."
+            },
+            {
+              "id": "C",
+              "text": "Ask Copilot in the Copilot pane to summarize the semantic model."
+            },
+            {
+              "id": "D",
+              "text": "Right-click a data point on a visual and select Analyze > Explain the increase."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: the suggest-content option makes Copilot propose page outlines based on the model. You then choose which one to create.",
+            "B": "A narrative visual summarizes visuals that already exist on the report. It doesn't propose new pages.",
+            "C": "A model summary describes the tables and data in the model in text. It doesn't generate page suggestions you can create.",
+            "D": "Analyze explains a change in an existing data point. It needs an existing visual and doesn't design pages."
+          },
+          "explanation": "**Answer: A.**\n\nThe PL-300 outline separates three Copilot skills for reports:\n\n- **Suggest content for a new report page.** In the Copilot pane, while editing, Copilot evaluates the semantic model and proposes a set of page outlines. You review them and select **Create** next to the one you want, and Copilot builds that page.\n- **Create a new report page** from a prompt that describes what you want (for example, \"Create a page showing downtime by machine and month\").\n- **Create a narrative visual with Copilot**, which summarizes visuals already on the canvas.\n\nSeparately, Copilot can **summarize the underlying semantic model** in text, which helps you understand the data but doesn't build pages.\n\n- **B** summarizes existing visuals.\n- **C** describes the model only.\n- **D** is the Analyze feature, which explains a change in a data point.\n\n**Remember:** Treat Copilot output as a first draft, and review generated pages before sharing them.",
+          "refs": [
+            {
+              "title": "Create reports with Copilot for Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/copilot-create-reports"
+            },
+            {
+              "title": "Copilot for Power BI reports overview",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/copilot-reports-overview"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q026",
+          "type": "single",
+          "domain": "visualize",
+          "skill": "Create reports",
+          "difficulty": 2,
+          "stem": "You added a **narrative visual with Copilot** to a production overview page. You chose to summarize three visuals on the page, and you saved and published the report.\n\nPlant managers report that when they change the **Plant** slicer, the charts update but the narrative text still describes the previous selection.\n\nWhat should you tell the plant managers?",
+          "options": [
+            {
+              "id": "A",
+              "text": "The narrative visual updates only after the semantic model is refreshed."
+            },
+            {
+              "id": "B",
+              "text": "The report author must turn on automatic page refresh for the page."
+            },
+            {
+              "id": "C",
+              "text": "The narrative visual ignores slicers. The author must add a separate narrative visual for each plant."
+            },
+            {
+              "id": "D",
+              "text": "The narrative doesn't update automatically. Select the refresh button on the narrative visual to generate an updated summary for the current slicer and filter selections."
+            }
+          ],
+          "answer": [
+            "D"
+          ],
+          "optionNotes": {
+            "A": "The summary doesn't need a model refresh. It can be regenerated on demand for the current filters.",
+            "B": "Automatic page refresh is for DirectQuery data that changes at the source. It doesn't regenerate Copilot summaries.",
+            "C": "The narrative can reflect the current slicer and filter context when it is refreshed, so separate visuals aren't needed.",
+            "D": "Correct: report consumers select refresh on the narrative visual to get a new summary that matches the applied slicers and filters."
+          },
+          "explanation": "**Answer: D.**\n\nThe narrative visual with Copilot summarizes the visuals (or pages) the author selected. When readers slice and filter, the narrative **doesn't refresh automatically**. The visual has a **refresh** button that asks Copilot for a new summary based on the current slicer and filter selections. The prompt the author chose is stored with the report, so the regenerated summary keeps the same focus and tone.\n\n- **A** – A model refresh is unrelated. The summary can be regenerated at any time.\n- **B** – Automatic page refresh re-queries DirectQuery sources on a schedule. It isn't designed to regenerate the narrative.\n- **C** – One narrative visual can reflect any filter selection after a refresh.\n\nAlso remember that authors need write permission on the report, and in the service the workspace needs a paid Fabric capacity, to create the visual. Users can't edit the generated text directly, but authors can refine it with prompts.",
+          "refs": [
+            {
+              "title": "Create a narrative visual with Copilot for Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/copilot-create-narrative"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q027",
+          "type": "yesno",
+          "domain": "visualize",
+          "skill": "Enhance reports for usability and storytelling",
+          "difficulty": 2,
+          "stem": "You publish a production report to a workspace and share it with 200 supervisors who have **view** access only. Supervisors want to change the visual type and swap the measure on some charts without asking you for a new version of the report.\n\nYou plan to use **Personalize visuals**.\n\nFor each of the following statements, select **Yes** if the statement is true. Otherwise, select **No**.",
+          "statements": [
+            {
+              "text": "You turn on Personalize visuals in the report settings, and you can then turn it off for specific pages or individual visuals.",
+              "answer": true
+            },
+            {
+              "text": "Supervisors need edit permission for the report to personalize a visual.",
+              "answer": false
+            },
+            {
+              "text": "A supervisor's personalized changes are kept automatically for the next session, even if the supervisor doesn't save a personal bookmark.",
+              "answer": false
+            }
+          ],
+          "explanation": "**Statement 1 – Yes.** You enable personalization in **Report settings** (Power BI Desktop: *File > Options and settings > Options > Current file > Report settings > Personalize visuals*, or in the service under the report settings). By default all visuals become personalizable. You can then switch it off **per page** (page format settings) or **per visual** (Format > General > Header icons).\n\n**Statement 2 – No.** The point of the feature is that readers explore in **reading view** without edit permission. They can change the visual type, swap measures or dimensions, add or remove a legend and change aggregations.\n\n**Statement 3 – No.** Explorations don't persist automatically. Readers should save them as **personal bookmarks** to come back to them. They can also reset a visual or the whole report to the author's default.\n\nRelated limits: the feature isn't supported for Publish to web, and exports to PDF/PowerPoint don't capture personalized visuals.",
+          "refs": [
+            {
+              "title": "Let users personalize visuals in a report",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/power-bi-personalize-visuals"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q028",
+          "type": "single",
+          "domain": "visualize",
+          "skill": "Enhance reports for usability and storytelling",
+          "difficulty": 3,
+          "stem": "A machine-status report uses **DirectQuery** to an Azure SQL database that receives new readings every few seconds. The report is published to a workspace in **shared capacity** (users have Power BI Pro licenses). You set automatic page refresh to **1 minute** with a fixed interval in Power BI Desktop. In the service, the page refreshes only every 30 minutes.\n\nYou need the page to refresh every minute in the Power BI service.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Switch the table to Import mode and configure 48 scheduled refreshes per day."
+            },
+            {
+              "id": "B",
+              "text": "Move the workspace to a Fabric capacity, and ensure that the capacity admin allows automatic page refresh with a minimum refresh interval of 1 minute or less."
+            },
+            {
+              "id": "C",
+              "text": "Change the refresh type to change detection while keeping the workspace in shared capacity."
+            },
+            {
+              "id": "D",
+              "text": "Republish the report from Power BI Desktop with the Page refresh interval set to 1 second."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "Import mode doesn't support automatic page refresh, and 48 refreshes a day is still only every 30 minutes at best.",
+            "B": "Correct: in shared capacity the minimum fixed interval is 30 minutes. In a Fabric/Premium capacity (or PPU) workspace the interval can be much shorter, limited by the minimum the capacity admin sets.",
+            "C": "Change detection isn't available in shared capacity at all.",
+            "D": "The service overrides intervals below the allowed minimum. In shared capacity that minimum is 30 minutes."
+          },
+          "explanation": "**Answer: B.**\n\nAutomatic page refresh (APR) works with **DirectQuery** (and some other connection types, but not Import). Power BI Desktop allows any interval, but the **service enforces limits**:\n\n| Workspace | Fixed interval | Change detection |\n|---|---|---|\n| Shared capacity (Pro) | minimum **30 minutes** | not available |\n| Fabric / Premium capacity or PPU | down to 1 second, subject to the **capacity admin's minimum** (default 5 minutes) | available, subject to a minimum execution interval |\n\nTo refresh every minute, host the report in a capacity (or PPU) workspace. The capacity admin must enable APR and set the minimum refresh interval to 1 minute or lower in the capacity settings.\n\n- **A** – APR isn't supported for Import.\n- **C** – Change detection needs capacity.\n- **D** – The 30-minute minimum still applies.\n\n**Remember:** APR = per page, DirectQuery, admin-controlled minimum. Use Performance Analyzer to check that queries finish within the interval.",
+          "refs": [
+            {
+              "title": "Automatic page refresh in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-automatic-page-refresh"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q029",
+          "type": "single",
+          "domain": "visualize",
+          "skill": "Create reports",
+          "difficulty": 1,
+          "stem": "The plant controller wants a visual that starts with the **planned output** for the month, shows how each **loss reason** (changeover, breakdown, material shortage, quality hold) reduced it, and ends with the **actual output**. Increases and decreases must be easy to tell apart, and the running total must be visible.\n\nWhich visual should you use?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Ribbon chart"
+            },
+            {
+              "id": "B",
+              "text": "Funnel chart"
+            },
+            {
+              "id": "C",
+              "text": "Waterfall chart"
+            },
+            {
+              "id": "D",
+              "text": "Decomposition tree"
+            }
+          ],
+          "answer": [
+            "C"
+          ],
+          "optionNotes": {
+            "A": "A ribbon chart shows how the rank of categories changes over time. It doesn't show a running total of contributions.",
+            "B": "A funnel shows sequential stages that narrow (for example, a sales pipeline), not positive and negative contributions to a total.",
+            "C": "Correct: a waterfall chart shows a starting value, positive and negative changes with distinct colors, and the resulting total as a running total.",
+            "D": "A decomposition tree breaks a measure down across dimensions for ad hoc exploration. It doesn't show a bridge from plan to actual."
+          },
+          "explanation": "**Answer: C – Waterfall chart.**\n\nA waterfall (bridge) chart displays a **running total** as values are added or subtracted. Each category (here, loss reason) appears as a floating column. Increases and decreases use different colors by default, and the chart ends with a total column. This is ideal for *plan-to-actual*, *variance by reason* or *opening-to-closing balance* stories.\n\n- **A – Ribbon chart:** best for showing rank changes over time.\n- **B – Funnel chart:** sequential stages with drop-off, such as lead → opportunity → order.\n- **D – Decomposition tree:** an AI-assisted drill path through dimensions to explore what makes up a value.\n\n**Remember:** Select the visual from the *question being answered*: composition change and contributions → waterfall. Trend → line. Comparison → bar/column. Part-to-whole → stacked bar, treemap or donut (with few categories).",
+          "refs": [
+            {
+              "title": "Waterfall charts in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-waterfall-charts"
+            },
+            {
+              "title": "Visualization types in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-types-for-reports-and-q-and-a"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q030",
+          "type": "dropdown",
+          "domain": "visualize",
+          "skill": "Create reports",
+          "difficulty": 2,
+          "stem": "A line chart shows **Good Units** by date. You want to add two visual calculations to the visual, without adding measures to the semantic model:\n\n- **Cumulative Units** – the running total of Good Units along the date axis.\n- **3-Day Avg** – the average of Good Units for the current day and the two previous days.\n\nHow should you complete the visual calculations?\n\n```dax\nCumulative Units = [[1]] ( [Good Units] )\n\n3-Day Avg = [[2]] ( [Good Units], 3 )\n```",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "RUNNINGSUM",
+                "TOTALYTD",
+                "CUMULATIVE",
+                "SUMX"
+              ],
+              "answer": "RUNNINGSUM"
+            },
+            {
+              "id": "2",
+              "options": [
+                "MOVINGAVERAGE",
+                "AVERAGEX",
+                "DATESINPERIOD",
+                "PREVIOUS"
+              ],
+              "answer": "MOVINGAVERAGE"
+            }
+          ],
+          "explanation": "**Visual calculations** are DAX calculations defined on a visual and evaluated over the visual's own data (the *visual matrix*). They are simpler than model measures for running totals, moving averages and comparisons with previous or next points. They aren't stored in the model.\n\n**Blank 1 – RUNNINGSUM.** `RUNNINGSUM ( [Good Units] )` adds values along the visual's axis. **TOTALYTD** is a model time-intelligence function that resets each year and needs a date column. **CUMULATIVE** isn't a DAX function. **SUMX** needs a table argument.\n\n**Blank 2 – MOVINGAVERAGE.** `MOVINGAVERAGE ( [Good Units], 3 )` averages over a window of the current row and the previous rows (window size 3). **AVERAGEX** requires a table. **DATESINPERIOD** returns a table of dates for model measures. **PREVIOUS** returns the value of the previous row only, not an average.\n\n**Remember:** Visual-level helper functions include RUNNINGSUM, MOVINGAVERAGE, PREVIOUS, NEXT, FIRST, LAST, COLLAPSE and EXPAND.",
+          "refs": [
+            {
+              "title": "Using visual calculations",
+              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-visual-calculations-overview"
+            },
+            {
+              "title": "MOVINGAVERAGE function (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/movingaverage-function-dax"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q031",
+          "type": "match",
+          "domain": "visualize",
+          "skill": "Enhance reports for usability and storytelling",
+          "difficulty": 2,
+          "reuse": false,
+          "stem": "You are improving the usability of a multi-page production report. Which feature should you use for each requirement? To answer, drag the appropriate features to the correct requirements. Each feature may be used once or not at all.",
+          "choices": [
+            {
+              "id": "v1",
+              "text": "Drillthrough page"
+            },
+            {
+              "id": "v2",
+              "text": "Report page tooltip"
+            },
+            {
+              "id": "v3",
+              "text": "Sync slicers"
+            },
+            {
+              "id": "v4",
+              "text": "Edit interactions"
+            },
+            {
+              "id": "v5",
+              "text": "Page navigator"
+            }
+          ],
+          "targets": [
+            {
+              "id": "t1",
+              "text": "From any visual that shows a machine, users right-click and open a Machine Detail page filtered to that machine."
+            },
+            {
+              "id": "t2",
+              "text": "Hovering over a column shows a small chart of the last 30 days of downtime for that line."
+            },
+            {
+              "id": "t3",
+              "text": "The Plant slicer selection on the Overview page must also apply on the Quality and Maintenance pages."
+            },
+            {
+              "id": "t4",
+              "text": "Selecting a bar in the Downtime chart must not filter the KPI cards on the same page."
+            }
+          ],
+          "answer": {
+            "t1": "v1",
+            "t2": "v2",
+            "t3": "v3",
+            "t4": "v4"
+          },
+          "explanation": "- **Drillthrough page** – Add the Machine field to the *Drill through* well of the Machine Detail page. Users right-click any data point that contains a machine and choose *Drill through*. A back button is added automatically.\n- **Report page tooltip** – Create a page sized as a tooltip, allow it to be used as a tooltip, and assign it to the visual (or match it by field). Hovering then shows the mini chart filtered to the hovered data point.\n- **Sync slicers** – View > Sync slicers lets the same slicer filter (and optionally appear on) several pages.\n- **Edit interactions** – Select the Downtime chart, choose *Format > Edit interactions*, and set the KPI cards to **None**.\n\n**Page navigator** isn't used. It creates buttons for moving between pages but doesn't filter, show tooltips or control interactions.\n\n**Remember:** Drillthrough = go to a detail page with filter context. Tooltip page = hover detail. Sync slicers = cross-page slicer state. Edit interactions = within-page cross-filtering behavior.",
+          "refs": [
+            {
+              "title": "Set up drillthrough in Power BI reports",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-drillthrough"
+            },
+            {
+              "title": "Create tooltips based on report pages",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-tooltips"
+            },
+            {
+              "title": "Change how visuals interact in a report",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/service-reports-visual-interactions"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q032",
+          "type": "single",
+          "domain": "visualize",
+          "skill": "Identify patterns and trends",
+          "difficulty": 2,
+          "stem": "A line chart shows **Defects** by day over the last year, with a continuous date axis. Quality engineers want Power BI to automatically flag days whose defect count is unexpectedly high or low compared with the expected range, and to suggest which fields (for example, Line or Shift) might explain each flagged day.\n\nWhat should you add?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Find anomalies from the Analytics pane of the line chart, with Line and Shift added as Explain by fields."
+            },
+            {
+              "id": "B",
+              "text": "A constant line from the Analytics pane set to the average number of defects."
+            },
+            {
+              "id": "C",
+              "text": "A Key influencers visual with Defects in the Analyze well."
+            },
+            {
+              "id": "D",
+              "text": "A forecast from the Analytics pane with a 95% confidence interval."
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "optionNotes": {
+            "A": "Correct: anomaly detection marks points outside the expected range, shows the boundary band, and analyzes the Explain by fields to suggest possible causes.",
+            "B": "A constant line is a static reference. It doesn't calculate an expected range or explain individual points.",
+            "C": "Key influencers finds factors that drive a metric overall. It doesn't flag individual anomalous days on a time series.",
+            "D": "A forecast projects future values. It doesn't mark past points as anomalies or explain them."
+          },
+          "explanation": "**Answer: A.**\n\n**Anomaly detection** is available in the **Analytics pane** of line charts that have a continuous date/time axis. Power BI calculates an expected range, marks the points outside it as anomalies, and lets you tune sensitivity. When you add fields to **Explain by**, selecting an anomaly opens a pane that ranks possible explanations, such as a specific line or shift.\n\n- **B** – A constant or average line helps reading but treats every point the same and gives no explanation.\n- **C** – Key influencers is an AI visual for drivers of an outcome across the whole data set, not individual time points.\n- **D** – Forecasting predicts future values with a confidence band. It doesn't evaluate historical outliers.\n\n**Remember:** Outliers in a time series → Find anomalies. Outliers across categories → scatter chart, clustering or grouping. Future → forecast.",
+          "refs": [
+            {
+              "title": "Anomaly detection in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-anomaly-detection"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q033",
+          "type": "multi",
+          "select": 2,
+          "domain": "manage",
+          "skill": "Create and manage workspaces and assets",
+          "difficulty": 2,
+          "stem": "A semantic model in Import mode combines data from the following sources:\n\n- A. An Azure SQL database\n- B. A SQL Server 2022 instance on a server in the company's own datacenter\n- C. An Excel workbook stored in a SharePoint Online document library\n- D. A Fabric lakehouse in the same tenant\n- E. CSV files on the network share `\\\\fs01\\exports`\n\nYou need to configure scheduled refresh in the Power BI service.\n\nWhich two sources require an on-premises data gateway? Each correct answer presents part of the solution.\n\nNOTE: Each correct selection is worth one point.",
+          "options": [
+            {
+              "id": "A",
+              "text": "The Azure SQL database"
+            },
+            {
+              "id": "B",
+              "text": "The SQL Server 2022 instance in the company datacenter"
+            },
+            {
+              "id": "C",
+              "text": "The Excel workbook in SharePoint Online"
+            },
+            {
+              "id": "D",
+              "text": "The Fabric lakehouse"
+            },
+            {
+              "id": "E",
+              "text": "The CSV files on the network share"
+            }
+          ],
+          "answer": [
+            "B",
+            "E"
+          ],
+          "optionNotes": {
+            "A": "Azure SQL Database is a cloud source reachable from the Power BI service (assuming it isn't restricted to a private network).",
+            "B": "Correct: an on-premises SQL Server isn't reachable from the cloud, so refresh must go through a gateway.",
+            "C": "SharePoint Online is a cloud service. The service connects directly with OAuth2 credentials.",
+            "D": "A Fabric lakehouse lives in OneLake in the same service. No gateway is needed.",
+            "E": "Correct: a UNC path on a local network share is an on-premises source and requires a gateway."
+          },
+          "explanation": "**Answers: B and E.**\n\nA gateway is required whenever the Power BI service must reach data that is **not accessible from the public cloud**: on-premises databases (SQL Server, Oracle, SAP), files on local disks or **network shares** (UNC paths), and on-premises SharePoint. Sources that live in the cloud (Azure SQL Database, SharePoint Online, OneDrive, Fabric items, SaaS connectors) are refreshed directly from the service, with credentials stored in the semantic model settings.\n\n- **A, C, D** – cloud sources, no gateway. (Azure sources locked behind a private endpoint would need a VNet data gateway or an on-premises gateway, but that isn't stated here.)\n- **B, E** – on-premises, so both need an on-premises data gateway (standard mode recommended) and a gateway connection for each source.\n\n**Remember:** One gateway can serve many data sources. Import refresh, DirectQuery and live connections to on-premises sources all need it.",
+          "refs": [
+            {
+              "title": "What is an on-premises data gateway?",
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/service-gateway-onprem"
+            },
+            {
+              "title": "Data refresh in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/refresh-data"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q034",
+          "type": "multi",
+          "select": 2,
+          "domain": "manage",
+          "skill": "Create and manage workspaces and assets",
+          "difficulty": 2,
+          "stem": "Five analysts publish semantic models that connect to an on-premises SQL Server. Two models use **DirectQuery**, and three use **Import** with scheduled refresh. Today each analyst refreshes from a personal-mode gateway on a laptop, and refreshes fail whenever a laptop is off.\n\nYou need a centrally managed solution that supports all five models and keeps working when the analysts' laptops are off.\n\nWhich two actions should you perform? Each correct answer presents part of the solution.\n\nNOTE: Each correct selection is worth one point.",
+          "options": [
+            {
+              "id": "A",
+              "text": "Upgrade each analyst's personal-mode gateway to the latest version."
+            },
+            {
+              "id": "B",
+              "text": "Install an on-premises data gateway in standard mode on an always-on server that can reach the SQL Server."
+            },
+            {
+              "id": "C",
+              "text": "Set the privacy level of the SQL Server data source to Public."
+            },
+            {
+              "id": "D",
+              "text": "In Manage connections and gateways, create a connection to the SQL Server on the gateway, add the analysts as users of the connection, and map each semantic model to it."
+            },
+            {
+              "id": "E",
+              "text": "Move all five semantic models to each analyst's My workspace."
+            }
+          ],
+          "answer": [
+            "B",
+            "D"
+          ],
+          "optionNotes": {
+            "A": "Personal mode still runs per user on the laptop and doesn't support DirectQuery, so the problem remains.",
+            "B": "Correct: a standard-mode gateway on an always-on server is shared, centrally managed and supports both scheduled refresh and DirectQuery.",
+            "C": "Privacy levels control data combination. They don't provide connectivity.",
+            "D": "Correct: a gateway connection (data source) defines server, database and credentials once. Users added to it can map their semantic models to it.",
+            "E": "The workspace type doesn't solve connectivity. My workspace also prevents collaboration."
+          },
+          "explanation": "**Answers: B and D.**\n\nThe **on-premises data gateway (standard mode)** is installed on a server that is always on and has network access to the source. It supports multiple users and sources, scheduled refresh, **DirectQuery** and live connections, and gateway admins manage it centrally (clusters add high availability). **Personal mode** runs as the individual user, is meant for one person's Import refreshes, and **doesn't support DirectQuery**.\n\nAfter installing it, a gateway admin creates a **connection** for the SQL Server (server, database, authentication) in **Manage connections and gateways**, and grants the analysts permission to use it. Each semantic model owner then maps the model to the connection under **Gateway and cloud connections** in the semantic model settings. For gateway connections, credentials are stored in the connection, not in the model.\n\n- **A** keeps the dependency on laptops.\n- **C** isn't related to connectivity.\n- **E** doesn't address the gateway at all.",
+          "refs": [
+            {
+              "title": "Manage your data source - SQL Server",
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/service-gateway-sql"
+            },
+            {
+              "title": "Use a personal gateway in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/service-gateway-personal-mode"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q035",
+          "type": "yesno",
+          "domain": "manage",
+          "skill": "Create and manage workspaces and assets",
+          "difficulty": 2,
+          "stem": "You manage semantic models in a workspace that uses **shared capacity**. All users have Power BI Pro licenses.\n\nFor each of the following statements, select **Yes** if the statement is true. Otherwise, select **No**.",
+          "statements": [
+            {
+              "text": "You can configure up to eight scheduled refreshes per day for an Import semantic model in this workspace.",
+              "answer": true
+            },
+            {
+              "text": "If a scheduled refresh fails four times in a row, Power BI deactivates the refresh schedule until you resolve the problem and turn it on again.",
+              "answer": true
+            },
+            {
+              "text": "A semantic model that uses only DirectQuery tables needs a scheduled refresh for report visuals to show current source data.",
+              "answer": false
+            }
+          ],
+          "explanation": "**Statement 1 – Yes.** Pro (shared capacity) allows **8** scheduled refreshes per day. Premium/Fabric capacity and Premium Per User allow **48**.\n\n**Statement 2 – Yes.** Power BI deactivates the schedule after **four consecutive failures**, or immediately when it detects an unrecoverable error that requires a configuration change, such as expired credentials. Fix the cause (check **Refresh history**), then switch **Configure a refresh schedule** back on. Separately, refresh is paused after two months of inactivity (no one views reports built on the model).\n\n**Statement 3 – No.** DirectQuery tables aren't imported. Each visual query goes to the source, so visuals show current data without a scheduled data refresh. (The service might still process metadata, and dashboard tile caches have their own refresh cadence, but source data doesn't depend on scheduled refresh.)\n\n**Remember:** Import = refresh schedule (8 or 48 a day). DirectQuery = live queries. Fix four failures and re-enable.",
+          "refs": [
+            {
+              "title": "Configure scheduled refresh",
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/refresh-scheduled-refresh"
+            },
+            {
+              "title": "Data refresh in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/refresh-data"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q036",
+          "type": "single",
+          "domain": "manage",
+          "skill": "Secure and govern Power BI items",
+          "difficulty": 2,
+          "stem": "Your organization has published Microsoft Purview sensitivity labels, and sensitivity labels are enabled in Power BI. The label **Confidential – Production** applies encryption that restricts access to employees.\n\nA cost report must still allow users to **export data to Excel and PDF**, but any exported file must remain protected so that it can't be opened by people outside the organization if it's emailed externally.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Implement row-level security on the semantic model."
+            },
+            {
+              "id": "B",
+              "text": "Turn off the Export data option for the report."
+            },
+            {
+              "id": "C",
+              "text": "Give all report users the Viewer role in the workspace."
+            },
+            {
+              "id": "D",
+              "text": "Apply the Confidential – Production sensitivity label to the report and its semantic model."
+            }
+          ],
+          "answer": [
+            "D"
+          ],
+          "optionNotes": {
+            "A": "RLS restricts which rows a user sees in Power BI. It doesn't protect files after export.",
+            "B": "Turning off export protects the data but violates the requirement that users can export.",
+            "C": "Workspace roles control access inside Power BI only. Exported files leave that boundary.",
+            "D": "Correct: when users export to supported formats (Excel, PDF, PowerPoint), the label and its protection settings are applied to the exported file."
+          },
+          "explanation": "**Answer: D.**\n\nSensitivity labels from Microsoft Purview Information Protection classify Power BI items, and they **travel with the data when it leaves Power BI** through supported export paths: **Export to Excel**, **PDF**, **PowerPoint** and *Analyze in Excel* connections. If the label applies encryption, the exported file is encrypted, so only authorized users can open it, even when it's forwarded outside the organization.\n\n- **A** – RLS is enforced only while data is queried in Power BI.\n- **B** – This would remove the export capability the business requires.\n- **C** – Workspace roles don't follow the data into files.\n\nRelated points: labels can be applied in Power BI Desktop or the service, new reports created from a labeled semantic model can inherit its label (downstream inheritance), and admins can make labeling mandatory.\n\n**Remember:** Protect data *after export* → sensitivity labels with protection. Protect data *in Power BI* → RLS, item permissions and workspace roles.",
+          "refs": [
+            {
+              "title": "Sensitivity labels in Power BI",
+              "url": "https://learn.microsoft.com/en-us/fabric/governance/service-security-sensitivity-label-overview"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q037",
+          "type": "single",
+          "domain": "manage",
+          "skill": "Secure and govern Power BI items",
+          "difficulty": 3,
+          "stem": "Columns in an Azure SQL database are labeled **Highly Confidential** by using Microsoft Purview. In the Fabric admin portal, the tenant setting **Apply sensitivity labels from data sources to their data in Power BI** is enabled, and the label is published to you.\n\nYou create a semantic model that connects to the database in **DirectQuery** mode and publish it. The semantic model doesn't receive the Highly Confidential label, and no label was applied manually.\n\nWhat is the most likely reason?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Label inheritance from data sources requires the data source to be connected through an on-premises data gateway."
+            },
+            {
+              "id": "B",
+              "text": "Label inheritance from data sources is supported only for semantic models that use Import mode."
+            },
+            {
+              "id": "C",
+              "text": "Azure SQL Database isn't a supported source for label inheritance."
+            },
+            {
+              "id": "D",
+              "text": "Label inheritance happens only when a report is exported to Excel."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "The opposite is true: inheritance isn't supported for connections through gateways or VNets.",
+            "B": "Correct: inheritance from data sources works only for Import models. Live connection, DirectQuery and Direct Lake models are excluded.",
+            "C": "Azure SQL Database, Azure Synapse Analytics and Excel files on OneDrive/SharePoint Online are the supported sources.",
+            "D": "Inheritance from data sources happens when the model connects and on each refresh, not on export."
+          },
+          "explanation": "**Answer: B.**\n\nSensitivity label inheritance **from data sources** lets a semantic model pick up the label of the labeled data it connects to. Requirements and limits include:\n\n- Supported sources: **Azure SQL Database**, **Azure Synapse Analytics**, and Excel files on OneDrive or SharePoint Online.\n- The tenant setting *Apply sensitivity labels from data sources to their data in Power BI* must be on.\n- Only **Import** mode. **DirectQuery**, live connection and Direct Lake aren't supported.\n- Not through **gateways** or **VNet** connections.\n- Labels from sources never overwrite a manually applied label or a more restrictive label.\n\nBecause this model uses DirectQuery, nothing is inherited. Apply the label manually, or switch to Import if that fits the requirements.\n\n- **A** is reversed. **C** – Azure SQL is supported. **D** confuses inheritance from data sources with labels applied to exported files.",
+          "refs": [
+            {
+              "title": "Sensitivity label inheritance from data sources",
+              "url": "https://learn.microsoft.com/en-us/fabric/governance/service-security-sensitivity-label-inheritance-from-data-sources"
+            },
+            {
+              "title": "Sensitivity labels in Power BI",
+              "url": "https://learn.microsoft.com/en-us/fabric/governance/service-security-sensitivity-label-overview"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q038",
+          "type": "dropdown",
+          "domain": "manage",
+          "skill": "Secure and govern Power BI items",
+          "difficulty": 2,
+          "stem": "The **Plant** table contains a column **ManagerEmail** that stores each plant manager's Microsoft Entra user principal name. You create a role named **Plant Manager** in Power BI Desktop and publish the model.\n\nYou need each manager to see only their own plant, and you need to identify where members are assigned and who bypasses the rule.\n\nTable filter DAX expression on Plant:\n\n```dax\n[ManagerEmail] = [[1]]\n```\n\nAdd users or Microsoft Entra security groups to the role in [[2]].\n\nUsers who have the [[3]] role in the workspace see all plants, because RLS doesn't apply to them.",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "USERPRINCIPALNAME ()",
+                "USERCULTURE ()",
+                "SELECTEDVALUE ( Plant[ManagerEmail] )",
+                "USEROBJECTID ()"
+              ],
+              "answer": "USERPRINCIPALNAME ()"
+            },
+            {
+              "id": "2",
+              "options": [
+                "the Security page of the semantic model in the Power BI service",
+                "the Manage roles dialog in Power BI Desktop",
+                "the Data source credentials of the semantic model",
+                "the Access list of the report"
+              ],
+              "answer": "the Security page of the semantic model in the Power BI service"
+            },
+            {
+              "id": "3",
+              "options": [
+                "Viewer",
+                "Contributor"
+              ],
+              "answer": "Contributor"
+            }
+          ],
+          "explanation": "**Blank 1 – USERPRINCIPALNAME ().** It returns the UPN of the signed-in user (for example, *anna@fabrikam.com*), which matches the ManagerEmail values. **USERCULTURE** returns a locale. **SELECTEDVALUE** reads the filter context, not the user's identity. **USEROBJECTID** returns the Entra object ID (a GUID), which doesn't match an email column.\n\n**Blank 2 – Security page in the service.** Roles and their DAX filters are defined in Desktop (or in the service model editor), but **membership** is assigned after publishing: *Semantic model > More options > Security*, where you add users or, preferably, security groups. Desktop's *Manage roles* defines the rules and lets you test them with *View as*, but it doesn't assign members.\n\n**Blank 3 – Contributor.** RLS applies only to users with **Viewer** permission (or users who access the item through an app or sharing). **Admin**, **Member** and **Contributor** workspace roles have edit rights on the semantic model and see all data.\n\n**Remember:** Test RLS with *View as* in Desktop and *Test as role* in the service.",
+          "refs": [
+            {
+              "title": "Row-level security (RLS) guidance in Power BI Desktop",
+              "url": "https://learn.microsoft.com/en-us/power-bi/guidance/rls-guidance"
+            },
+            {
+              "title": "USERPRINCIPALNAME function (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/userprincipalname-function-dax"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q039",
+          "type": "single",
+          "domain": "manage",
+          "skill": "Secure and govern Power BI items",
+          "difficulty": 1,
+          "stem": "A report developer must be able to publish new reports and semantic models to the **Quality** workspace, update and delete existing content, and configure scheduled refresh. The developer must **not** be able to add or remove workspace users, and must not be able to publish or update the workspace app.\n\nYou need to follow the principle of least privilege.\n\nWhich workspace role should you assign?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Viewer"
+            },
+            {
+              "id": "B",
+              "text": "Member"
+            },
+            {
+              "id": "C",
+              "text": "Contributor"
+            },
+            {
+              "id": "D",
+              "text": "Admin"
+            }
+          ],
+          "answer": [
+            "C"
+          ],
+          "optionNotes": {
+            "A": "Viewers can only view and interact with content. They can't publish or edit.",
+            "B": "Members can add users with lower roles and publish/update the app, which the requirements forbid.",
+            "C": "Correct: Contributors can create, edit, delete and publish content and schedule refreshes, but can't manage workspace access or (by default) publish the app.",
+            "D": "Admins have full control, including adding and removing users and deleting the workspace."
+          },
+          "explanation": "**Answer: C – Contributor.**\n\nWorkspace roles from least to most privilege:\n\n| Role | Key capabilities |\n|---|---|\n| Viewer | View and interact with content. RLS applies. |\n| Contributor | + create, edit, delete, publish content, schedule refresh, use gateway connections |\n| Member | + add users as Member/Contributor/Viewer, share items, publish and update the app |\n| Admin | + manage all access, update and delete the workspace |\n\nThe developer needs to *publish and maintain content*, but not to *manage people* or *the app*. That is exactly the Contributor role. (Admins can optionally allow Contributors to update the app, but that's off by default and not wanted here.)\n\n- **A** is too restrictive. **B** and **D** grant user-management and app rights.\n\n**Remember:** Content builders → Contributor. Content distributors (app, sharing) → Member. Workspace owners → Admin.",
+          "refs": [
+            {
+              "title": "Roles in workspaces in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/collaborate-share/service-roles-new-workspaces"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q040",
+          "type": "single",
+          "domain": "prepare",
+          "skill": "Transform and load the data",
+          "difficulty": 2,
+          "stem": "A machine telemetry export has the following structure (one row per machine, date and metric):\n\n| MachineID | Date | Metric | Value |\n|---|---|---|---|\n| M01 | 2026-11-02 | Temperature | 71.5 |\n| M01 | 2026-11-02 | Pressure | 4.2 |\n| M01 | 2026-11-02 | Speed | 1200 |\n| M02 | 2026-11-02 | Temperature | 68.9 |\n\nYou need to reshape it in Power Query Editor so that there is **one row per machine and date**, with separate **Temperature**, **Pressure** and **Speed** columns. Each MachineID–Date–Metric combination occurs only once.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Select MachineID and Date, and then select Unpivot Other Columns."
+            },
+            {
+              "id": "B",
+              "text": "Select Transform > Transpose, and then select Use First Row as Headers."
+            },
+            {
+              "id": "C",
+              "text": "Group by MachineID and Date with a Count Rows aggregation."
+            },
+            {
+              "id": "D",
+              "text": "Select the Metric column, select Pivot Column, choose Value as the values column, and set the aggregate function to Don't Aggregate."
+            }
+          ],
+          "answer": [
+            "D"
+          ],
+          "optionNotes": {
+            "A": "Unpivot turns columns into attribute/value rows, which is the opposite of what is needed. The data is already in long format.",
+            "B": "Transpose turns all rows into columns, producing one column per source row rather than per metric.",
+            "C": "Grouping with Count Rows returns the number of metrics per machine and date and loses the values.",
+            "D": "Correct: Pivot Column creates one column for each distinct value of Metric, filled from Value. Because combinations are unique, no aggregation is needed."
+          },
+          "explanation": "**Answer: D.**\n\n**Pivot Column** turns the distinct values of one column (Metric) into new columns and fills them from a values column (Value). The remaining columns (MachineID, Date) become the row grouping. In **Advanced options** you choose the aggregation. Because each combination is unique, **Don't Aggregate** keeps the original values. If duplicates existed, Don't Aggregate would produce errors and you would pick Sum, Average and so on.\n\n- **A – Unpivot** goes from wide to long. It's the inverse operation, and the table is already long.\n- **B – Transpose** swaps rows and columns of the entire table and is used for crosstab layouts, not key/value pairs.\n- **C – Group By** summarizes rows, and Count Rows discards the metric values.\n\n**Remember:** Long → wide = Pivot. Wide → long = Unpivot (prefer *Unpivot Other Columns* when new columns can appear). Transpose = flip the whole table. Star schemas usually want fact data long and dimension attributes wide.",
+          "refs": [
+            {
+              "title": "Pivot columns (Power Query)",
+              "url": "https://learn.microsoft.com/en-us/power-query/pivot-columns"
+            },
+            {
+              "title": "Unpivot columns (Power Query)",
+              "url": "https://learn.microsoft.com/en-us/power-query/unpivot-column"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "kind": "series",
+      "title": "Section 2: Repeated scenarios",
+      "questions": [
+        {
+          "id": "pl300-m02-q041",
+          "type": "goal",
+          "series": "s2-a",
+          "domain": "prepare",
+          "skill": "Transform and load the data",
+          "difficulty": 2,
+          "stem": "**Note:** This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution. After you answer a question in this section, you will NOT be able to return to it.\n\nEach plant uploads a workbook named **PlannedOutput.xlsx** to a SharePoint Online library. The sheet has the following layout. A new month column is added at the end of each month, so the number of month columns grows during the year.\n\n| Plant | Product | Jan | Feb | Mar | Apr |\n|---|---|---|---|---|---|\n| Oslo | P-100 | 1200 | 1150 | 1300 | 1280 |\n| Oslo | P-200 | 800 | 760 | 820 | 790 |\n| Bergen | P-100 | 950 | 990 | 1010 | 1005 |\n\nYou need to transform the data in Power Query into a table with the columns **Plant**, **Product**, **Month** and **PlannedQty**, with one row per plant, product and month. Month columns that are added later must be included automatically at the next refresh, without editing the query.",
+          "solution": "Solution: You select the **Plant** and **Product** columns and select **Unpivot Other Columns**. You rename **Attribute** to Month and **Value** to PlannedQty, and set PlannedQty to Whole Number.\n\nDoes this meet the goal?",
+          "answer": true,
+          "explanation": "**Yes, this meets the goal.**\n\n**Unpivot Other Columns** keeps the selected columns (Plant, Product) and turns *every other column* into attribute/value pairs. The generated M is:\n\n```m\nTable.UnpivotOtherColumns(Source, {\"Plant\", \"Product\"}, \"Attribute\", \"Value\")\n```\n\nThe step lists only the columns to keep, not the month columns, so when May, June and later columns appear they're unpivoted automatically at the next refresh. Renaming Attribute and Value gives the required Month and PlannedQty columns, and setting the data type keeps PlannedQty numeric.\n\n**Remember:** When the set of columns to unpivot can grow, select the stable identifier columns and use **Unpivot Other Columns** (selecting the month columns and choosing *Unpivot Columns* generates the same `Table.UnpivotOtherColumns` step). Avoid **Unpivot Only Selected Columns**, which hard-codes the column list.",
+          "refs": [
+            {
+              "title": "Unpivot columns (Power Query)",
+              "url": "https://learn.microsoft.com/en-us/power-query/unpivot-column"
+            },
+            {
+              "title": "Table.UnpivotOtherColumns",
+              "url": "https://learn.microsoft.com/en-us/powerquery-m/table-unpivotothercolumns"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q042",
+          "type": "goal",
+          "series": "s2-a",
+          "domain": "prepare",
+          "skill": "Transform and load the data",
+          "difficulty": 3,
+          "stem": "**Note:** This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution. After you answer a question in this section, you will NOT be able to return to it.\n\nEach plant uploads a workbook named **PlannedOutput.xlsx** to a SharePoint Online library. The sheet has the following layout. A new month column is added at the end of each month, so the number of month columns grows during the year.\n\n| Plant | Product | Jan | Feb | Mar | Apr |\n|---|---|---|---|---|---|\n| Oslo | P-100 | 1200 | 1150 | 1300 | 1280 |\n| Oslo | P-200 | 800 | 760 | 820 | 790 |\n| Bergen | P-100 | 950 | 990 | 1010 | 1005 |\n\nYou need to transform the data in Power Query into a table with the columns **Plant**, **Product**, **Month** and **PlannedQty**, with one row per plant, product and month. Month columns that are added later must be included automatically at the next refresh, without editing the query.",
+          "solution": "Solution: You select the **Jan**, **Feb**, **Mar** and **Apr** columns and select **Unpivot Only Selected Columns**. You rename **Attribute** to Month and **Value** to PlannedQty.\n\nDoes this meet the goal?",
+          "answer": false,
+          "explanation": "**No, this doesn't meet the goal.**\n\n**Unpivot Only Selected Columns** generates a step that lists the selected columns explicitly:\n\n```m\nTable.Unpivot(Source, {\"Jan\", \"Feb\", \"Mar\", \"Apr\"}, \"Attribute\", \"Value\")\n```\n\nToday's output looks correct, but when a **May** column is added it isn't in the list. It stays as a separate column next to Month and PlannedQty and isn't unpivoted, so May's planned quantities never reach the Month/PlannedQty rows. Someone would have to edit the query every month, which violates the requirement.\n\nTo meet the goal, keep the stable columns (Plant, Product) and unpivot everything else with **Unpivot Other Columns**. That step references only the columns that don't change.\n\n**Remember:** Ask which column list is *stable*. Hard-code that list, not the one that grows.",
+          "refs": [
+            {
+              "title": "Unpivot columns (Power Query)",
+              "url": "https://learn.microsoft.com/en-us/power-query/unpivot-column"
+            },
+            {
+              "title": "Table.Unpivot",
+              "url": "https://learn.microsoft.com/en-us/powerquery-m/table-unpivot"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q043",
+          "type": "goal",
+          "series": "s2-a",
+          "domain": "prepare",
+          "skill": "Transform and load the data",
+          "difficulty": 2,
+          "stem": "**Note:** This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution. After you answer a question in this section, you will NOT be able to return to it.\n\nEach plant uploads a workbook named **PlannedOutput.xlsx** to a SharePoint Online library. The sheet has the following layout. A new month column is added at the end of each month, so the number of month columns grows during the year.\n\n| Plant | Product | Jan | Feb | Mar | Apr |\n|---|---|---|---|---|---|\n| Oslo | P-100 | 1200 | 1150 | 1300 | 1280 |\n| Oslo | P-200 | 800 | 760 | 820 | 790 |\n| Bergen | P-100 | 950 | 990 | 1010 | 1005 |\n\nYou need to transform the data in Power Query into a table with the columns **Plant**, **Product**, **Month** and **PlannedQty**, with one row per plant, product and month. Month columns that are added later must be included automatically at the next refresh, without editing the query.",
+          "solution": "Solution: You select **Transform > Transpose**, select **Use First Row as Headers**, and then rename the first column to Month.\n\nDoes this meet the goal?",
+          "answer": false,
+          "explanation": "**No, this doesn't meet the goal.**\n\n**Transpose** swaps all rows and columns. After transposing and promoting headers you get one row per month, but **one column per original row** (Oslo/P-100, Oslo/P-200, Bergen/P-100 and so on). Plant and Product end up as header values or rows instead of columns, there's still no single PlannedQty column, and every new plant/product combination would add another column. The result is a different crosstab, not a long table with one row per plant, product and month.\n\nThe correct technique for turning repeating value columns (months) into rows is **unpivot**, specifically **Unpivot Other Columns** with Plant and Product selected, so that new month columns are handled automatically.\n\n**Remember:** Transpose = flip the whole table (useful when headers are in the first column). Unpivot = convert columns into attribute/value rows. Pivot = the reverse of unpivot.",
+          "refs": [
+            {
+              "title": "Transpose a table (Power Query)",
+              "url": "https://learn.microsoft.com/en-us/power-query/transpose-table"
+            },
+            {
+              "title": "Unpivot columns (Power Query)",
+              "url": "https://learn.microsoft.com/en-us/power-query/unpivot-column"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q044",
+          "type": "goal",
+          "series": "s2-b",
+          "domain": "model",
+          "skill": "Optimize model performance",
+          "difficulty": 2,
+          "stem": "**Note:** This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution. After you answer a question in this section, you will NOT be able to return to it.\n\nA report page named **Plant KPIs** uses an Import-mode semantic model. The page contains 28 visuals: 18 single-value card visuals (one measure each), 6 slicers and 4 charts. Users complain that the page takes about 14 seconds to render after every slicer change.\n\nYou record the page in **Performance Analyzer** and observe the following:\n\n| Visual type | DAX query (ms) | Visual display (ms) | Other (ms) |\n|---|---|---|---|\n| Card (each of 18) | 25–60 | 20–40 | 6,000–12,500 |\n| Charts | 90–180 | 60–120 | 9,000–13,000 |\n| Slicers | 10–30 | 15–30 | 5,000–11,000 |\n\nYou need to reduce the render time of the page significantly. All 18 KPI values must remain visible on the page.",
+          "solution": "Solution: You replace the 18 card visuals with a single table visual that shows the 18 measures, so the page has 11 visuals instead of 28.\n\nDoes this meet the goal?",
+          "answer": true,
+          "explanation": "**Yes, this meets the goal.**\n\nIn Performance Analyzer, **Other** is the time a visual spends preparing queries, **waiting for other visuals to finish**, or doing other background work. Here every visual's own DAX query and rendering take only milliseconds, but *Other* takes seconds. That pattern means the page is slow because of the **number of visuals**: each visual sends its own query, and the visuals queue behind each other.\n\nConsolidating the 18 single-measure cards into one visual that shows all 18 values cuts the number of queries and render operations sharply, so the waiting time drops and the page renders much faster. All KPI values stay visible, which meets the second requirement.\n\n**Remember:** Few visuals with fast DAX but high *Other* → reduce the number of visuals (combine cards, move details to drillthrough or tooltip pages, use bookmarks to show alternatives). High *DAX query* → optimize the measure or model.",
+          "refs": [
+            {
+              "title": "Use Performance Analyzer to examine report element performance",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/performance-analyzer"
+            },
+            {
+              "title": "Optimization guide for Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/guidance/power-bi-optimization"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q045",
+          "type": "goal",
+          "series": "s2-b",
+          "domain": "model",
+          "skill": "Optimize model performance",
+          "difficulty": 2,
+          "stem": "**Note:** This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution. After you answer a question in this section, you will NOT be able to return to it.\n\nA report page named **Plant KPIs** uses an Import-mode semantic model. The page contains 28 visuals: 18 single-value card visuals (one measure each), 6 slicers and 4 charts. Users complain that the page takes about 14 seconds to render after every slicer change.\n\nYou record the page in **Performance Analyzer** and observe the following:\n\n| Visual type | DAX query (ms) | Visual display (ms) | Other (ms) |\n|---|---|---|---|\n| Card (each of 18) | 25–60 | 20–40 | 6,000–12,500 |\n| Charts | 90–180 | 60–120 | 9,000–13,000 |\n| Slicers | 10–30 | 15–30 | 5,000–11,000 |\n\nYou need to reduce the render time of the page significantly. All 18 KPI values must remain visible on the page.",
+          "solution": "Solution: You set the cross-filter direction of all relationships between the dimension tables and the fact table to **Both**.\n\nDoes this meet the goal?",
+          "answer": false,
+          "explanation": "**No, this doesn't meet the goal.**\n\nThe measurements show that the DAX queries are already fast (25–180 ms). The time goes to **Other**, which is waiting caused by the large number of visuals on the page. Changing relationship direction doesn't reduce the number of visuals or queries.\n\nBidirectional relationships usually make performance **worse**: filters must propagate in more directions, slicers have to compute more cross-filtered value lists, and the model can get ambiguous filter paths. Microsoft's guidance is to use single-direction relationships and enable bidirectional filtering only where a specific requirement needs it (or use CROSSFILTER in a specific measure).\n\nTo meet the goal, reduce the number of visuals, for example by consolidating the 18 cards into one visual.\n\n**Remember:** Match the fix to the bottleneck that Performance Analyzer shows: DAX query, Visual display or Other.",
+          "refs": [
+            {
+              "title": "Bi-directional relationship guidance",
+              "url": "https://learn.microsoft.com/en-us/power-bi/guidance/relationships-bidirectional-filtering"
+            },
+            {
+              "title": "Use Performance Analyzer to examine report element performance",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/performance-analyzer"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q046",
+          "type": "goal",
+          "series": "s2-b",
+          "domain": "model",
+          "skill": "Optimize model performance",
+          "difficulty": 1,
+          "stem": "**Note:** This question is part of a series of questions that present the same scenario. Each question in the series contains a unique solution that might meet the stated goals. Some question sets might have more than one correct solution, while others might not have a correct solution. After you answer a question in this section, you will NOT be able to return to it.\n\nA report page named **Plant KPIs** uses an Import-mode semantic model. The page contains 28 visuals: 18 single-value card visuals (one measure each), 6 slicers and 4 charts. Users complain that the page takes about 14 seconds to render after every slicer change.\n\nYou record the page in **Performance Analyzer** and observe the following:\n\n| Visual type | DAX query (ms) | Visual display (ms) | Other (ms) |\n|---|---|---|---|\n| Card (each of 18) | 25–60 | 20–40 | 6,000–12,500 |\n| Charts | 90–180 | 60–120 | 9,000–13,000 |\n| Slicers | 10–30 | 15–30 | 5,000–11,000 |\n\nYou need to reduce the render time of the page significantly. All 18 KPI values must remain visible on the page.",
+          "solution": "Solution: You move the workspace to a Fabric capacity and increase the scheduled refresh of the semantic model from 8 to 48 times per day.\n\nDoes this meet the goal?",
+          "answer": false,
+          "explanation": "**No, this doesn't meet the goal.**\n\nScheduled refresh decides **how current** the imported data is. It doesn't change how quickly a report page renders when a user changes a slicer. Rendering time depends on the queries that each visual sends to the in-memory model and on the number of visuals on the page. More refreshes per day add load to the capacity, and refreshes that overlap with user activity can even slow interactive queries.\n\nThe Performance Analyzer results point to the number of visuals: DAX queries are fast, but each visual waits seconds in **Other**. Consolidating visuals (for example, replacing 18 cards with one table or multi-value card) is the change that reduces render time.\n\n**Remember:** Refresh frequency is about data freshness. Report performance is about model design, DAX and the number and type of visuals.",
+          "refs": [
+            {
+              "title": "Configure scheduled refresh",
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/refresh-scheduled-refresh"
+            },
+            {
+              "title": "Optimization guide for Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/guidance/power-bi-optimization"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "kind": "case",
+      "caseStudy": "cs1",
+      "title": "Case study: Fabrikam, Inc.",
+      "questions": [
+        {
+          "id": "pl300-m02-q047",
+          "type": "yesno",
+          "domain": "manage",
+          "skill": "Create and manage workspaces and assets",
+          "difficulty": 2,
+          "stem": "You are planning data connectivity for the production semantic model.\n\nFor each of the following statements, select **Yes** if the statement is true. Otherwise, select **No**.",
+          "statements": [
+            {
+              "text": "An on-premises data gateway is required for the ProductionDB tables, both for the Import tables and for the DirectQuery MachineEvents table.",
+              "answer": true
+            },
+            {
+              "text": "The inspection workbooks and the DefectCodes list must also be connected through the on-premises data gateway for the scheduled refresh to succeed.",
+              "answer": false
+            },
+            {
+              "text": "To meet the technical requirements, you can use an on-premises data gateway in personal mode installed on a developer's computer.",
+              "answer": false
+            }
+          ],
+          "explanation": "**Statement 1 – Yes.** ProductionDB runs on SQL Server in the Hamburg datacenter, which the Power BI service can't reach directly. Both the scheduled refresh of the Import tables and the live queries of the DirectQuery table (MachineEvents) must go through an **on-premises data gateway**.\n\n**Statement 2 – No.** The workbooks and the DefectCodes list are in **SharePoint Online**, a cloud source. The service connects to them directly (OAuth2 credentials in the semantic model settings). No gateway is required for them, even though the same model also uses gateway sources.\n\n**Statement 3 – No.** Personal mode **doesn't support DirectQuery**, and it depends on a single user's computer being on, so the 05:00 refresh would be unreliable. Use **one standard-mode gateway** (optionally clustered) on an always-on server. This also meets the requirement to minimize on-premises components.\n\n**Remember:** Gateway needed = source not reachable from the cloud. Personal mode = Import only, single user.",
+          "refs": [
+            {
+              "title": "What is an on-premises data gateway?",
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/service-gateway-onprem"
+            },
+            {
+              "title": "Use a personal gateway in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/service-gateway-personal-mode"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q048",
+          "type": "dropdown",
+          "domain": "prepare",
+          "skill": "Profile and clean the data",
+          "difficulty": 3,
+          "stem": "You are writing the Power Query steps that clean the inspection results from the Hamburg and Brno workbooks. You need to meet the inspection data cleaning requirement.\n\nHow should you complete the M code?\n\n```m\nlet\n    Source = #\"Inspection Results Hamburg Brno\",\n    #\"Changed Type\" = Table.TransformColumnTypes(\n        Source,\n        {{\"InspectionDate\", [[1]]}, {\"DefectCount\", Int64.Type}},\n        [[2]]\n    ),\n    #\"Replaced Errors\" = Table.ReplaceErrorValues(\n        #\"Changed Type\",\n        {{\"DefectCount\", [[3]]}}\n    )\nin\n    #\"Replaced Errors\"\n```",
+          "blanks": [
+            {
+              "id": "1",
+              "options": [
+                "type date",
+                "type text",
+                "type datetimezone"
+              ],
+              "answer": "type date"
+            },
+            {
+              "id": "2",
+              "options": [
+                "\"de-DE\"",
+                "\"en-US\"",
+                "Culture.Current"
+              ],
+              "answer": "\"de-DE\""
+            },
+            {
+              "id": "3",
+              "options": [
+                "null",
+                "0",
+                "\"N/A\""
+              ],
+              "answer": "null"
+            }
+          ],
+          "explanation": "**Blank 1 – `type date`.** InspectionDate must become a real date for relationships and time intelligence. **type text** leaves it unconverted. **datetimezone** adds a time and offset that the data doesn't have.\n\n**Blank 2 – `\"de-DE\"`.** The optional *culture* argument of `Table.TransformColumnTypes` tells Power Query how to interpret the text. In the UI, this is **Change Type > Using Locale**. German culture parses *03.11.2026* as 3 November 2026. **en-US** would expect month/day order and would fail on or misread values. **Culture.Current** depends on the machine or service locale, which the requirement explicitly rules out.\n\n**Blank 3 – `null`.** Text such as *see note* produces errors when DefectCount is converted to a number. `Table.ReplaceErrorValues` swaps each error for a replacement value while keeping the row. **null** shows as blank and is ignored by averages and counts of values. **0** would be counted as an inspection with zero defects, which distorts quality metrics. **\"N/A\"** would put text in a numeric column.\n\n**Remember:** Text dates from another region → Change Type with locale. Cell errors → Replace Errors (keep rows) rather than Remove Errors.",
+          "refs": [
+            {
+              "title": "Data types in Power Query (locale)",
+              "url": "https://learn.microsoft.com/en-us/power-query/data-types"
+            },
+            {
+              "title": "Table.ReplaceErrorValues",
+              "url": "https://learn.microsoft.com/en-us/powerquery-m/table-replaceerrorvalues"
+            },
+            {
+              "title": "Dealing with errors in Power Query",
+              "url": "https://learn.microsoft.com/en-us/power-query/dealing-with-errors"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q049",
+          "type": "order",
+          "domain": "prepare",
+          "skill": "Get or connect to data",
+          "difficulty": 2,
+          "stem": "You need to create the query that loads all inspection workbooks from all plants into one table so that it meets the quality analysis requirement.\n\nWhich four actions should you perform in sequence? To answer, move the appropriate actions from the list of actions to the answer area and arrange them in the correct order.",
+          "pick": 4,
+          "items": [
+            {
+              "id": "a",
+              "text": "Select Get data > SharePoint folder and enter the root URL of the Quality site."
+            },
+            {
+              "id": "b",
+              "text": "Filter the file list to the Inspections library folder path and to files with the .xlsx extension."
+            },
+            {
+              "id": "c",
+              "text": "Select Combine Files on the Content column."
+            },
+            {
+              "id": "d",
+              "text": "In the Combine Files dialog, select the Results sheet of the sample file."
+            },
+            {
+              "id": "e",
+              "text": "Select Get data > Folder and enter the UNC path of the Inspections library."
+            },
+            {
+              "id": "f",
+              "text": "Select Get data > Excel workbook once for each workbook, and then append the queries."
+            }
+          ],
+          "answer": [
+            "a",
+            "b",
+            "c",
+            "d"
+          ],
+          "explanation": "**Correct sequence:**\n\n1. **SharePoint folder connector with the site root URL.** The connector lists every file on the site, including folder path, extension and binary content. It takes the site URL, not a library or folder URL.\n2. **Filter to the Inspections folder path and .xlsx files.** This removes files from other libraries and any non-Excel files.\n3. **Combine Files.** Power Query creates a *sample file* query, a parameter and a function, and applies the same transformation to every file.\n4. **Select the Results sheet** in the sample file. Each workbook's Results sheet is then expanded and appended into one table.\n\nWhen a new weekly workbook appears, it's picked up automatically at the next refresh, which meets the \"future workbooks\" requirement. Because SharePoint Online is a cloud source, no gateway is needed for this query.\n\nDistractors:\n\n- **e** – The Folder connector with a UNC path targets file shares and would require a gateway. It isn't the right connector for SharePoint Online.\n- **f** – Connecting to each workbook separately doesn't include new workbooks automatically.\n\nDefect descriptions are then added with a **merge** (left outer) to the DefectCodes list query.",
+          "refs": [
+            {
+              "title": "SharePoint folder connector",
+              "url": "https://learn.microsoft.com/en-us/power-query/connectors/sharepoint-folder"
+            },
+            {
+              "title": "Combine files overview",
+              "url": "https://learn.microsoft.com/en-us/power-query/combine-files-overview"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q050",
+          "type": "single",
+          "domain": "model",
+          "skill": "Design and implement a data model",
+          "difficulty": 2,
+          "stem": "You are designing the date logic for the production analysis requirement. ProductionOrders has the columns **StartDateKey** and **CompletionDateKey**. Both relate to the **Date** table, and the StartDateKey relationship is active.\n\nWhat should you do?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Create a calculated table named Completion Date as a copy of Date and relate it to CompletionDateKey with an active relationship."
+            },
+            {
+              "id": "B",
+              "text": "Keep the CompletionDateKey relationship inactive and create measures such as Good Qty by Completion that use CALCULATE with USERELATIONSHIP."
+            },
+            {
+              "id": "C",
+              "text": "Make both relationships active and set their cross-filter direction to Single."
+            },
+            {
+              "id": "D",
+              "text": "Create measures that use CROSSFILTER on the CompletionDateKey relationship with the BOTH direction."
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "optionNotes": {
+            "A": "This adds a second date table, which violates the requirements for a single date table and the fewest tables.",
+            "B": "Correct: one date table with an inactive relationship, activated in specific measures with USERELATIONSHIP, lets one chart plot quantities by start date and by completion date along the same Date axis.",
+            "C": "Two active relationships between the same pair of tables aren't allowed.",
+            "D": "CROSSFILTER changes the direction of a relationship. It doesn't activate an inactive relationship."
+          },
+          "explanation": "**Answer: B.**\n\nThe requirement is to show *both* roles **on the same chart** with a **single date table**. That's the USERELATIONSHIP pattern:\n\n```dax\nGood Qty by Completion =\nCALCULATE ( [Good Qty], USERELATIONSHIP ( ProductionOrders[CompletionDateKey], 'Date'[DateKey] ) )\n```\n\nThe chart uses Date[Month] on the axis. [Good Qty] (active relationship) gives the line by start date, and [Good Qty by Completion] gives the line by completion date.\n\n- **A** – Separate role-playing tables are the right choice when users must filter by both roles *independently at the same time*. Here they break the single-date-table constraint, and two date tables can't share one axis.\n- **C** – Only one active relationship can exist between two tables.\n- **D** – CROSSFILTER changes filter direction only.",
+          "refs": [
+            {
+              "title": "USERELATIONSHIP function (DAX)",
+              "url": "https://learn.microsoft.com/en-us/dax/userelationship-function-dax"
+            },
+            {
+              "title": "Active vs inactive relationship guidance",
+              "url": "https://learn.microsoft.com/en-us/power-bi/guidance/relationships-active-inactive"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q051",
+          "type": "single",
+          "domain": "visualize",
+          "skill": "Enhance reports for usability and storytelling",
+          "difficulty": 3,
+          "stem": "You need to configure the **Machine Status** page so that it meets the machine status requirement and addresses the DBA's concern.\n\nWhat should you configure on the page?",
+          "options": [
+            {
+              "id": "A",
+              "text": "Automatic page refresh with a fixed interval of 1 minute."
+            },
+            {
+              "id": "B",
+              "text": "A scheduled refresh of the semantic model every 30 minutes."
+            },
+            {
+              "id": "C",
+              "text": "Import mode for MachineEvents with incremental refresh that refreshes the last day."
+            },
+            {
+              "id": "D",
+              "text": "Automatic page refresh with change detection based on a measure such as the maximum EventID, checking for changes every minute."
+            }
+          ],
+          "answer": [
+            "D"
+          ],
+          "optionNotes": {
+            "A": "A fixed interval meets the one-minute requirement, but every visual on the page queries ProductionDB every minute, even when nothing has changed. That doesn't minimize source load.",
+            "B": "Scheduled refresh doesn't affect DirectQuery visuals, and 30 minutes misses the one-minute requirement.",
+            "C": "Import data is only as current as the last refresh, and automatic page refresh doesn't work with Import tables.",
+            "D": "Correct: change detection sends only one lightweight query per interval. The visuals re-query only when the measure value changes. This needs DirectQuery and a capacity workspace, both of which Fabrikam has."
+          },
+          "explanation": "**Answer: D.**\n\nAutomatic page refresh has two types:\n\n- **Fixed interval** – every visual on the page re-queries the source at each interval.\n- **Change detection** – Power BI evaluates a single **change detection measure** (for example, `MAX ( MachineEvents[EventID] )` or a count of rows) at the chosen interval. The page visuals refresh **only when the value changes**.\n\nRequirement 2 asks for an update within one minute *and* minimal load when no new events arrive, which is exactly change detection. Requirements for it:\n\n- The table must use **DirectQuery** (MachineEvents does).\n- The workspace must be on **Premium/Fabric capacity** (the Operations workspace is on F64), and the capacity admin must allow change detection with a minimum execution interval at or below the interval you set.\n- Only **one change detection measure per model**.\n\n- **A** works functionally but sends all visual queries every minute.\n- **B / C** don't deliver near-real-time data for DirectQuery pages.",
+          "refs": [
+            {
+              "title": "Automatic page refresh in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-automatic-page-refresh"
+            }
+          ]
+        },
+        {
+          "id": "pl300-m02-q052",
+          "type": "multi",
+          "select": 2,
+          "domain": "manage",
+          "skill": "Secure and govern Power BI items",
+          "difficulty": 2,
+          "stem": "You need to meet the self-service and protection requirements for the process engineers.\n\nWhich two actions should you perform? Each correct answer presents part of the solution.\n\nNOTE: Each correct selection is worth one point.",
+          "options": [
+            {
+              "id": "A",
+              "text": "Grant the process engineers security group Build permission on the production semantic model, without adding them to a workspace role."
+            },
+            {
+              "id": "B",
+              "text": "Add the process engineers security group to the Operations workspace with the Contributor role."
+            },
+            {
+              "id": "C",
+              "text": "Turn off the Export data option for all reports that use the production semantic model."
+            },
+            {
+              "id": "D",
+              "text": "Apply the Confidential sensitivity label to the production semantic model."
+            },
+            {
+              "id": "E",
+              "text": "Create an RLS role named All Plants that has no filter, and add the process engineers to it."
+            }
+          ],
+          "answer": [
+            "A",
+            "D"
+          ],
+          "optionNotes": {
+            "A": "Correct: Build permission lets users create new content from the semantic model in Power BI Desktop, the service or Excel without any edit rights in the workspace.",
+            "B": "Contributors can edit and delete workspace content, which the self-service requirement forbids.",
+            "C": "Blocking export removes functionality the requirement expects. The requirement is to protect exported files, not to prevent exports.",
+            "D": "Correct: exports to Excel from a semantic model labeled Confidential carry the label and its encryption, so files can't be opened outside Fabrikam.",
+            "E": "An unfiltered RLS role grants access to all rows. It doesn't provide build rights or protect exports."
+          },
+          "explanation": "**Answers: A and D.**\n\n**Self-service (requirement 5).** **Build permission** on a semantic model allows a user to create reports on it in Power BI Desktop (live connection), build reports in the service, and use **Analyze in Excel**, without being able to edit the model or other workspace items. Grant it directly on the semantic model (*Manage permissions*) or through an app audience. Avoid workspace roles of Contributor or higher, because they include edit and delete rights.\n\n**Protection (requirement 6).** A **sensitivity label** with encryption, applied to the semantic model, flows to files created by **Export to Excel** and *Analyze in Excel* connections. The files stay encrypted for Fabrikam employees only.\n\n- **B** gives edit/delete rights.\n- **C** prevents the business use case instead of protecting it.\n- **E** affects row visibility, not permissions or export protection.\n\n**Remember:** Build = create content on top of a model. Workspace roles = manage the workspace's content. Labels = protection that follows the data.",
+          "refs": [
+            {
+              "title": "Build permission for shared semantic models",
+              "url": "https://learn.microsoft.com/en-us/power-bi/connect-data/service-datasets-build-permissions"
+            },
+            {
+              "title": "Sensitivity labels in Power BI",
+              "url": "https://learn.microsoft.com/en-us/fabric/governance/service-security-sensitivity-label-overview"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,151 @@
+{
+  "id": "az305-lab-01",
+  "cert": "az305",
+  "title": "Design governance and identity for a landing zone",
+  "level": "Advanced",
+  "durationMin": 55,
+  "tenant": "contoso.onmicrosoft.com",
+  "tenantName": "Contoso",
+  "subscriptionName": "Contoso Production",
+  "description": "**Contoso Ltd** is moving its Orders platform to Azure. You are the solution architect, and you must turn the governance and identity requirements below into a working design in the subscription **Contoso Production**.\n\n**Current state**\n- One management group, `mg-contoso`. It contains the subscription *Contoso Production*.\n- Resource groups `rg-app-prod` (CostCenter `CC-4100`) and `rg-sec-prod` (CostCenter `CC-1000`) in **West Europe**.\n- Microsoft Entra groups `grp-vm-operators` and `grp-auditors`.\n\n**Requirements**\n1. Governance must scale to future subscriptions without being reconfigured. Landing-zone subscriptions and sandbox subscriptions need different rules.\n2. Production workloads may run only in **West Europe** and **North Europe**. Sandbox subscriptions are unrestricted.\n3. Every resource must carry the **CostCenter** of its resource group, even when a deployer forgets the tag.\n4. Use least privilege for both people and workloads.\n5. Production secrets need HSM-protected keys and must survive accidental or malicious deletion.\n6. Production resource groups must be protected from accidental deletion.\n\n> Azure Blueprints is retiring in January 2027, so don't use it in a new design. Use management groups, Azure Policy and RBAC instead. For repeatable deployments, use template specs or deployment stacks.\n\nYou can work in the portal or in Cloud Shell (`help` lists the supported az commands).",
+  "scenario": "**Contoso Ltd** is moving its Orders platform to Azure. You are the solution architect, and you must turn the governance and identity requirements below into a working design in the subscription **Contoso Production**.\n\n**Current state**\n- One management group, `mg-contoso`. It contains the subscription *Contoso Production*.\n- Resource groups `rg-app-prod` (CostCenter `CC-4100`) and `rg-sec-prod` (CostCenter `CC-1000`) in **West Europe**.\n- Microsoft Entra groups `grp-vm-operators` and `grp-auditors`.\n\n**Requirements**\n1. Governance must scale to future subscriptions without being reconfigured. Landing-zone subscriptions and sandbox subscriptions need different rules.\n2. Production workloads may run only in **West Europe** and **North Europe**. Sandbox subscriptions are unrestricted.\n3. Every resource must carry the **CostCenter** of its resource group, even when a deployer forgets the tag.\n4. Use least privilege for both people and workloads.\n5. Production secrets need HSM-protected keys and must survive accidental or malicious deletion.\n6. Production resource groups must be protected from accidental deletion.\n\n> Azure Blueprints is retiring in January 2027, so don't use it in a new design. Use management groups, Azure Policy and RBAC instead. For repeatable deployments, use template specs or deployment stacks.\n\nYou can work in the portal or in Cloud Shell (`help` lists the supported az commands).",
+  "initialState": {
+    "managementGroups": [
+      { "name": "mg-contoso", "displayName": "Contoso", "parent": "", "subscriptions": ["Contoso Production"] }
+    ],
+    "resourceGroups": [
+      { "name": "rg-app-prod", "location": "westeurope", "tags": { "CostCenter": "CC-4100", "Environment": "Production" } },
+      { "name": "rg-sec-prod", "location": "westeurope", "tags": { "CostCenter": "CC-1000", "Environment": "Production" } }
+    ],
+    "users": [
+      { "upn": "ingrid.dahl@contoso.onmicrosoft.com", "displayName": "Ingrid Dahl", "department": "IT Operations", "jobTitle": "Cloud Operator" },
+      { "upn": "omar.haddad@contoso.onmicrosoft.com", "displayName": "Omar Haddad", "department": "Internal Audit", "jobTitle": "IT Auditor" }
+    ],
+    "groups": [
+      { "name": "grp-vm-operators", "description": "Operators of the Orders platform VMs", "members": ["ingrid.dahl@contoso.onmicrosoft.com"] },
+      { "name": "grp-auditors", "description": "Internal audit (read-only)", "members": ["omar.haddad@contoso.onmicrosoft.com"] }
+    ],
+    "resources": [
+      { "type": "vnet", "name": "vnet-app-prod", "resourceGroup": "rg-app-prod", "location": "westeurope", "tags": { "CostCenter": "CC-4100" },
+        "props": { "addressSpace": ["10.10.0.0/16"], "subnets": [ { "name": "snet-app", "prefix": "10.10.1.0/24", "privateSubnet": true, "nsg": "", "routeTable": "", "natGateway": "", "serviceEndpoints": [], "delegation": "None" } ] } }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "t1",
+      "title": "Build the management group hierarchy",
+      "text": "Contoso will soon add more production subscriptions and several developer sandboxes. Governance must be assigned **once** and inherited by every current and future subscription of each kind.\n\n- Create two management groups directly under `mg-contoso`:\n  - `mg-landingzones` (display name *Landing zones*)\n  - `mg-sandbox` (display name *Sandbox*)\n- Move the subscription **Contoso Production** into the management group for production workloads.",
+      "body": "Contoso will soon add more production subscriptions and several developer sandboxes. Governance must be assigned **once** and inherited by every current and future subscription of each kind.\n\n- Create two management groups directly under `mg-contoso`:\n  - `mg-landingzones` (display name *Landing zones*)\n  - `mg-sandbox` (display name *Sandbox*)\n- Move the subscription **Contoso Production** into the management group for production workloads.",
+      "checks": [
+        { "collection": "managementGroups", "label": "mg-landingzones exists under mg-contoso", "where": { "name": "mg-landingzones", "parent": "mg-contoso" } },
+        { "collection": "managementGroups", "label": "mg-sandbox exists under mg-contoso", "where": { "name": "mg-sandbox", "parent": "mg-contoso" } },
+        { "collection": "managementGroups", "label": "Contoso Production is in mg-landingzones", "where": { "name": "mg-landingzones", "subscriptions": { "$contains": "Contoso Production" } } }
+      ],
+      "solution": "**Why:** Management groups sit above subscriptions. A policy or role assignment made on a management group is inherited by every subscription under it, including subscriptions you add later. Separate *Landing zones* and *Sandbox* groups let the two kinds of subscription get different guardrails. This is the Cloud Adoption Framework landing-zone pattern, and it replaces what Azure Blueprints was used for (Blueprints retires in January 2027).\n\n**Portal:** *Management groups* → **Create**. Enter ID `mg-landingzones`, display name *Landing zones* and parent `mg-contoso`. Repeat for `mg-sandbox`. Then open `mg-landingzones` → **Add subscription** → *Contoso Production*.\n\n**Azure CLI:**\n```bash\naz account management-group create --name mg-landingzones --display-name \"Landing zones\" --parent mg-contoso\naz account management-group create --name mg-sandbox --display-name \"Sandbox\" --parent mg-contoso\naz account management-group subscription add --name mg-landingzones --subscription \"Contoso Production\"\n```",
+      "cli": [
+        "az account management-group create --name mg-landingzones --display-name \"Landing zones\" --parent mg-contoso",
+        "az account management-group create --name mg-sandbox --display-name \"Sandbox\" --parent mg-contoso",
+        "az account management-group subscription add --name mg-landingzones --subscription \"Contoso Production\""
+      ]
+    },
+    {
+      "id": "t2",
+      "title": "Restrict production regions with a deny policy",
+      "text": "Production workloads may be deployed only to **West Europe** and **North Europe**. The rule must apply automatically to every current and future landing-zone subscription. It must **not** restrict sandbox subscriptions.\n\nAssign the right built-in policy at the right scope. You choose the assignment name.",
+      "body": "Production workloads may be deployed only to **West Europe** and **North Europe**. The rule must apply automatically to every current and future landing-zone subscription. It must **not** restrict sandbox subscriptions.\n\nAssign the right built-in policy at the right scope. You choose the assignment name.",
+      "checks": [
+        { "collection": "policyAssignments", "label": "Allowed locations (westeurope, northeurope) is assigned on mg-landingzones and enforced", "where": { "policy": "allowed-locations", "scope": "mg:mg-landingzones", "params.listOfAllowedLocations": { "$sameSet": ["westeurope", "northeurope"] }, "enforcement": "Default" } },
+        { "collection": "policyAssignments", "label": "No location restriction at a scope that also covers the sandboxes", "absent": true, "where": { "policy": { "$in": ["allowed-locations", "allowed-locations-rg"] }, "scope": { "$in": ["mg:mg-contoso", "mg:mg-sandbox"] } } }
+      ],
+      "solution": "**Why:** *Allowed locations* uses the **Deny** effect, so a non-compliant deployment is blocked before it is created. Assigned at `mg-landingzones`, it covers this subscription and any landing-zone subscription added later. Assigning it at `mg-contoso` would also restrict the sandboxes. Assigning it at the subscription would not cover future subscriptions. Global resources such as Front Door and Private DNS zones are not affected by this policy.\n\n**Portal:** *Policy* → **Assignments** → **Assign policy**. Set the scope to `mg-landingzones`, choose the definition *Allowed locations*, and set the parameter to *West Europe* and *North Europe*. Leave policy enforcement *Enabled*.\n\n**Azure CLI:**\n```bash\naz policy assignment create -n deny-non-eu-regions --policy \"Allowed locations\" --scope /providers/Microsoft.Management/managementGroups/mg-landingzones --params '{\"listOfAllowedLocations\":{\"value\":[\"westeurope\",\"northeurope\"]}}'\n```",
+      "cli": [
+        "az policy assignment create -n deny-non-eu-regions --policy \"Allowed locations\" --scope /providers/Microsoft.Management/managementGroups/mg-landingzones --params '{\"listOfAllowedLocations\":{\"value\":[\"westeurope\",\"northeurope\"]}}'"
+      ]
+    },
+    {
+      "id": "t3",
+      "title": "Enforce cost-center tagging",
+      "text": "Finance charges costs back by **CostCenter**:\n\n- Every **resource group** must have a `CostCenter` tag. Creating a resource group without one must be blocked.\n- Every **resource** must automatically get the `CostCenter` value of its resource group if the deployer leaves it out. Deployments must **not** fail because of a missing tag, and each resource group has its own value.\n\nApply both rules to every landing-zone subscription.",
+      "body": "Finance charges costs back by **CostCenter**:\n\n- Every **resource group** must have a `CostCenter` tag. Creating a resource group without one must be blocked.\n- Every **resource** must automatically get the `CostCenter` value of its resource group if the deployer leaves it out. Deployments must **not** fail because of a missing tag, and each resource group has its own value.\n\nApply both rules to every landing-zone subscription.",
+      "checks": [
+        { "collection": "policyAssignments", "label": "Require a tag on resource groups (CostCenter) is assigned on mg-landingzones", "where": { "policy": "require-tag-rg", "scope": "mg:mg-landingzones", "params.tagName": "CostCenter", "enforcement": "Default" } },
+        { "collection": "policyAssignments", "label": "Inherit a tag from the resource group (CostCenter) is assigned on mg-landingzones", "where": { "policy": "inherit-tag-rg", "scope": "mg:mg-landingzones", "params.tagName": "CostCenter", "enforcement": "Default" } },
+        { "collection": "policyAssignments", "label": "Resources are not denied for a missing CostCenter tag", "absent": true, "where": { "policy": { "$in": ["require-tag", "require-tag-value"] }, "params.tagName": "CostCenter" } },
+        { "collection": "policyAssignments", "label": "No fixed CostCenter value is stamped on every resource", "absent": true, "where": { "policy": "add-tag", "params.tagName": "CostCenter" } }
+      ],
+      "solution": "**Why:** The two rules need two different policy effects:\n- **Deny** on resource groups (*Require a tag on resource groups*) ensures that every resource group has a CostCenter.\n- **Modify** on resources (*Inherit a tag from the resource group if missing*) copies the resource group's value onto new or updated resources, so deployments never fail.\n\nA deny on resources would break deployments. *Add a tag to resources* would stamp one fixed value everywhere, which is wrong when every resource group has its own cost center. For resources that already exist, run a remediation task for the Modify assignment. The Modify assignment also needs a managed identity with Tag Contributor rights, which the portal creates for you.\n\n**Portal:** *Policy* → **Assign policy** at scope `mg-landingzones`. Assign *Require a tag on resource groups* with tag name `CostCenter`. Then assign *Inherit a tag from the resource group if missing* with tag name `CostCenter`, and tick *Create a remediation task* on the Remediation tab.\n\n**Azure CLI:**\n```bash\naz policy assignment create -n require-costcenter-rg --policy \"Require a tag on resource groups\" --scope /providers/Microsoft.Management/managementGroups/mg-landingzones --params '{\"tagName\":{\"value\":\"CostCenter\"}}'\naz policy assignment create -n inherit-costcenter --policy \"Inherit a tag from the resource group if missing\" --scope /providers/Microsoft.Management/managementGroups/mg-landingzones --params '{\"tagName\":{\"value\":\"CostCenter\"}}' --mi-system-assigned --location westeurope\n```",
+      "cli": [
+        "az policy assignment create -n require-costcenter-rg --policy \"Require a tag on resource groups\" --scope /providers/Microsoft.Management/managementGroups/mg-landingzones --params '{\"tagName\":{\"value\":\"CostCenter\"}}'",
+        "az policy assignment create -n inherit-costcenter --policy \"Inherit a tag from the resource group if missing\" --scope /providers/Microsoft.Management/managementGroups/mg-landingzones --params '{\"tagName\":{\"value\":\"CostCenter\"}}' --mi-system-assigned --location westeurope"
+      ]
+    },
+    {
+      "id": "t4",
+      "title": "Grant least-privilege access to people",
+      "text": "Design role assignments for the two Entra groups:\n\n- **grp-vm-operators** must be able to create, start, stop, resize and delete virtual machines in `rg-app-prod`, and nowhere else. They must **not** be able to change virtual networks or grant access to anyone.\n- **grp-auditors** need read-only visibility of **every** Contoso subscription, including landing zones, sandboxes and subscriptions added in the future, without any way to change anything.\n\nAssign roles to the **groups**, not to individual users.",
+      "body": "Design role assignments for the two Entra groups:\n\n- **grp-vm-operators** must be able to create, start, stop, resize and delete virtual machines in `rg-app-prod`, and nowhere else. They must **not** be able to change virtual networks or grant access to anyone.\n- **grp-auditors** need read-only visibility of **every** Contoso subscription, including landing zones, sandboxes and subscriptions added in the future, without any way to change anything.\n\nAssign roles to the **groups**, not to individual users.",
+      "checks": [
+        { "collection": "roleAssignments", "label": "grp-vm-operators: Virtual Machine Contributor on rg-app-prod", "where": { "principal": "grp-vm-operators", "role": "Virtual Machine Contributor", "scope": "rg:rg-app-prod" } },
+        { "collection": "roleAssignments", "label": "grp-vm-operators has no broad or network/access-management roles", "absent": true, "where": { "principal": "grp-vm-operators", "role": { "$in": ["Owner", "Contributor", "User Access Administrator", "Role Based Access Control Administrator", "Network Contributor"] } } },
+        { "collection": "roleAssignments", "label": "grp-vm-operators is not assigned above the resource group", "absent": true, "where": { "principal": "grp-vm-operators", "scope": { "$regex": "^(sub$|mg:)" } } },
+        { "collection": "roleAssignments", "label": "grp-auditors: Reader on mg-contoso", "where": { "principal": "grp-auditors", "role": "Reader", "scope": "mg:mg-contoso" } },
+        { "collection": "roleAssignments", "label": "grp-auditors has no write roles", "absent": true, "where": { "principal": "grp-auditors", "role": { "$nin": ["Reader", "Monitoring Reader", "Log Analytics Reader", "Backup Reader", "Cost Management Reader"] } } }
+      ],
+      "solution": "**Why:**\n- *Virtual Machine Contributor* manages VMs and their disks. It does not grant rights over the virtual network (operators can still attach NICs to subnets through the join action) and it cannot assign roles. *Contributor* would also let operators change networks and every other resource. Scoping the assignment to `rg-app-prod` keeps it to that workload.\n- *Reader* at the **top management group** (`mg-contoso`) is inherited by every subscription below it, including future ones, and gives no write access.\n- Assigning roles to groups rather than users keeps access manageable as people join and leave.\n\n**Portal:** `rg-app-prod` → *Access control (IAM)* → **Add role assignment** → *Virtual Machine Contributor* → members: `grp-vm-operators`. Then *Management groups* → `mg-contoso` → *Access control (IAM)* → *Reader* → `grp-auditors`.\n\n**Azure CLI:**\n```bash\naz role assignment create --assignee grp-vm-operators --role \"Virtual Machine Contributor\" --scope /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-app-prod\naz role assignment create --assignee grp-auditors --role Reader --scope /providers/Microsoft.Management/managementGroups/mg-contoso\n```\n(In real Azure, pass the group's object ID to `--assignee`.)",
+      "cli": [
+        "az role assignment create --assignee grp-vm-operators --role \"Virtual Machine Contributor\" --scope /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-app-prod",
+        "az role assignment create --assignee grp-auditors --role Reader --scope /providers/Microsoft.Management/managementGroups/mg-contoso"
+      ]
+    },
+    {
+      "id": "t5",
+      "title": "Design the production key vault",
+      "text": "Create the vault for Orders platform secrets and keys:\n\n- Name `kv-contoso-prod01`, resource group `rg-sec-prod`, region **West Europe**.\n- Encryption keys must be **HSM-protected**.\n- A deleted vault or secret must stay recoverable for **90 days**, and **nobody**, not even an administrator, may permanently erase it during that period.\n- Data-plane access must be controlled with **Azure RBAC** so it can be granted by role assignments, not vault access policies.",
+      "body": "Create the vault for Orders platform secrets and keys:\n\n- Name `kv-contoso-prod01`, resource group `rg-sec-prod`, region **West Europe**.\n- Encryption keys must be **HSM-protected**.\n- A deleted vault or secret must stay recoverable for **90 days**, and **nobody**, not even an administrator, may permanently erase it during that period.\n- Data-plane access must be controlled with **Azure RBAC** so it can be granted by role assignments, not vault access policies.",
+      "checks": [
+        { "resource": "keyVault", "label": "kv-contoso-prod01 exists in rg-sec-prod (West Europe)", "where": { "name": "kv-contoso-prod01", "resourceGroup": "rg-sec-prod", "location": "westeurope" } },
+        { "resource": "keyVault", "label": "Premium tier (HSM-protected keys)", "where": { "name": "kv-contoso-prod01", "props.sku": "Premium" } },
+        { "resource": "keyVault", "label": "Purge protection is enabled", "where": { "name": "kv-contoso-prod01", "props.purgeProtection": true } },
+        { "resource": "keyVault", "label": "Soft-delete retention is 90 days", "where": { "name": "kv-contoso-prod01", "props.softDeleteDays": 90 } },
+        { "resource": "keyVault", "label": "Permission model is Azure RBAC", "where": { "name": "kv-contoso-prod01", "props.permissionModel": "Azure role-based access control" } }
+      ],
+      "solution": "**Why:**\n- The **Premium** tier supports HSM-protected keys (RSA-HSM and EC-HSM). Standard supports only software-protected keys. If you need a single-tenant HSM, use Azure Key Vault Managed HSM.\n- **Soft delete** (always on) keeps deleted items for the retention period you choose (7–90 days).\n- **Purge protection** stops anyone from purging items before that period ends. It cannot be turned off once enabled.\n- The **Azure RBAC** permission model lets you grant fine-grained data-plane roles, such as *Key Vault Secrets User*, at vault scope, and those assignments appear in IAM reviews.\n\n**Portal:** *Key vaults* → **Create**. Select resource group `rg-sec-prod`, name `kv-contoso-prod01`, region *West Europe* and pricing tier *Premium*. Set *Days to retain deleted vaults* to 90 and *Purge protection* to *Enable*. On *Access configuration*, choose *Azure role-based access control*.\n\n**Azure CLI:**\n```bash\naz keyvault create -n kv-contoso-prod01 -g rg-sec-prod -l westeurope --sku premium --enable-purge-protection true --retention-days 90 --enable-rbac-authorization true\n```",
+      "cli": [
+        "az keyvault create -n kv-contoso-prod01 -g rg-sec-prod -l westeurope --sku premium --enable-purge-protection true --retention-days 90 --enable-rbac-authorization true"
+      ]
+    },
+    {
+      "id": "t6",
+      "title": "Give the Orders API a workload identity",
+      "text": "The Orders API runs on several compute services (VM scale set instances and an App Service app) and is redeployed often. Its identity must:\n\n- **survive redeployments** and be **shared** by every instance, with no secrets stored in code;\n- be called `id-orders-api`, in `rg-app-prod`, **West Europe**;\n- be able to **read secret values** in `kv-contoso-prod01` and nothing more. It must not manage secrets or access any other vault.",
+      "body": "The Orders API runs on several compute services (VM scale set instances and an App Service app) and is redeployed often. Its identity must:\n\n- **survive redeployments** and be **shared** by every instance, with no secrets stored in code;\n- be called `id-orders-api`, in `rg-app-prod`, **West Europe**;\n- be able to **read secret values** in `kv-contoso-prod01` and nothing more. It must not manage secrets or access any other vault.",
+      "checks": [
+        { "resource": "userAssignedIdentity", "label": "User-assigned managed identity id-orders-api exists in rg-app-prod", "where": { "name": "id-orders-api", "resourceGroup": "rg-app-prod", "location": "westeurope" } },
+        { "collection": "roleAssignments", "label": "id-orders-api: Key Vault Secrets User on kv-contoso-prod01", "where": { "principal": "id-orders-api", "role": "Key Vault Secrets User", "scope": "res:keyVault:rg-sec-prod:kv-contoso-prod01" } },
+        { "collection": "roleAssignments", "label": "id-orders-api has no other role", "absent": true, "where": { "principal": "id-orders-api", "role": { "$ne": "Key Vault Secrets User" } } },
+        { "collection": "roleAssignments", "label": "id-orders-api is not assigned at resource group, subscription or management group scope", "absent": true, "where": { "principal": "id-orders-api", "scope": { "$regex": "^(sub$|rg:|mg:)" } } }
+      ],
+      "solution": "**Why:** A **user-assigned** managed identity is a standalone Azure resource. Its lifecycle is independent of any compute resource, so it survives redeployments, and one identity can be attached to many resources. A system-assigned identity would be deleted and recreated with every redeployment and would differ per resource. *Key Vault Secrets User* only reads secret contents. Assigning it at the **vault** scope, rather than the resource group or subscription, limits access to this one vault.\n\n**Portal:** *Managed Identities* → **Create** → `rg-app-prod`, *West Europe*, `id-orders-api`. Then open `kv-contoso-prod01` → *Access control (IAM)* → **Add role assignment** → *Key Vault Secrets User* → *Managed identity* → `id-orders-api`.\n\n**Azure CLI:**\n```bash\naz identity create -n id-orders-api -g rg-app-prod -l westeurope\naz role assignment create --assignee id-orders-api --role \"Key Vault Secrets User\" --scope /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-sec-prod/providers/Microsoft.KeyVault/vaults/kv-contoso-prod01\n```\n(In real Azure, pass the identity's principal ID to `--assignee`.)",
+      "cli": [
+        "az identity create -n id-orders-api -g rg-app-prod -l westeurope",
+        "az role assignment create --assignee id-orders-api --role \"Key Vault Secrets User\" --scope /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-sec-prod/providers/Microsoft.KeyVault/vaults/kv-contoso-prod01"
+      ]
+    },
+    {
+      "id": "t7",
+      "title": "Protect production resource groups with locks",
+      "text": "An engineer recently deleted a test resource group by mistake. For `rg-app-prod` and `rg-sec-prod`:\n\n- deleting the resource group, or any resource in it, must be **blocked**;\n- operators must still be able to **change** resources (scale VMs, add secrets, deploy updates).",
+      "body": "An engineer recently deleted a test resource group by mistake. For `rg-app-prod` and `rg-sec-prod`:\n\n- deleting the resource group, or any resource in it, must be **blocked**;\n- operators must still be able to **change** resources (scale VMs, add secrets, deploy updates).",
+      "checks": [
+        { "collection": "locks", "label": "Delete lock on rg-app-prod", "where": { "scope": "rg:rg-app-prod", "level": "CanNotDelete" } },
+        { "collection": "locks", "label": "Delete lock on rg-sec-prod", "where": { "scope": "rg:rg-sec-prod", "level": "CanNotDelete" } },
+        { "collection": "locks", "label": "No read-only lock that would block day-to-day changes", "absent": true, "where": { "level": "ReadOnly" } }
+      ],
+      "solution": "**Why:** A **CanNotDelete** (*Delete*) lock on the resource group is inherited by every resource in it. It blocks deletion but still allows updates. A **ReadOnly** lock would also block writes, including scaling and adding secrets, and can break operations such as listing storage keys. Locks apply to everyone, including Owners, until the lock is removed. For the vault, purge protection adds a second safeguard at the data level.\n\n**Portal:** `rg-app-prod` → *Settings* → **Locks** → **Add**. Enter name `lock-nodelete` and lock type *Delete*. Repeat for `rg-sec-prod`.\n\n**Azure CLI:**\n```bash\naz lock create -g rg-app-prod -n lock-nodelete --lock-type CanNotDelete --notes \"Production\"\naz lock create -g rg-sec-prod -n lock-nodelete --lock-type CanNotDelete --notes \"Production\"\n```",
+      "cli": [
+        "az lock create -g rg-app-prod -n lock-nodelete --lock-type CanNotDelete --notes \"Production\"",
+        "az lock create -g rg-sec-prod -n lock-nodelete --lock-type CanNotDelete --notes \"Production\""
+      ]
+    }
+  ]
+}

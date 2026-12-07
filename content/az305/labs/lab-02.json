@@ -1,0 +1,145 @@
+{
+  "id": "az305-lab-02",
+  "cert": "az305",
+  "title": "Design high availability and business continuity for an online shop",
+  "level": "Advanced",
+  "durationMin": 60,
+  "tenant": "fabrikam.onmicrosoft.com",
+  "tenantName": "Fabrikam",
+  "subscriptionName": "Fabrikam Retail Production",
+  "description": "**Fabrikam Retail** runs its online shop in **West Europe**. Its paired region is **North Europe**. Last year a datacenter outage took the shop offline for six hours. The board has approved new availability and continuity targets, and you must implement the design.\n\n**Current state**\n- `rg-shop-prod` (West Europe) contains `vnet-shop-weu` (10.20.0.0/16) with subnets `snet-web` and `snet-app`, the ERP VM `vm-erp01` (Trusted launch, zone 1) and the logical SQL server `sql-shop-weu`.\n- `rg-shop-dr` (North Europe) contains the logical SQL server `sql-shop-neu`.\n\n**Targets**\n| Component | Requirement |\n|---|---|\n| Product images | Survive a zone outage. Data must stay in West Europe. |\n| Web tier | Survive a zone outage and scale with demand. |\n| ERP VM | RPO of 4 hours or less, 30 daily and 12 monthly restore points, and restorable in the paired region. |\n| Orders database | Survive a zone outage locally, and fail over automatically to the paired region. |\n\n> Basic load balancers and Basic public IPs are retired, so every design must use Standard SKUs. New virtual networks use **private subnets** by default (no default outbound internet access), so give VMs outbound access explicitly, for example with load balancer outbound rules or a NAT gateway.\n\nYou can work in the portal or in Cloud Shell (`help` lists the supported az commands).",
+  "scenario": "**Fabrikam Retail** runs its online shop in **West Europe**. Its paired region is **North Europe**. Last year a datacenter outage took the shop offline for six hours. The board has approved new availability and continuity targets, and you must implement the design.\n\n**Current state**\n- `rg-shop-prod` (West Europe) contains `vnet-shop-weu` (10.20.0.0/16) with subnets `snet-web` and `snet-app`, the ERP VM `vm-erp01` (Trusted launch, zone 1) and the logical SQL server `sql-shop-weu`.\n- `rg-shop-dr` (North Europe) contains the logical SQL server `sql-shop-neu`.\n\n**Targets**\n| Component | Requirement |\n|---|---|\n| Product images | Survive a zone outage. Data must stay in West Europe. |\n| Web tier | Survive a zone outage and scale with demand. |\n| ERP VM | RPO of 4 hours or less, 30 daily and 12 monthly restore points, and restorable in the paired region. |\n| Orders database | Survive a zone outage locally, and fail over automatically to the paired region. |\n\n> Basic load balancers and Basic public IPs are retired, so every design must use Standard SKUs. New virtual networks use **private subnets** by default (no default outbound internet access), so give VMs outbound access explicitly, for example with load balancer outbound rules or a NAT gateway.\n\nYou can work in the portal or in Cloud Shell (`help` lists the supported az commands).",
+  "initialState": {
+    "resourceGroups": [
+      { "name": "rg-shop-prod", "location": "westeurope", "tags": { "Environment": "Production" } },
+      { "name": "rg-shop-dr", "location": "northeurope", "tags": { "Environment": "DR" } }
+    ],
+    "resources": [
+      { "type": "vnet", "name": "vnet-shop-weu", "resourceGroup": "rg-shop-prod", "location": "westeurope",
+        "props": { "addressSpace": ["10.20.0.0/16"], "subnets": [
+          { "name": "snet-web", "prefix": "10.20.1.0/24", "privateSubnet": true, "nsg": "", "routeTable": "", "natGateway": "", "serviceEndpoints": [], "delegation": "None" },
+          { "name": "snet-app", "prefix": "10.20.2.0/24", "privateSubnet": true, "nsg": "", "routeTable": "", "natGateway": "", "serviceEndpoints": [], "delegation": "None" }
+        ] } },
+      { "type": "vm", "name": "vm-erp01", "resourceGroup": "rg-shop-prod", "location": "westeurope",
+        "props": { "availabilityOption": "Availability zone", "zone": "1", "securityType": "Trusted launch virtual machines", "image": "Windows Server 2022 Datacenter: Azure Edition", "size": "Standard_E4s_v5", "authType": "Password", "vnet": "vnet-shop-weu", "subnet": "snet-app", "nicNsg": "None", "osDiskType": "Premium_ZRS", "nic": "vm-erp01-nic", "privateIp": "10.20.2.4" } },
+      { "type": "sqlServer", "name": "sql-shop-weu", "resourceGroup": "rg-shop-prod", "location": "westeurope", "props": { "entraAdmin": "sql-admins" } },
+      { "type": "sqlServer", "name": "sql-shop-neu", "resourceGroup": "rg-shop-dr", "location": "northeurope", "props": { "entraAdmin": "sql-admins" } }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "t1",
+      "title": "Store product images with zone redundancy",
+      "text": "Create the storage account for product images:\n\n- Name `stshopimg01`, resource group `rg-shop-prod`, region **West Europe**, kind **general-purpose v2**.\n- Images must stay available, with synchronous replication, if one availability zone in West Europe fails.\n- For legal reasons, **no copy of the data may leave the West Europe region**.\n- Anonymous blob access must be disabled.\n\nChoose the redundancy option that meets all of these requirements.",
+      "body": "Create the storage account for product images:\n\n- Name `stshopimg01`, resource group `rg-shop-prod`, region **West Europe**, kind **general-purpose v2**.\n- Images must stay available, with synchronous replication, if one availability zone in West Europe fails.\n- For legal reasons, **no copy of the data may leave the West Europe region**.\n- Anonymous blob access must be disabled.\n\nChoose the redundancy option that meets all of these requirements.",
+      "checks": [
+        { "resource": "storageAccount", "label": "stshopimg01 exists in West Europe as StorageV2", "where": { "name": "stshopimg01", "location": "westeurope", "props.kind": "StorageV2" } },
+        { "resource": "storageAccount", "label": "Redundancy is zone-redundant and stays in-region (Standard_ZRS)", "where": { "name": "stshopimg01", "props.sku": "Standard_ZRS" } },
+        { "resource": "storageAccount", "label": "Anonymous blob access is disabled", "where": { "name": "stshopimg01", "props.allowBlobPublicAccess": false } }
+      ],
+      "solution": "**Why:** **ZRS** writes every request synchronously to three availability zones in the region, so a zone failure causes no data loss or downtime. **LRS** keeps all three copies in one datacenter, so it does not survive a zone outage. **GRS, RA-GRS, GZRS and RA-GZRS** all copy data asynchronously to the paired region (North Europe), which breaks the data-residency rule. Standard_ZRS is the only option that meets both requirements for a general-purpose v2 account.\n\n**Portal:** *Storage accounts* → **Create**. Select `rg-shop-prod`, name `stshopimg01`, region *West Europe*, performance *Standard* and redundancy *Zone-redundant storage (ZRS)*. On the *Advanced* tab, clear *Allow enabling anonymous access on individual containers*.\n\n**Azure CLI:**\n```bash\naz storage account create -g rg-shop-prod -n stshopimg01 -l westeurope --sku Standard_ZRS --kind StorageV2 --allow-blob-public-access false\n```",
+      "cli": [
+        "az storage account create -g rg-shop-prod -n stshopimg01 -l westeurope --sku Standard_ZRS --kind StorageV2 --allow-blob-public-access false"
+      ]
+    },
+    {
+      "id": "t2",
+      "title": "Build a zone-redundant load balancer front end",
+      "text": "The web tier will sit behind a public layer-4 load balancer. The load balancer's front end must keep working if any single zone fails.\n\n- Public IP `pip-shop-web` and load balancer `lb-shop-web` in `rg-shop-prod`, **West Europe**. Use a SKU that is still supported and supports availability zones.\n- Backend pool `bepool-web`.\n- An **HTTP** health probe on port **80** with path **/health**.\n- A load-balancing rule for TCP port **80** to backend port **80** that uses the pool and the probe.",
+      "body": "The web tier will sit behind a public layer-4 load balancer. The load balancer's front end must keep working if any single zone fails.\n\n- Public IP `pip-shop-web` and load balancer `lb-shop-web` in `rg-shop-prod`, **West Europe**. Use a SKU that is still supported and supports availability zones.\n- Backend pool `bepool-web`.\n- An **HTTP** health probe on port **80** with path **/health**.\n- A load-balancing rule for TCP port **80** to backend port **80** that uses the pool and the probe.",
+      "checks": [
+        { "resource": "publicIp", "label": "pip-shop-web is a zone-redundant Standard public IP", "where": { "name": "pip-shop-web", "props.sku": "Standard", "props.zones": "Zone-redundant" } },
+        { "resource": "loadBalancer", "label": "lb-shop-web is a public Standard load balancer using pip-shop-web", "where": { "name": "lb-shop-web", "props.sku": "Standard", "props.type": "Public", "props.frontendPublicIp": "pip-shop-web" } },
+        { "resource": "loadBalancer", "label": "Backend pool bepool-web exists", "where": { "name": "lb-shop-web", "props.backendPools": { "$some": { "name": "bepool-web" } } } },
+        { "resource": "loadBalancer", "label": "HTTP health probe on port 80 path /health", "where": { "name": "lb-shop-web", "props.probes": { "$some": { "protocol": "HTTP", "port": 80, "path": "/health" } } } },
+        { "resource": "loadBalancer", "label": "Rule TCP 80 → 80 uses bepool-web and a probe", "where": { "name": "lb-shop-web", "props.rules": { "$some": { "protocol": "TCP", "frontendPort": 80, "backendPort": 80, "backendPool": "bepool-web", "probe": { "$exists": true } } } } }
+      ],
+      "solution": "**Why:** The Basic load balancer and Basic public IP SKUs were retired on 30 September 2025. Only the **Standard** SKU supports availability zones. A **zone-redundant** front-end IP is served from all zones at once, so it survives the loss of any single zone. A zonal IP pinned to zone 1 would fail with that zone. An HTTP probe on `/health` removes unhealthy instances at the application level, which a plain TCP probe cannot do. Standard load balancers are secure by default, so inbound traffic must also be allowed by an NSG.\n\n**Portal:** *Public IP addresses* → **Create**. Select SKU *Standard* and availability zone *Zone-redundant*. Then *Load balancers* → **Create**. Select SKU *Standard*, type *Public* and front-end IP `pip-shop-web`. Add the backend pool `bepool-web`, the health probe (HTTP, 80, `/health`) and the load-balancing rule (TCP 80 → 80).\n\n**Azure CLI:**\n```bash\naz network public-ip create -g rg-shop-prod -n pip-shop-web -l westeurope --sku Standard --zone 1 2 3\naz network lb create -g rg-shop-prod -n lb-shop-web -l westeurope --sku Standard --public-ip-address pip-shop-web --frontend-ip-name fe-web --backend-pool-name bepool-web\naz network lb probe create -g rg-shop-prod --lb-name lb-shop-web -n probe-health --protocol Http --port 80 --path /health\naz network lb rule create -g rg-shop-prod --lb-name lb-shop-web -n rule-http --protocol Tcp --frontend-port 80 --backend-port 80 --frontend-ip-name fe-web --backend-pool-name bepool-web --probe-name probe-health\n```",
+      "cli": [
+        "az network public-ip create -g rg-shop-prod -n pip-shop-web -l westeurope --sku Standard --zone 1 2 3",
+        "az network lb create -g rg-shop-prod -n lb-shop-web -l westeurope --sku Standard --public-ip-address pip-shop-web --frontend-ip-name fe-web --backend-pool-name bepool-web",
+        "az network lb probe create -g rg-shop-prod --lb-name lb-shop-web -n probe-health --protocol Http --port 80 --path /health",
+        "az network lb rule create -g rg-shop-prod --lb-name lb-shop-web -n rule-http --protocol Tcp --frontend-port 80 --backend-port 80 --frontend-ip-name fe-web --backend-pool-name bepool-web --probe-name probe-health"
+      ]
+    },
+    {
+      "id": "t3",
+      "title": "Spread the web tier across zones with autoscale",
+      "text": "Deploy the web tier as `vmss-shop-web` in `rg-shop-prod`, **West Europe**:\n\n- Place it in `vnet-shop-weu` / `snet-web`, behind `lb-shop-web`.\n- It must keep serving traffic if **any one** of the region's three availability zones fails, so spread instances across **all three** zones.\n- It must never run fewer than **2** instances and must be able to scale out automatically to at least **10** instances based on CPU.",
+      "body": "Deploy the web tier as `vmss-shop-web` in `rg-shop-prod`, **West Europe**:\n\n- Place it in `vnet-shop-weu` / `snet-web`, behind `lb-shop-web`.\n- It must keep serving traffic if **any one** of the region's three availability zones fails, so spread instances across **all three** zones.\n- It must never run fewer than **2** instances and must be able to scale out automatically to at least **10** instances based on CPU.",
+      "checks": [
+        { "resource": "vmss", "label": "vmss-shop-web spans zones 1, 2 and 3", "where": { "name": "vmss-shop-web", "props.zones": { "$sameSet": ["1", "2", "3"] } } },
+        { "resource": "vmss", "label": "Scale set is in vnet-shop-weu/snet-web behind lb-shop-web", "where": { "name": "vmss-shop-web", "props.vnet": "vnet-shop-weu", "props.subnet": "snet-web", "props.loadBalancer": "lb-shop-web" } },
+        { "resource": "vmss", "label": "Autoscale: minimum 2 or more, maximum 10 or more", "where": { "name": "vmss-shop-web", "props.scalingPolicy": "Autoscaling", "props.minInstances": { "$gte": 2 }, "props.maxInstances": { "$gte": 10 } } }
+      ],
+      "solution": "**Why:** A scale set spread across zones 1, 2 and 3 keeps at least two thirds of its capacity if a zone fails. An availability set only protects against rack and host failures inside one datacenter. Use **Flexible** orchestration for new scale sets. Putting the instances in the Standard load balancer's backend pool means healthy instances in the surviving zones receive all traffic. With autoscale between a minimum of 2 and a maximum of 10, at least two instances always run, and the set grows with CPU load. Because `snet-web` is a private subnet, give the instances explicit outbound access, for example with a load balancer outbound rule or a NAT gateway.\n\n**Portal:** *Virtual machine scale sets* → **Create**. Select availability zones *1, 2, 3*, orchestration *Flexible*, and on the *Networking* tab `vnet-shop-weu` / `snet-web`, then *Use a load balancer* → `lb-shop-web` / `bepool-web`. On the *Scaling* tab, choose *Autoscaling* with minimum 2, maximum 10 and the CPU rules.\n\n**Azure CLI:**\n```bash\naz vmss create -g rg-shop-prod -n vmss-shop-web -l westeurope --orchestration-mode Flexible --image Ubuntu2404 --vm-sku Standard_D2s_v5 --instance-count 3 --zones 1 2 3 --vnet-name vnet-shop-weu --subnet snet-web --lb lb-shop-web --backend-pool-name bepool-web --admin-username azureuser --generate-ssh-keys\naz monitor autoscale create -g rg-shop-prod --resource vmss-shop-web --resource-type Microsoft.Compute/virtualMachineScaleSets --name as-shop-web --min-count 2 --max-count 10 --count 3\n# in real Azure, add the CPU rules:\n# az monitor autoscale rule create -g rg-shop-prod --autoscale-name as-shop-web --condition \"Percentage CPU > 70 avg 5m\" --scale out 2\n# az monitor autoscale rule create -g rg-shop-prod --autoscale-name as-shop-web --condition \"Percentage CPU < 30 avg 10m\" --scale in 1\n```",
+      "cli": [
+        "az vmss create -g rg-shop-prod -n vmss-shop-web -l westeurope --orchestration-mode Flexible --image Ubuntu2404 --vm-sku Standard_D2s_v5 --instance-count 3 --zones 1 2 3 --vnet-name vnet-shop-weu --subnet snet-web --lb lb-shop-web --backend-pool-name bepool-web --admin-username azureuser --generate-ssh-keys",
+        "az monitor autoscale create -g rg-shop-prod --resource vmss-shop-web --resource-type Microsoft.Compute/virtualMachineScaleSets --name as-shop-web --min-count 2 --max-count 10 --count 3"
+      ]
+    },
+    {
+      "id": "t4",
+      "title": "Create a Recovery Services vault for regional recovery",
+      "text": "Create the vault that will back up `vm-erp01`:\n\n- Name `rsv-shop-weu`, resource group `rg-shop-prod`. Choose the region the vault must be in to protect this VM.\n- If West Europe becomes unavailable, the operations team must be able to **restore the VM in the paired region on its own initiative**, without waiting for Microsoft to declare a regional disaster.\n- Soft delete must stay enabled.",
+      "body": "Create the vault that will back up `vm-erp01`:\n\n- Name `rsv-shop-weu`, resource group `rg-shop-prod`. Choose the region the vault must be in to protect this VM.\n- If West Europe becomes unavailable, the operations team must be able to **restore the VM in the paired region on its own initiative**, without waiting for Microsoft to declare a regional disaster.\n- Soft delete must stay enabled.",
+      "checks": [
+        { "resource": "recoveryVault", "label": "rsv-shop-weu is in West Europe (same region as the VM)", "where": { "name": "rsv-shop-weu", "location": "westeurope" } },
+        { "resource": "recoveryVault", "label": "Geo-redundant backup storage with Cross Region Restore", "where": { "name": "rsv-shop-weu", "props.storageRedundancy": "GeoRedundant", "props.crossRegionRestore": true } },
+        { "resource": "recoveryVault", "label": "Soft delete is not disabled", "where": { "name": "rsv-shop-weu", "props.softDelete": { "$ne": "Disabled" } } }
+      ],
+      "solution": "**Why:** Azure Backup for VMs requires the vault to be in the **same region** as the VMs. **GeoRedundant** backup storage replicates backup data to the paired region (North Europe). **Cross Region Restore** lets you restore from that secondary copy whenever you choose. Without it, the secondary copy is only usable after Microsoft declares a regional disaster. Set the storage redundancy **before** protecting any item, because it cannot be changed afterwards.\n\n**Portal:** *Recovery Services vaults* → **Create** → `rg-shop-prod`, `rsv-shop-weu`, *West Europe*. Then *Properties* → *Backup configuration* → *Geo-redundant*, and set *Cross Region Restore* to *Enable*.\n\n**Azure CLI:**\n```bash\naz backup vault create -g rg-shop-prod -n rsv-shop-weu -l westeurope\naz backup vault backup-properties set -g rg-shop-prod -n rsv-shop-weu --backup-storage-redundancy GeoRedundant --cross-region-restore-flag true\n```",
+      "cli": [
+        "az backup vault create -g rg-shop-prod -n rsv-shop-weu -l westeurope",
+        "az backup vault backup-properties set -g rg-shop-prod -n rsv-shop-weu --backup-storage-redundancy GeoRedundant --cross-region-restore-flag true"
+      ]
+    },
+    {
+      "id": "t5",
+      "title": "Meet the ERP RPO and retention with a backup policy",
+      "text": "In `rsv-shop-weu`, create the backup policy `pol-erp-4h` for Azure virtual machines and use it to protect `vm-erp01`:\n\n- **RPO of 4 hours or less** (at most 4 hours of data may be lost).\n- Keep a restore point for every day for **30 days**, and one per month for **12 months**.\n- `vm-erp01` is a **Trusted launch** VM.",
+      "body": "In `rsv-shop-weu`, create the backup policy `pol-erp-4h` for Azure virtual machines and use it to protect `vm-erp01`:\n\n- **RPO of 4 hours or less** (at most 4 hours of data may be lost).\n- Keep a restore point for every day for **30 days**, and one per month for **12 months**.\n- `vm-erp01` is a **Trusted launch** VM.",
+      "checks": [
+        { "resource": "recoveryVault", "label": "pol-erp-4h is an Enhanced VM policy that runs hourly every 4 hours", "where": { "name": "rsv-shop-weu", "props.policies": { "$some": { "name": "pol-erp-4h", "workload": "Azure Virtual Machine", "policySubType": "Enhanced", "frequency": "Hourly", "hourlyInterval": "4" } } } },
+        { "resource": "recoveryVault", "label": "pol-erp-4h keeps daily points for at least 30 days and monthly points for at least 12 months", "where": { "name": "rsv-shop-weu", "props.policies": { "$some": { "name": "pol-erp-4h", "dailyRetentionDays": { "$gte": 30 }, "monthlyRetentionMonths": { "$gte": 12 } } } } },
+        { "resource": "recoveryVault", "label": "vm-erp01 is protected with pol-erp-4h", "where": { "name": "rsv-shop-weu", "props.protectedItems": { "$some": { "name": "vm-erp01", "policy": "pol-erp-4h" } } } }
+      ],
+      "solution": "**Why:** A Standard VM policy can back up only once a day, which gives an RPO of up to 24 hours. An **Enhanced** policy supports **hourly** schedules with intervals of 4, 6, 8 or 12 hours. A 4-hour interval meets an RPO of 4 hours or less. Enhanced policies are also required for Trusted launch VMs. The retention settings keep 30 daily and 12 monthly restore points. Recent points are kept as instant-restore snapshots for fast recovery.\n\n**Portal:** `rsv-shop-weu` → *Backup policies* → **Add** → *Azure Virtual Machine* → *Enhanced*. Set the schedule to *Hourly*, every *4 hours*. Keep daily backups for 30 days and turn on monthly retention for 12 months. Then *Backup* → *Azure Virtual Machine* → select `vm-erp01` with `pol-erp-4h`.\n\n**Azure CLI:**\n```bash\naz backup policy create -g rg-shop-prod -v rsv-shop-weu -n pol-erp-4h --backup-management-type AzureIaasVM --workload-type VM --policy '<policy JSON>'\naz backup protection enable-for-vm -g rg-shop-prod -v rsv-shop-weu --vm vm-erp01 --policy-name pol-erp-4h\n```\nThe policy JSON (normally exported with `az backup policy get-default-for-vm` and then edited) sets `policyType` to `V2`, `scheduleRunFrequency` to `Hourly` with `hourlySchedule.interval` 4, daily retention 30 days and monthly retention 12 months. The complete command is in the task's CLI list.",
+      "cli": [
+        "az backup policy create -g rg-shop-prod -v rsv-shop-weu -n pol-erp-4h --backup-management-type AzureIaasVM --workload-type VM --policy '{\"properties\":{\"backupManagementType\":\"AzureIaasVM\",\"policyType\":\"V2\",\"schedulePolicy\":{\"schedulePolicyType\":\"SimpleSchedulePolicyV2\",\"scheduleRunFrequency\":\"Hourly\",\"hourlySchedule\":{\"interval\":4,\"scheduleWindowStartTime\":\"2026-12-07T06:00:00Z\",\"scheduleWindowDuration\":16}},\"instantRpRetentionRangeInDays\":7,\"retentionPolicy\":{\"retentionPolicyType\":\"LongTermRetentionPolicy\",\"dailySchedule\":{\"retentionDuration\":{\"count\":30,\"durationType\":\"Days\"}},\"monthlySchedule\":{\"retentionDuration\":{\"count\":12,\"durationType\":\"Months\"}}}}}'",
+        "az backup protection enable-for-vm -g rg-shop-prod -v rsv-shop-weu --vm vm-erp01 --policy-name pol-erp-4h"
+      ]
+    },
+    {
+      "id": "t6",
+      "title": "Deploy a zone-redundant orders database",
+      "text": "Create the database `sqldb-orders` on `sql-shop-weu` (resource group `rg-shop-prod`):\n\n- The database must stay online if an availability zone in West Europe fails.\n- The workload is steady, so use **provisioned** compute that never auto-pauses. Serverless is not allowed.\n- Backups must remain available during **both** a zone outage in West Europe **and** a full regional outage.",
+      "body": "Create the database `sqldb-orders` on `sql-shop-weu` (resource group `rg-shop-prod`):\n\n- The database must stay online if an availability zone in West Europe fails.\n- The workload is steady, so use **provisioned** compute that never auto-pauses. Serverless is not allowed.\n- Backups must remain available during **both** a zone outage in West Europe **and** a full regional outage.",
+      "checks": [
+        { "resource": "sqlDatabase", "label": "sqldb-orders exists on sql-shop-weu", "where": { "name": "sqldb-orders", "props.server": "sql-shop-weu" } },
+        { "resource": "sqlDatabase", "label": "Zone redundancy is enabled", "where": { "name": "sqldb-orders", "props.zoneRedundant": true } },
+        { "resource": "sqlDatabase", "label": "Provisioned compute (not serverless, not Basic/Standard DTU)", "where": { "name": "sqldb-orders", "props.sku": { "$nin": ["GP_S_Gen5_1 (serverless)", "GP_S_Gen5_2 (serverless)", "HS_S_Gen5_2 (Hyperscale serverless)", "Basic", "S0", "S1", "S3"] } } },
+        { "resource": "sqlDatabase", "label": "Backup storage redundancy is geo-zone-redundant", "where": { "name": "sqldb-orders", "props.backupRedundancy": "Geo-zone-redundant" } }
+      ],
+      "solution": "**Why:** Zone redundancy is supported in the vCore **General Purpose**, **Business Critical** and **Hyperscale** tiers and in the DTU Premium tier, but not in Basic or Standard. A provisioned General Purpose database, such as GP_Gen5_2, meets the requirement and never auto-pauses. **Geo-zone-redundant** backup storage (RA-GZRS) keeps backups in three zones of the primary region and replicates them to the paired region, so backups survive both kinds of outage. Geo-redundant (RA-GRS) storage is locally redundant in the primary region, so a zone outage could make its primary copy unavailable.\n\n**Portal:** `sql-shop-weu` → **Create database** → `sqldb-orders`. Under *Configure database*, choose *General Purpose*, *Provisioned*, and *Would you like to make this database zone redundant?* → *Yes*. Set *Backup storage redundancy* to *Geo-zone-redundant backup storage*.\n\n**Azure CLI:**\n```bash\naz sql db create -g rg-shop-prod -s sql-shop-weu -n sqldb-orders --service-objective GP_Gen5_2 --zone-redundant true --backup-storage-redundancy GeoZone\n```",
+      "cli": [
+        "az sql db create -g rg-shop-prod -s sql-shop-weu -n sqldb-orders --service-objective GP_Gen5_2 --zone-redundant true --backup-storage-redundancy GeoZone"
+      ]
+    },
+    {
+      "id": "t7",
+      "title": "Fail over the database to the paired region",
+      "text": "If West Europe fails, the shop must keep taking orders in **North Europe**, and the application connection string must not change.\n\n- Create the failover group `fog-fabrikam-shop` on `sql-shop-weu`. Its secondary is the existing server in the **paired region**.\n- It must contain `sqldb-orders`.\n- Failover must happen **automatically** (Microsoft-managed) after a grace period of **1 hour**.",
+      "body": "If West Europe fails, the shop must keep taking orders in **North Europe**, and the application connection string must not change.\n\n- Create the failover group `fog-fabrikam-shop` on `sql-shop-weu`. Its secondary is the existing server in the **paired region**.\n- It must contain `sqldb-orders`.\n- Failover must happen **automatically** (Microsoft-managed) after a grace period of **1 hour**.",
+      "checks": [
+        { "resource": "sqlServer", "label": "Failover group on sql-shop-weu with secondary sql-shop-neu (North Europe)", "where": { "name": "sql-shop-weu", "props.failoverGroups": { "$some": { "partnerServer": "sql-shop-neu" } } } },
+        { "resource": "sqlServer", "label": "The failover group contains sqldb-orders", "where": { "name": "sql-shop-weu", "props.failoverGroups": { "$some": { "partnerServer": "sql-shop-neu", "databases": { "$contains": "sqldb-orders" } } } } },
+        { "resource": "sqlServer", "label": "Automatic failover policy with a 1-hour grace period", "where": { "name": "sql-shop-weu", "props.failoverGroups": { "$some": { "partnerServer": "sql-shop-neu", "failoverPolicy": "Automatic", "gracePeriodHours": 1 } } } }
+      ],
+      "solution": "**Why:** A **failover group** builds on active geo-replication. It adds read-write and read-only **listener endpoints** (`<fog>.database.windows.net` and `<fog>.secondary.database.windows.net`) that move with the primary, so the connection string never changes after a failover. Putting the secondary in the **paired region** (North Europe) gives you sequential platform updates and prioritized recovery. The **Automatic** (Microsoft-managed) policy fails over after the grace period if the primary region is unavailable, which avoids flapping on brief outages. Geo-replication is asynchronous, so plan for a few seconds of RPO.\n\n**Portal:** `sql-shop-weu` → *Failover groups* → **Add group**. Enter name `fog-fabrikam-shop` and secondary server `sql-shop-neu`. Set *Read/write failover policy* to *Automatic* with a grace period of 1 hour, and add database `sqldb-orders`.\n\n**Azure CLI:**\n```bash\naz sql failover-group create -g rg-shop-prod -s sql-shop-weu -n fog-fabrikam-shop --partner-server sql-shop-neu --partner-resource-group rg-shop-dr --add-db sqldb-orders --failover-policy Automatic --grace-period 1\n```",
+      "cli": [
+        "az sql failover-group create -g rg-shop-prod -s sql-shop-weu -n fog-fabrikam-shop --partner-server sql-shop-neu --partner-resource-group rg-shop-dr --add-db sqldb-orders --failover-policy Automatic --grace-period 1"
+      ]
+    }
+  ]
+}

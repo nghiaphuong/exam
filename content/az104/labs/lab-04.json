@@ -1,0 +1,133 @@
+{
+  "id": "az104-lab-04",
+  "cert": "az104",
+  "title": "Lab 4: Monitor and protect the ERP server (Azure Monitor, alerts, backup and budgets)",
+  "level": "Advanced",
+  "durationMin": 55,
+  "tenant": "contoso.onmicrosoft.com",
+  "subscriptionName": "Contoso Production",
+  "description": "The ERP application of Contoso runs on the Linux virtual machine **vm-erp01** in the resource group **rg-erp-prod** (West Europe). The VM was deployed with the default security type, **Trusted launch**.\n\nYou must set up monitoring with the Azure Monitor Agent, alerting, backup and cost control. Complete the tasks in order.\n\n**Existing environment**\n\n| Item | Details |\n|---|---|\n| Resource group | rg-erp-prod (West Europe) |\n| vnet-erp | 10.40.0.0/16, subnet snet-app 10.40.1.0/24 |\n| vm-erp01 | Ubuntu Server 22.04 LTS, Standard_D4s_v5, zone 1, Trusted launch, private IP 10.40.1.4 |\n| Operations team mailbox | erp-ops@contoso.com |\n\n> The legacy Log Analytics agent (MMA/OMS) was retired in August 2024. Use the **Azure Monitor Agent (AMA)**.\n\nCreate every resource in **rg-erp-prod** and in **West Europe** unless a task says otherwise.",
+  "initialState": {
+    "resourceGroups": [
+      { "name": "rg-erp-prod", "location": "westeurope", "tags": { "Workload": "ERP" } }
+    ],
+    "resources": [
+      { "type": "vnet", "name": "vnet-erp", "resourceGroup": "rg-erp-prod", "location": "westeurope", "props": { "addressSpace": ["10.40.0.0/16"], "subnets": [ { "name": "snet-app", "prefix": "10.40.1.0/24", "privateSubnet": false } ] } },
+      { "type": "vm", "name": "vm-erp01", "resourceGroup": "rg-erp-prod", "location": "westeurope", "props": { "availabilityOption": "Availability zone", "zone": "1", "image": "Ubuntu Server 22.04 LTS", "size": "Standard_D4s_v5", "vnet": "vnet-erp", "subnet": "snet-app", "nicNsg": "None", "nic": "vm-erp01-nic", "privateIp": "10.40.1.4" } }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "t1",
+      "title": "Create a Log Analytics workspace",
+      "text": "You need to create a Log Analytics workspace named **law-erp-prod** in **West Europe**. Collected data must be retained for at least **90 days** in the interactive (analytics) retention.",
+      "checks": [
+        { "label": "law-erp-prod exists in West Europe", "resource": "logAnalytics", "where": { "name": "law-erp-prod", "location": "westeurope" } },
+        { "label": "Retention is at least 90 days", "resource": "logAnalytics", "where": { "name": "law-erp-prod", "props.retentionDays": { "$gte": 90 } } }
+      ],
+      "solution": "**Portal**\n1. **Log Analytics workspaces** > **+ Create**: resource group **rg-erp-prod**, name `law-erp-prod`, region **West Europe** > **Review + create** > **Create**.\n2. **law-erp-prod** > **Settings** > **Usage and estimated costs** > **Data Retention**: set **90** days > **OK**.\n\nThe default retention is 30 days (included in the price for most tables); longer retention is billed per GB per month.\n\n**Azure CLI**\n\n```bash\naz monitor log-analytics workspace create --resource-group rg-erp-prod \\\n  --workspace-name law-erp-prod --location westeurope --retention-time 90\n```",
+      "cli": [
+        "az monitor log-analytics workspace create --resource-group rg-erp-prod --workspace-name law-erp-prod --location westeurope --retention-time 90"
+      ]
+    },
+    {
+      "id": "t2",
+      "title": "Install the Azure Monitor Agent",
+      "text": "You need to prepare **vm-erp01** for data collection by Azure Monitor:\n\n1. Enable a **system-assigned managed identity** on vm-erp01 (the agent uses it to authenticate).\n2. Install the **Azure Monitor Agent** extension for Linux on vm-erp01.\n\nDo not install the legacy Log Analytics (MMA/OMS) agent.",
+      "checks": [
+        { "label": "vm-erp01 has a system-assigned managed identity", "resource": "vm", "where": { "name": "vm-erp01", "props.systemAssignedIdentity": true } },
+        { "label": "AzureMonitorLinuxAgent extension is installed", "resource": "vm", "where": { "name": "vm-erp01", "props.extensions": { "$some": { "name": "AzureMonitorLinuxAgent" } } } }
+      ],
+      "solution": "**Portal**\n1. **vm-erp01** > **Security** > **Identity** > **System assigned**: Status **On** > **Save**.\n2. **vm-erp01** > **Settings** > **Extensions + applications** > **+ Add** > **Azure Monitor Agent for Linux** > **Next** > **Review + create**.\n\nIn practice the agent is usually installed automatically when you create a **data collection rule (DCR)** in **Monitor** > **Data Collection Rules** and add the VM as a resource; the DCR defines what is collected (for example performance counters or Syslog) and sends it to **law-erp-prod**.\n\n**Azure CLI**\n\n```bash\naz vm identity assign --resource-group rg-erp-prod --name vm-erp01\n\naz vm extension set --resource-group rg-erp-prod --vm-name vm-erp01 \\\n  --name AzureMonitorLinuxAgent --publisher Microsoft.Azure.Monitor --enable-auto-upgrade true\n```",
+      "cli": [
+        "az vm identity assign --resource-group rg-erp-prod --name vm-erp01",
+        "az vm extension set --resource-group rg-erp-prod --vm-name vm-erp01 --name AzureMonitorLinuxAgent --publisher Microsoft.Azure.Monitor --enable-auto-upgrade true"
+      ]
+    },
+    {
+      "id": "t3",
+      "title": "Create an action group",
+      "text": "You need to create an action group that notifies the ERP operations team:\n\n- Name: **ag-erp-ops**\n- Display (short) name: **erpops**\n- Notification: **email** to **erp-ops@contoso.com**",
+      "checks": [
+        { "label": "Action group ag-erp-ops exists with short name erpops", "resource": "actionGroup", "where": { "name": "ag-erp-ops", "props.shortName": "erpops" } },
+        { "label": "Email notification to erp-ops@contoso.com", "resource": "actionGroup", "where": { "name": "ag-erp-ops", "props.receivers": { "$some": { "type": "Email", "value": "erp-ops@contoso.com" } } } }
+      ],
+      "solution": "**Portal**\n1. **Monitor** > **Alerts** > **Action groups** > **+ Create**: resource group **rg-erp-prod**, region **Global**, action group name `ag-erp-ops`, display name `erpops` (max 12 characters).\n2. **Notifications** tab: type **Email/SMS message/Push/Voice**, name `ErpOps`, select **Email** and enter `erp-ops@contoso.com` > **OK**.\n3. **Review + create** > **Create**.\n\n**Azure CLI**\n\n```bash\naz monitor action-group create --resource-group rg-erp-prod --name ag-erp-ops \\\n  --short-name erpops --action email ErpOps erp-ops@contoso.com\n```",
+      "cli": [
+        "az monitor action-group create --resource-group rg-erp-prod --name ag-erp-ops --short-name erpops --action email ErpOps erp-ops@contoso.com"
+      ]
+    },
+    {
+      "id": "t4",
+      "title": "Alert on high CPU",
+      "text": "The operations team must be notified when vm-erp01 is overloaded.\n\nYou need to create a metric alert rule:\n\n- Name: **alert-erp01-cpu**, scope: **vm-erp01**\n- Condition: **average Percentage CPU greater than 85**\n- Evaluate **every 1 minute** over a **5-minute** lookback period\n- Severity: **2 - Warning**\n- Action: **ag-erp-ops**",
+      "checks": [
+        { "label": "alert-erp01-cpu targets vm-erp01", "resource": "metricAlert", "where": { "name": "alert-erp01-cpu", "props.targetType": "vm", "props.target": "vm-erp01" } },
+        { "label": "Condition: Average Percentage CPU greater than 85", "resource": "metricAlert", "where": { "name": "alert-erp01-cpu", "props.signal": "Percentage CPU", "props.aggregation": "Average", "props.operator": "Greater than", "props.threshold": 85 } },
+        { "label": "Evaluated every 1 minute over 5 minutes", "resource": "metricAlert", "where": { "name": "alert-erp01-cpu", "props.window": "1 minute / 5 minutes" } },
+        { "label": "Severity 2 and action group ag-erp-ops", "resource": "metricAlert", "where": { "name": "alert-erp01-cpu", "props.severity": "2 - Warning", "props.actionGroup": "ag-erp-ops" } },
+        { "label": "The rule is enabled", "resource": "metricAlert", "where": { "name": "alert-erp01-cpu", "props.enabled": true } }
+      ],
+      "solution": "**Portal**\n1. **vm-erp01** > **Monitoring** > **Alerts** > **+ Create** > **Alert rule** (the scope is set to the VM).\n2. **Condition**: signal **Percentage CPU**, threshold type **Static**, aggregation **Average**, operator **Greater than**, threshold `85`, check every **1 minute**, lookback period **5 minutes**.\n3. **Actions**: **Select action groups** > **ag-erp-ops**.\n4. **Details**: severity **2 - Warning**, name `alert-erp01-cpu`, keep **Enable upon creation** > **Review + create** > **Create**.\n\nPlatform metrics such as Percentage CPU are collected from the host and do not need the agent.\n\n**Azure CLI**\n\n```bash\naz monitor metrics alert create --resource-group rg-erp-prod --name alert-erp01-cpu \\\n  --scopes $(az vm show -g rg-erp-prod -n vm-erp01 --query id -o tsv) \\\n  --condition \"avg Percentage CPU > 85\" --window-size 5m --evaluation-frequency 1m \\\n  --severity 2 --action ag-erp-ops\n```\n\nThe simulated Cloud Shell does not run `$( … )`; paste the VM resource ID shown by `az vm show` instead.",
+      "cli": [
+        "az monitor metrics alert create --resource-group rg-erp-prod --name alert-erp01-cpu --scopes /subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-erp-prod/providers/Microsoft.Compute/virtualMachines/vm-erp01 --condition \"avg Percentage CPU > 85\" --window-size 5m --evaluation-frequency 1m --severity 2 --action ag-erp-ops"
+      ]
+    },
+    {
+      "id": "t5",
+      "title": "Create a Recovery Services vault",
+      "text": "Backups of vm-erp01 must survive a regional outage, and administrators must be able to **restore the VM in the paired region** (North Europe) at any time, without waiting for Microsoft to declare a disaster.\n\nYou need to create a Recovery Services vault named **rsv-erp-prod** in **West Europe** and configure its storage settings accordingly.",
+      "checks": [
+        { "label": "rsv-erp-prod exists in West Europe", "resource": "recoveryVault", "where": { "name": "rsv-erp-prod", "location": "westeurope" } },
+        { "label": "Backup storage redundancy is GeoRedundant", "resource": "recoveryVault", "where": { "name": "rsv-erp-prod", "props.storageRedundancy": "GeoRedundant" } },
+        { "label": "Cross Region Restore is enabled", "resource": "recoveryVault", "where": { "name": "rsv-erp-prod", "props.crossRegionRestore": true } }
+      ],
+      "solution": "**Portal**\n1. **Recovery Services vaults** > **+ Create**: resource group **rg-erp-prod**, name `rsv-erp-prod`, region **West Europe** (same region as the VM) > **Create**.\n2. **rsv-erp-prod** > **Settings** > **Properties** > **Backup Configuration** > **Update**: storage replication type **Geo-redundant**, **Cross Region Restore** = **Enable** > **Save**.\n\nConfigure redundancy **before** you protect the first item; it cannot be changed afterwards. Cross Region Restore requires GRS and lets you restore in the paired region on demand.\n\n**Azure CLI**\n\n```bash\naz backup vault create --resource-group rg-erp-prod --name rsv-erp-prod --location westeurope\n\naz backup vault backup-properties set --resource-group rg-erp-prod --name rsv-erp-prod \\\n  --backup-storage-redundancy GeoRedundant --cross-region-restore-flag true\n```",
+      "cli": [
+        "az backup vault create --resource-group rg-erp-prod --name rsv-erp-prod --location westeurope",
+        "az backup vault backup-properties set --resource-group rg-erp-prod --name rsv-erp-prod --backup-storage-redundancy GeoRedundant --cross-region-restore-flag true"
+      ]
+    },
+    {
+      "id": "t6",
+      "title": "Create a VM backup policy",
+      "text": "You need to create a backup policy named **pol-erp-daily** in rsv-erp-prod for **Azure virtual machines** that meets the following requirements:\n\n- One backup **every day**\n- Daily recovery points are retained for **30 days**\n- One weekly recovery point (Sunday) is retained for **12 weeks**\n- The policy must be usable to protect **vm-erp01**",
+      "checks": [
+        { "label": "pol-erp-daily is an Azure Virtual Machine policy in rsv-erp-prod", "resource": "recoveryVault", "where": { "name": "rsv-erp-prod", "props.policies": { "$some": { "name": "pol-erp-daily", "workload": "Azure Virtual Machine" } } } },
+        { "label": "Daily backups, daily retention of at least 30 days", "resource": "recoveryVault", "where": { "name": "rsv-erp-prod", "props.policies": { "$some": { "name": "pol-erp-daily", "frequency": { "$in": ["Daily", "Hourly"] }, "dailyRetentionDays": { "$gte": 30 } } } } },
+        { "label": "Weekly retention of at least 12 weeks", "resource": "recoveryVault", "where": { "name": "rsv-erp-prod", "props.policies": { "$some": { "name": "pol-erp-daily", "weeklyRetentionWeeks": { "$gte": 12 } } } } },
+        { "label": "Enhanced policy (required for Trusted launch VMs)", "resource": "recoveryVault", "where": { "name": "rsv-erp-prod", "props.policies": { "$some": { "name": "pol-erp-daily", "policySubType": "Enhanced" } } } }
+      ],
+      "solution": "vm-erp01 is a **Trusted launch** VM, and Trusted launch VMs can be protected only with an **Enhanced** policy.\n\n**Portal**\n1. **rsv-erp-prod** > **Manage** > **Backup policies** > **+ Add** > **Azure Virtual Machine**.\n2. Policy sub type **Enhanced**, name `pol-erp-daily`.\n3. Backup schedule: frequency **Daily**, time e.g. 22:00 UTC. Instant restore: keep the default.\n4. Retention range: daily backup point **30** days; select **Retention of weekly backup point** on **Sunday** for **12** weeks > **Create**.\n\n**Azure CLI**\n\nThe policy is passed as JSON (`policyType: V2` = Enhanced). In practice you start from `az backup policy get-default-for-vm --policy-sub-type Enhanced` and edit it:\n\n```bash\naz backup policy create --resource-group rg-erp-prod --vault-name rsv-erp-prod --name pol-erp-daily \\\n  --backup-management-type AzureIaasVM --workload-type VM --policy '{\n  \"properties\": {\n    \"backupManagementType\": \"AzureIaasVM\", \"policyType\": \"V2\", \"instantRpRetentionRangeInDays\": 7,\n    \"schedulePolicy\": { \"schedulePolicyType\": \"SimpleSchedulePolicyV2\", \"scheduleRunFrequency\": \"Daily\",\n      \"dailySchedule\": { \"scheduleRunTimes\": [\"2026-12-07T22:00:00Z\"] } },\n    \"retentionPolicy\": { \"retentionPolicyType\": \"LongTermRetentionPolicy\",\n      \"dailySchedule\": { \"retentionTimes\": [\"2026-12-07T22:00:00Z\"], \"retentionDuration\": { \"count\": 30, \"durationType\": \"Days\" } },\n      \"weeklySchedule\": { \"daysOfTheWeek\": [\"Sunday\"], \"retentionTimes\": [\"2026-12-07T22:00:00Z\"], \"retentionDuration\": { \"count\": 12, \"durationType\": \"Weeks\" } } },\n    \"timeZone\": \"UTC\" } }'\n```",
+      "cli": [
+        "az backup policy create --resource-group rg-erp-prod --vault-name rsv-erp-prod --name pol-erp-daily --backup-management-type AzureIaasVM --workload-type VM --policy '{\"properties\":{\"backupManagementType\":\"AzureIaasVM\",\"policyType\":\"V2\",\"instantRpRetentionRangeInDays\":7,\"schedulePolicy\":{\"schedulePolicyType\":\"SimpleSchedulePolicyV2\",\"scheduleRunFrequency\":\"Daily\",\"dailySchedule\":{\"scheduleRunTimes\":[\"2026-12-07T22:00:00Z\"]}},\"retentionPolicy\":{\"retentionPolicyType\":\"LongTermRetentionPolicy\",\"dailySchedule\":{\"retentionTimes\":[\"2026-12-07T22:00:00Z\"],\"retentionDuration\":{\"count\":30,\"durationType\":\"Days\"}},\"weeklySchedule\":{\"daysOfTheWeek\":[\"Sunday\"],\"retentionTimes\":[\"2026-12-07T22:00:00Z\"],\"retentionDuration\":{\"count\":12,\"durationType\":\"Weeks\"}}},\"timeZone\":\"UTC\"}}'"
+      ]
+    },
+    {
+      "id": "t7",
+      "title": "Protect the VM",
+      "text": "You need to enable backup for **vm-erp01** in **rsv-erp-prod** by using the **pol-erp-daily** policy.",
+      "checks": [
+        { "label": "vm-erp01 is protected by rsv-erp-prod with pol-erp-daily", "resource": "recoveryVault", "where": { "name": "rsv-erp-prod", "props.protectedItems": { "$some": { "name": "vm-erp01", "workload": "Azure Virtual Machine", "policy": "pol-erp-daily" } } } }
+      ],
+      "solution": "**Portal**\n1. **rsv-erp-prod** > **Getting started** > **Backup**: workload **Azure**, back up **Virtual machine** > **Backup**.\n2. Policy sub type **Enhanced**, backup policy **pol-erp-daily**.\n3. **Virtual machines** > **Add** > select **vm-erp01** > **OK** > **Enable backup**.\n\nAlternatively open **vm-erp01** > **Operations** > **Backup**. The vault must be in the same region as the VM, and a VM can be protected by only one vault.\n\n**Azure CLI**\n\n```bash\naz backup protection enable-for-vm --resource-group rg-erp-prod --vault-name rsv-erp-prod \\\n  --vm vm-erp01 --policy-name pol-erp-daily\n```",
+      "cli": [
+        "az backup protection enable-for-vm --resource-group rg-erp-prod --vault-name rsv-erp-prod --vm vm-erp01 --policy-name pol-erp-daily"
+      ]
+    },
+    {
+      "id": "t8",
+      "title": "Control costs with a budget",
+      "text": "You need to create a cost budget for the **rg-erp-prod** resource group:\n\n- Name: **budget-erp-monthly**\n- Amount: **500** (USD), reset **monthly**\n- When **actual** costs reach **80%** of the budget, notify the **ag-erp-ops** action group",
+      "checks": [
+        { "label": "budget-erp-monthly is scoped to rg-erp-prod", "resource": "budget", "where": { "name": "budget-erp-monthly", "props.scope": "rg-erp-prod" } },
+        { "label": "Amount 500, reset period Monthly", "resource": "budget", "where": { "name": "budget-erp-monthly", "props.amount": 500, "props.resetPeriod": "Monthly" } },
+        { "label": "Alert at 80% of actual cost to ag-erp-ops", "resource": "budget", "where": { "name": "budget-erp-monthly", "props.alertPercent": 80, "props.actionGroup": "ag-erp-ops" } }
+      ],
+      "solution": "**Portal**\n1. **Resource groups** > **rg-erp-prod** > **Cost Management** > **Budgets** > **+ Add** (scope = rg-erp-prod).\n2. Name `budget-erp-monthly`, reset period **Monthly**, amount `500` > **Next**.\n3. **Alert conditions**: type **Actual**, % of budget `80`, action group **ag-erp-ops** > **Create**.\n\nA budget only notifies; it never stops resources. Use **Forecasted** alerts to be warned before the money is spent.\n\n**Azure CLI**\n\n`az consumption budget create` cannot add notifications, so create the budget with the Cost Management REST API:\n\n```bash\naz rest --method put \\\n  --url \"https://management.azure.com/subscriptions/<subscription-id>/resourceGroups/rg-erp-prod/providers/Microsoft.Consumption/budgets/budget-erp-monthly?api-version=2023-11-01\" \\\n  --body '{\"properties\": {\"category\": \"Cost\", \"amount\": 500, \"timeGrain\": \"Monthly\",\n    \"timePeriod\": {\"startDate\": \"2026-12-01T00:00:00Z\"},\n    \"notifications\": {\"actual-80\": {\"enabled\": true, \"operator\": \"GreaterThanOrEqualTo\", \"threshold\": 80,\n      \"thresholdType\": \"Actual\", \"contactEmails\": [],\n      \"contactGroups\": [\"/subscriptions/<subscription-id>/resourceGroups/rg-erp-prod/providers/microsoft.insights/actionGroups/ag-erp-ops\"]}}}}'\n```\n\nThe lab subscription ID is shown by `az account show`.",
+      "cli": [
+        "az rest --method put --url \"https://management.azure.com/subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-erp-prod/providers/Microsoft.Consumption/budgets/budget-erp-monthly?api-version=2023-11-01\" --body '{\"properties\":{\"category\":\"Cost\",\"amount\":500,\"timeGrain\":\"Monthly\",\"timePeriod\":{\"startDate\":\"2026-12-01T00:00:00Z\"},\"notifications\":{\"actual-80\":{\"enabled\":true,\"operator\":\"GreaterThanOrEqualTo\",\"threshold\":80,\"thresholdType\":\"Actual\",\"contactEmails\":[],\"contactGroups\":[\"/subscriptions/8f3c2a10-4b7e-4d2a-9c61-5a0e7d9b1c42/resourceGroups/rg-erp-prod/providers/microsoft.insights/actionGroups/ag-erp-ops\"]}}}}'"
+      ]
+    }
+  ]
+}

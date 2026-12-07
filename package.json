@@ -1,0 +1,21 @@
+{
+  "name": "exam-sim",
+  "version": "1.0.0",
+  "description": "Microsoft certification exam simulator (PL-300, AZ-104, AZ-305): Pearson VUE-style mock exams with instant explanations, answer keys, simulated Azure portal labs, user records and admin analytics (Node.js + MySQL)",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "build": "echo \"No build step\"",
+    "check": "node scripts/check-content.js",
+    "test": "node scripts/test-scoring.js && node scripts/test-lab.js"
+  },
+  "engines": { "node": ">=22.5" },
+  "dependencies": {
+    "compression": "^1.7.5",
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.1",
+    "mysql2": "^3.11.3"
+  }
+}

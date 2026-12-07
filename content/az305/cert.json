@@ -1,0 +1,17 @@
+{
+  "id": "az305",
+  "code": "AZ-305",
+  "name": "Designing Microsoft Azure Infrastructure Solutions",
+  "track": "Azure",
+  "durationMin": 100,
+  "passingScore": 700,
+  "outlineDate": "2026-04-17",
+  "description": "Design identity, governance, monitoring, data storage, business continuity and infrastructure solutions on Azure.",
+  "order": 30,
+  "domains": [
+    { "key": "identity", "name": "Design identity, governance, and monitoring solutions", "weight": "25–30%" },
+    { "key": "data", "name": "Design data storage solutions", "weight": "20–25%" },
+    { "key": "continuity", "name": "Design business continuity solutions", "weight": "15–20%" },
+    { "key": "infra", "name": "Design infrastructure solutions", "weight": "30–35%" }
+  ]
+}
