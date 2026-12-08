@@ -596,59 +596,59 @@
           "type": "multi",
           "domain": "storage",
           "skill": "Configure and manage storage accounts",
+          "difficulty": 2,
           "select": 3,
-          "stem": "You have two general-purpose v2 storage accounts: **stsrcweu** in West Europe and **stdsteus** in East US. Neither account has a hierarchical namespace.\n\nYou plan to configure object replication so that block blobs in a container in stsrcweu are copied asynchronously to a container in stdsteus.\n\nWhich three features must be enabled before you can create the replication policy? Each correct answer presents part of the solution.\n\nNOTE: Each correct selection is worth one point.",
+          "stem": "You are creating a general-purpose v2 storage account named **stpartnerdrop**. A partner will upload files to a container named **inbound** by using a standard SFTP client and an SSH key pair. The partner has no accounts in your Microsoft Entra tenant.\n\nWhich three settings must you configure? Each correct answer presents part of the solution.",
           "options": [
             {
               "id": "A",
-              "text": "Blob versioning on stsrcweu"
+              "text": "Enable the hierarchical namespace on stpartnerdrop."
             },
             {
               "id": "B",
-              "text": "Change feed on stdsteus"
+              "text": "Enable SFTP on stpartnerdrop."
             },
             {
               "id": "C",
-              "text": "Blob versioning on stdsteus"
+              "text": "Create a local user that has the partner's SSH public key and permissions on the inbound container."
             },
             {
               "id": "D",
-              "text": "Point-in-time restore on stsrcweu"
+              "text": "Enable blob versioning on stpartnerdrop."
             },
             {
               "id": "E",
-              "text": "Change feed on stsrcweu"
+              "text": "Enable Network File System (NFS) 3.0 on stpartnerdrop."
             },
             {
               "id": "F",
-              "text": "Geo-redundant storage (GRS) on stsrcweu"
+              "text": "Enable large file shares on stpartnerdrop."
             }
           ],
           "answer": [
             "A",
-            "C",
-            "E"
+            "B",
+            "C"
           ],
           "optionNotes": {
-            "A": "Correct: blob versioning is required on the source account.",
-            "B": "Change feed is required only on the source account, where Azure Storage reads it to find changes.",
-            "C": "Correct: blob versioning is also required on the destination account.",
-            "D": "Point-in-time restore is a separate data protection feature and isn't required.",
-            "E": "Correct: object replication reads the source account's change feed to detect writes and deletes.",
-            "F": "Object replication works with any redundancy option; it is independent of GRS."
+            "A": "Correct: SFTP support for Blob Storage requires the hierarchical namespace (Data Lake Storage).",
+            "B": "Correct: SFTP is an account-level setting that you turn on explicitly. It is billed per hour while enabled.",
+            "C": "Correct: users without Entra accounts sign in as local users of the storage account, with an SSH key or a generated password, and get container-level permissions.",
+            "D": "Versioning isn't needed for SFTP. It is a data protection feature.",
+            "E": "NFS 3.0 is a different protocol and isn't needed for SFTP.",
+            "F": "Large file shares apply to Azure Files, not to SFTP access to Blob Storage."
           },
-          "explanation": "Object replication asynchronously copies block blobs (and their versions) from a source container to a destination container. The accounts can be in different regions or subscriptions. Prerequisites:\n\n- **Change feed on the source account.** Azure Storage reads the change feed periodically to find write and delete operations to replicate.\n- **Blob versioning on both source and destination.** Replication copies the current version and previous versions, and the destination assigns new version IDs.\n\nOther facts worth remembering:\n- Supported only for general-purpose v2 and premium block blob accounts, block blobs only, and **not** for accounts with a hierarchical namespace.\n- After the policy is active, the destination container is **read-only** for writes (409 Conflict) until replication is disabled.\n- A source account can replicate to at most two destination accounts.\n- Blobs in the archive tier aren't replicated.\n- The policy is created on the destination first, then applied to the source with the same policy ID.\n\nPoint-in-time restore and GRS aren't prerequisites.\n\nKey concept: object replication = change feed (source) + versioning (both).",
+          "explanation": "Azure Blob Storage has a built-in SFTP endpoint, so you don't need an SFTP server VM. To use it:\n\n1. **Hierarchical namespace** must be enabled on the account. SFTP is supported only on Data Lake Storage accounts.\n2. **Enable SFTP** on the account.\n3. Create a **local user**. A local user is an identity that exists only in the storage account. It authenticates with an **SSH key** or an Azure-generated password, and has permissions (read, write, list, delete and so on) on specific containers. You can also set a home directory.\n\nMicrosoft Entra ID can also authorize SFTP, but only for identities in your tenant, so it doesn't work for this partner.\n\nKey concept: SFTP to Blob Storage needs the hierarchical namespace, SFTP enabled, and local users.",
           "refs": [
             {
-              "title": "Object replication for block blobs",
-              "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/object-replication-overview"
+              "title": "SFTP support for Azure Blob Storage",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/secure-file-transfer-protocol-support"
             },
             {
-              "title": "Configure object replication for block blobs",
-              "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/object-replication-configure"
+              "title": "Connect to Blob Storage by using SFTP",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/secure-file-transfer-protocol-support-how-to"
             }
-          ],
-          "difficulty": 2
+          ]
         },
         {
           "id": "az104-m03-q014",

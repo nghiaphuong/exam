@@ -1273,34 +1273,34 @@
           "domain": "visualize",
           "skill": "Create reports",
           "difficulty": 2,
-          "stem": "You have a table visual that shows **Month** and the measure **[Deliveries]** for the last 12 months. You need to add two visual calculations to the visual:\n\n- **Cumulative Deliveries**: a running total of deliveries along the months shown in the visual\n- **3-Month Avg**: the average of the current month and the two previous months\n\nHow should you complete the visual calculations? To answer, select the appropriate options in the answer area.\n\n```dax\nCumulative Deliveries = [[1]] ( [Deliveries] )\n\n3-Month Avg = [[2]] ( [Deliveries], 3 )\n```\n\nNOTE: Each correct selection is worth one point.",
+          "stem": "You have a line chart that shows the measure **[Deliveries]** by **Month**. Operations managers want to compare the eight depots side by side. The chart must show **one small line chart for each depot**, with synchronized axes, in a grid of **four columns and two rows**.\n\nHow should you configure the visual? To answer, select the appropriate options in the answer area.\n\n- Add **Depot[DepotName]** to the: [[1]]\n- Set the grid to four columns and two rows in the: [[2]]",
           "blanks": [
             {
               "id": "1",
               "options": [
-                "RUNNINGSUM",
-                "TOTALYTD",
-                "SUMX",
-                "CALCULATE"
+                "Small multiples well",
+                "Legend well",
+                "Tooltips well",
+                "Drill through well"
               ],
-              "answer": "RUNNINGSUM"
+              "answer": "Small multiples well"
             },
             {
               "id": "2",
               "options": [
-                "AVERAGEX",
-                "MOVINGAVERAGE",
-                "DATESINPERIOD",
-                "PREVIOUS"
+                "Small multiples card of the Format pane",
+                "Filters pane",
+                "Selection pane",
+                "Canvas settings of the page"
               ],
-              "answer": "MOVINGAVERAGE"
+              "answer": "Small multiples card of the Format pane"
             }
           ],
-          "explanation": "**Visual calculations** are DAX calculations defined on a visual and run on the data already in the visual (the *visual matrix*), not on the whole model. Microsoft provides visual-calculation functions for common patterns:\n\n- **RUNNINGSUM(column)** adds up values along an axis of the visual (by default the rows). It produces a cumulative total across the months shown.\n- **MOVINGAVERAGE(column, windowSize)** averages the current row and the previous rows inside the window. With a window of 3, it returns the current month plus the two months before it.\n\nThe other options are model DAX patterns that don't fit here:\n\n- **TOTALYTD** restarts every year and needs a date column.\n- **SUMX**, **AVERAGEX**, and **CALCULATE** need explicit table or filter arguments.\n- **DATESINPERIOD** returns a table of dates.\n- **PREVIOUS** returns only the prior row's value.\n\nVisual calculations are simpler than model measures for these patterns, and they are stored with the visual. The fields they refer to can be hidden in the visual, and their results are included in exports, except exports of underlying data.",
+          "explanation": "**Small multiples** split one visual into a grid of smaller copies, one for each value of a category field:\n\n- Drag the field into the **Small multiples** well of the Visualizations pane. Small multiples are supported on **bar, column, line and area charts**.\n- The axes are **synchronized**, so the copies are easy to compare.\n- Change the grid size (default 2 x 2, up to 6 x 6) in the **Small multiples** card of the Format pane. If there are more values than cells, the visual scrolls.\n\nThe Legend well would draw eight lines on **one** chart, which is hard to read. The Tooltips and Drill through wells don't split the visual.\n\nKey concept: use small multiples to repeat one chart for each category value with shared axes.",
           "refs": [
             {
-              "title": "Using visual calculations in Power BI Desktop",
-              "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-visual-calculations-overview"
+              "title": "Create small multiples in Power BI",
+              "url": "https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-small-multiples"
             }
           ]
         },

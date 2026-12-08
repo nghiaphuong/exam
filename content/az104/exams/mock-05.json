@@ -1539,45 +1539,49 @@
           "domain": "monitor",
           "skill": "Monitor resources in Azure",
           "difficulty": 2,
-          "stem": "Windows VMs send the performance counter **Processor(_Total)\\% Processor Time** to a Log Analytics workspace through a data collection rule. The data is stored in the **Perf** table.\n\nYou need a query that returns, for the last 24 hours, the average CPU of each computer in **15-minute intervals**, keeps only the intervals in which the average is above 80 percent, and displays the result as a line chart over time.\n\nHow should you complete the query? To answer, select the appropriate options in the answer area.\n\n```kusto\nPerf\n| where TimeGenerated > ago(24h)\n| where ObjectName == \"Processor\" and CounterName == \"% Processor Time\" and InstanceName == \"_Total\"\n| [[1]] AvgCPU = avg(CounterValue) by Computer, [[2]]\n| where AvgCPU > 80\n| render [[3]]\n```",
+          "stem": "Windows VMs send the performance counter **LogicalDisk(*)\\% Free Space** to a Log Analytics workspace through a data collection rule. The data is stored in the **Perf** table.\n\nYou need a query that uses the **most recent** sample for each disk of each computer, returns only the disks that have **less than 10 percent** free space, and lists the disk with the least free space first.\n\nHow should you complete the query? To answer, select the appropriate options in the answer area.\n\n```kusto\nPerf\n| where TimeGenerated > ago(1h)\n| where ObjectName == \"LogicalDisk\" and CounterName == \"% Free Space\" and InstanceName != \"_Total\"\n| summarize [[1]] by Computer, InstanceName\n| where [[2]]\n| [[3]]\n```",
           "blanks": [
             {
               "id": "1",
               "options": [
-                "summarize",
-                "extend",
-                "project"
+                "arg_max(TimeGenerated, CounterValue)",
+                "avg(CounterValue)",
+                "count()"
               ],
-              "answer": "summarize"
+              "answer": "arg_max(TimeGenerated, CounterValue)"
             },
             {
               "id": "2",
               "options": [
-                "bin(TimeGenerated, 15m)",
-                "TimeGenerated",
-                "ago(15m)"
+                "CounterValue < 10",
+                "CounterValue > 10",
+                "TimeGenerated < ago(10m)"
               ],
-              "answer": "bin(TimeGenerated, 15m)"
+              "answer": "CounterValue < 10"
             },
             {
               "id": "3",
               "options": [
-                "timechart",
-                "piechart",
-                "barchart"
+                "sort by CounterValue asc",
+                "sort by CounterValue desc",
+                "render piechart"
               ],
-              "answer": "timechart"
+              "answer": "sort by CounterValue asc"
             }
           ],
-          "explanation": "**Blank 1 – summarize.** Aggregation functions such as `avg()` are used with **summarize**, which groups rows by the columns after `by`. `extend` adds a calculated column per row, and `project` selects columns. Neither aggregates.\n\n**Blank 2 – `bin(TimeGenerated, 15m)`.** `bin()` rounds each timestamp down to a 15-minute bucket, so the average is calculated per computer per interval. Grouping by raw `TimeGenerated` would create a group for almost every sample. `ago(15m)` returns a single point in time and isn't a grouping key.\n\n**Blank 3 – timechart.** `render timechart` draws a line chart with time on the x-axis and one series per computer. A pie chart doesn't show time trends.\n\nThe `where AvgCPU > 80` filter after summarize keeps only intervals above the threshold. A filter before summarize would test raw samples instead of averages.\n\nKey concept: time-series KQL = `summarize agg() by Dimension, bin(TimeGenerated, interval)` then `render timechart`.",
+          "explanation": "- **`arg_max(TimeGenerated, CounterValue)`** returns, for each group (Computer, InstanceName), the row with the **latest** TimeGenerated and keeps its CounterValue. That is the most recent sample. `avg()` would mix older samples, and `count()` returns no free-space value.\n- **`where CounterValue < 10`** keeps disks under 10 percent free space.\n- **`sort by CounterValue asc`** puts the lowest free space first. The default sort order in KQL is descending, so `asc` is required.\n\nThe `InstanceName != \"_Total\"` filter removes the aggregate instance so that each row is a real volume (for example, C: or D:).\n\nKey concept: use `arg_max()` to get the latest value per entity, then filter and sort the results.",
           "refs": [
             {
-              "title": "Get started with log queries in Azure Monitor",
-              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/get-started-queries"
+              "title": "arg_max() aggregation function",
+              "url": "https://learn.microsoft.com/en-us/kusto/query/arg-max-aggregation-function"
             },
             {
-              "title": "summarize operator",
-              "url": "https://learn.microsoft.com/en-us/kusto/query/summarize-operator"
+              "title": "Perf table reference",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/perf"
+            },
+            {
+              "title": "sort operator",
+              "url": "https://learn.microsoft.com/en-us/kusto/query/sort-operator"
             }
           ]
         },

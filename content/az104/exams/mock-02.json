@@ -77,49 +77,49 @@
           "skill": "Manage Microsoft Entra users and groups",
           "difficulty": 2,
           "select": 2,
-          "stem": "Fabrikam collaborates with suppliers by inviting them as B2B guest users. Today any member user can invite guests from any domain.\n\nYou need to meet the following requirements:\n\n- Only members of the supplier-management team can send guest invitations.\n- Invitations can be sent only to the domains **contoso.com** and **litware.com**.\n\nWhich two actions should you perform? Each correct answer presents part of the solution.\n\nNOTE: Each correct selection is worth one point.",
+          "stem": "Fabrikam has a Microsoft Entra tenant. Two user accounts were deleted by mistake:\n\n| User | Deleted |\n|---|---|\n| **User1** | 12 days ago |\n| **User2** | 40 days ago |\n\nNobody has permanently deleted either account. You need to recover the accounts.\n\nWhich two statements are true? Each correct answer presents part of the solution.",
           "options": [
             {
               "id": "A",
-              "text": "In External collaboration settings, set Guest invite settings to *Only users assigned to specific admin roles can invite guest users*, and assign the Guest Inviter role to the team members."
+              "text": "User1 can be restored from **Deleted users** in the Microsoft Entra admin center."
             },
             {
               "id": "B",
-              "text": "Create a Conditional Access policy that blocks guest users from domains other than contoso.com and litware.com."
+              "text": "User2 can't be restored because it was deleted more than 30 days ago."
             },
             {
               "id": "C",
-              "text": "Set Guest user access restrictions to *Guest user access is restricted to properties and memberships of their own directory objects*."
+              "text": "When User1 is restored, it gets a new object ID, so its Azure role assignments must be re-created."
             },
             {
               "id": "D",
-              "text": "In External collaboration settings, configure Collaboration restrictions to *Allow invitations only to the specified domains* and add contoso.com and litware.com."
+              "text": "A Global Administrator can restore User2 by using Microsoft Graph PowerShell."
             },
             {
               "id": "E",
-              "text": "Assign the User Administrator role to the team members."
+              "text": "User1 can be recovered only by creating a new account with the same user principal name."
             }
           ],
           "answer": [
             "A",
-            "D"
+            "B"
           ],
           "optionNotes": {
-            "A": "Correct: this stops everyone else from inviting, and the Guest Inviter role lets the team invite without broader admin rights.",
-            "B": "Conditional Access runs at sign-in. It doesn't control who can send invitations or to which domains.",
-            "C": "This limits what guests can see in the directory. It doesn't limit who can invite them.",
-            "D": "Correct: the domain allowlist makes invitations to any other domain fail.",
-            "E": "User Administrator can invite guests, but it grants far more rights than needed (least privilege)."
+            "A": "Correct: a deleted user stays in a soft-deleted state for 30 days and can be restored from Deleted users.",
+            "B": "Correct: after 30 days the account is permanently deleted automatically and can't be restored by any method.",
+            "C": "A restored user is the same directory object with the same object ID.",
+            "D": "Permanent deletion after 30 days applies to every tool and role, including Graph PowerShell and Global Administrators.",
+            "E": "A new account with the same UPN is a different object. Restore brings back the original account."
           },
-          "explanation": "External collaboration settings in Microsoft Entra ID control two separate things:\n\n1. **Who can invite.** Set *Guest invite settings* to *Only users assigned to specific admin roles can invite guest users*. Then give the team the **Guest Inviter** role, which lets them invite and nothing else.\n2. **Which domains can be invited.** Under *Collaboration restrictions*, choose an allowlist (*Allow invitations only to the specified domains*) or a denylist. An allowlist with contoso.com and litware.com meets the requirement.\n\nWhy the other options are wrong:\n\n- **Conditional Access** checks conditions at sign-in, not at invitation time.\n- **Guest user access restrictions** control what guests can read in the directory once they're in.\n- **User Administrator** could invite, but it's far too much privilege.\n\n**Remember:** allowlists and denylists are mutually exclusive. You configure one or the other.",
+          "explanation": "When you delete a user in Microsoft Entra ID, the account is **soft-deleted**. It stays in **Users > Deleted users** for **30 days**, and during that time an administrator (for example, a User Administrator) can restore it.\n\n- **User1** (12 days): restorable. The restored account is the same object, with the same object ID, so references to it still work.\n- **User2** (40 days): after 30 days the account is **permanently deleted** automatically. No portal option, PowerShell cmdlet or role can bring it back. You would have to create a new account.\n\nKey concept: deleted users can be restored for 30 days; after that, deletion is permanent.",
           "refs": [
             {
-              "title": "Configure external collaboration settings for B2B",
-              "url": "https://learn.microsoft.com/en-us/entra/external-id/external-collaboration-settings-configure"
+              "title": "Restore or remove a recently deleted user",
+              "url": "https://learn.microsoft.com/en-us/entra/fundamentals/users-restore"
             },
             {
-              "title": "Allow or block invitations to B2B users from specific organizations",
-              "url": "https://learn.microsoft.com/en-us/entra/external-id/allow-deny-list"
+              "title": "Recover from deletions in Microsoft Entra ID",
+              "url": "https://learn.microsoft.com/en-us/entra/architecture/recover-from-deletions"
             }
           ]
         },
@@ -713,39 +713,43 @@
           "domain": "storage",
           "skill": "Configure and manage storage accounts",
           "difficulty": 2,
-          "stem": "You are creating a storage account for Fabrikam's quality-inspection images in a region that supports availability zones and has a paired region.\n\nThe storage must meet the following requirements:\n\n- Data must remain available for reads and writes if one availability zone in the primary region fails.\n- Data must be replicated to a secondary region.\n- Applications must be able to **read** from the secondary region at any time, without waiting for a failover.\n\nWhich redundancy option should you choose?",
+          "stem": "Fabrikam stores quality-inspection images in a general-purpose v2 storage account named **fabimages** that uses geo-redundant storage (GRS). The primary region has a prolonged outage, and Microsoft hasn't started a failover.\n\nThe inspection application must be able to read **and write** images as soon as possible. Some data loss is acceptable.\n\nWhat should you do?",
           "options": [
             {
               "id": "A",
-              "text": "Zone-redundant storage (ZRS)"
+              "text": "Initiate a customer-managed (unplanned) failover of fabimages to the secondary region."
             },
             {
               "id": "B",
-              "text": "Read-access geo-redundant storage (RA-GRS)"
+              "text": "Change the redundancy of fabimages to RA-GRS and point the application to the secondary endpoint."
             },
             {
               "id": "C",
-              "text": "Geo-zone-redundant storage (GZRS)"
+              "text": "Configure object replication from fabimages to a new storage account in the secondary region."
             },
             {
               "id": "D",
-              "text": "Read-access geo-zone-redundant storage (RA-GZRS)"
+              "text": "Wait for a Microsoft-managed failover, then update the application's connection string."
             }
           ],
           "answer": [
-            "D"
+            "A"
           ],
           "optionNotes": {
-            "A": "ZRS survives a zone failure but has no secondary region.",
-            "B": "RA-GRS uses LRS in the primary region, so a zone outage can make data unavailable there.",
-            "C": "GZRS meets the zone and geo requirements, but the secondary can be read only after a failover.",
-            "D": "Correct: RA-GZRS combines ZRS in the primary region, asynchronous replication to the secondary region, and read access to the secondary endpoint at all times."
+            "A": "Correct: a customer-managed failover makes the secondary region the new primary, so the account accepts writes again.",
+            "B": "The RA-GRS secondary endpoint is read-only, so the application still can't write.",
+            "C": "Object replication copies new writes from the source account, which is unavailable. It doesn't help during the outage.",
+            "D": "Microsoft-managed failover is used only in extreme disasters and has no guaranteed timing. It doesn't meet \"as soon as possible\"."
           },
-          "explanation": "Match each requirement to the redundancy features:\n\n| Option | Survives zone outage in primary | Secondary region | Read secondary without failover |\n|---|---|---|---|\n| ZRS | Yes | No | – |\n| RA-GRS | No (LRS in primary) | Yes | Yes |\n| GZRS | Yes | Yes | No |\n| **RA-GZRS** | **Yes** | **Yes** | **Yes** |\n\nRA-GZRS writes synchronously to three zones in the primary region and asynchronously to the secondary region. The data in the secondary region is also readable through the `-secondary` endpoint (for example `fabimages-secondary.blob.core.windows.net`).\n\n**Remember:** the *RA-* prefix adds an always-readable secondary endpoint. The *Z* means zone-redundant replicas in the primary region. Replication to the secondary is asynchronous, so check **Last Sync Time** to understand how much data could be lost in a failover.",
+          "explanation": "For a geo-redundant account (GRS, RA-GRS, GZRS, RA-GZRS) you can start a **customer-managed unplanned failover** when the primary endpoint is unavailable. DNS is updated so that the secondary region becomes the **new primary**, and the account accepts reads and writes again with the same endpoints.\n\nThings to know:\n\n- Replication to the secondary is asynchronous, so writes made after the **Last Sync Time** can be lost. That is acceptable here.\n- After an unplanned failover, the account is **LRS in the new primary region**. To regain geo-redundancy you must reconfigure it as GRS (or GZRS).\n- RA-GRS only adds a **read-only** secondary endpoint. It doesn't make the account writable during an outage.\n\nKey concept: to write during a regional outage, fail the account over yourself. Read access alone isn't enough.",
           "refs": [
             {
-              "title": "Azure Storage redundancy",
-              "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-redundancy"
+              "title": "How customer-managed unplanned failover works",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-failover-customer-managed-unplanned"
+            },
+            {
+              "title": "Initiate a storage account failover",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-initiate-account-failover"
             }
           ]
         },

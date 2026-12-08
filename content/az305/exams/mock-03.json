@@ -588,43 +588,43 @@
           "domain": "data",
           "skill": "Design data storage solutions for relational data",
           "difficulty": 2,
-          "stem": "Wide World Importers is moving an on-premises SQL Server 2017 instance to Azure. The instance hosts six databases that use:\n\n- Cross-database queries by using three-part names\n- SQL Server Agent jobs\n- Common language runtime (CLR) assemblies\n- Service Broker between databases on the instance\n\nThe company wants a PaaS service that removes OS and SQL Server patching, and it wants to minimize application changes.\n\nWhich service should you recommend?",
+          "stem": "Wide World Importers runs a customer-ordering application that uses a MySQL 8.0 database on on-premises servers. The company plans to move the database to Azure. The solution must meet the following requirements:\n\n- The application must keep using MySQL without code changes.\n- The database must remain available if an availability zone in the Azure region fails, with automatic failover.\n- Committed transactions must not be lost during a zone failover.\n- Administrative effort for patching, backups and high availability must be minimized.\n\nWhat should you recommend?",
           "options": [
             {
               "id": "A",
-              "text": "Azure SQL Database single databases in an elastic pool"
+              "text": "Azure Database for MySQL flexible server with zone-redundant high availability"
             },
             {
               "id": "B",
-              "text": "SQL Server on Azure Virtual Machines"
+              "text": "Azure Database for MySQL flexible server with same-zone high availability"
             },
             {
               "id": "C",
-              "text": "Azure Database for PostgreSQL flexible server"
+              "text": "MySQL on two Azure VMs in an availability set, with replication between them"
             },
             {
               "id": "D",
-              "text": "Azure SQL Managed Instance"
+              "text": "Azure SQL Database in the Business Critical tier with zone redundancy"
             }
           ],
           "answer": [
-            "D"
+            "A"
           ],
           "optionNotes": {
-            "A": "Wrong: Azure SQL Database does not support SQL Server Agent, CLR or Service Broker across databases, and cross-database queries need elastic query rewrites.",
-            "B": "Wrong: a SQL Server VM is fully compatible but it is IaaS. You still patch and manage the OS and SQL Server.",
-            "C": "Wrong: changing to a different database engine means rewriting the application.",
-            "D": "Correct: SQL Managed Instance is PaaS with almost full SQL Server engine compatibility, including cross-database queries, SQL Agent, CLR and Service Broker."
+            "A": "Correct: a managed MySQL service with a standby in another zone, synchronous replication and automatic failover.",
+            "B": "The standby is in the same zone as the primary, so a zone failure affects both.",
+            "C": "Availability sets don't protect against a zone failure, and you would manage replication, patching and failover yourself.",
+            "D": "Azure SQL Database isn't MySQL-compatible. The application would need changes."
           },
-          "explanation": "**Azure SQL Managed Instance** is the PaaS option for **instance-scoped** SQL Server features. It supports:\n\n- cross-database queries and transactions on the same instance,\n- SQL Server Agent jobs,\n- CLR assemblies,\n- Service Broker inside the instance,\n- linked servers, Database Mail, native backup and restore from URL.\n\nMicrosoft handles OS and engine patching, backups and high availability, so the PaaS requirement is met with minimal code change.\n\n**Azure SQL Database** is database-scoped. It does not have SQL Agent (you would use elastic jobs), CLR or instance-level Service Broker, and three-part-name queries do not work across databases. **SQL Server on Azure VMs** is the choice when you need full OS access or features MI lacks, but it is IaaS, so you keep patching duties (the SQL IaaS Agent extension only helps with automation). **PostgreSQL** is a different engine.\n\n**Key concept:** instance-level features + PaaS = SQL Managed Instance. OS access or unsupported features = SQL Server on VM.",
+          "explanation": "**Azure Database for MySQL flexible server** is the managed (PaaS) MySQL service. Microsoft handles patching and automated backups, and you choose a high-availability mode:\n\n| HA mode | Standby location | Protects against |\n|---|---|---|\n| **Zone-redundant** | Another availability zone in the same region | Server failure and zone failure |\n| **Same-zone** | The same zone as the primary | Server failure only |\n\nWith HA, data is **replicated synchronously** to the standby, so committed transactions aren't lost (RPO of zero), and failover is **automatic**. The application keeps using the same server name.\n\nKey concept: for MySQL that must survive a zone failure with minimal management, use flexible server with zone-redundant HA.",
           "refs": [
             {
-              "title": "What is Azure SQL Managed Instance?",
-              "url": "https://learn.microsoft.com/en-us/azure/azure-sql/managed-instance/sql-managed-instance-paas-overview"
+              "title": "High availability in Azure Database for MySQL flexible server",
+              "url": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-high-availability"
             },
             {
-              "title": "Feature comparison: Azure SQL Database and Azure SQL Managed Instance",
-              "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/features-comparison"
+              "title": "Azure Database for MySQL flexible server overview",
+              "url": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/overview"
             }
           ]
         },
@@ -759,43 +759,43 @@
           "domain": "data",
           "skill": "Design data storage solutions for semi-structured and unstructured data",
           "difficulty": 2,
-          "stem": "Alpine Ski House stores lift-maintenance manuals and PDFs in Azure Blob Storage in a region that supports availability zones. The design must meet these requirements:\n\n- Data must stay available for reads and writes if a single availability zone fails.\n- Data must be copied to a second region.\n- If the primary region becomes unavailable, technicians must still be able to **read** the documents without anyone initiating a failover.\n\nWhich redundancy option should you recommend?",
+          "stem": "Alpine Ski House stores about 2 million lift-maintenance documents as block blobs in 30 containers in one general-purpose v2 storage account. Each document has a lift ID and a status (draft, approved or retired). The status changes several times during a document's life.\n\nThe design must meet the following requirements:\n\n- Applications must find all approved documents for a given lift across all containers without listing every blob.\n- A lifecycle management rule must move documents whose status is retired to the cool tier.\n- No additional Azure services may be deployed, and costs must be minimized.\n\nWhat should you recommend?",
           "options": [
             {
               "id": "A",
-              "text": "Geo-redundant storage (GRS)"
+              "text": "Store the lift ID and status as blob index tags."
             },
             {
               "id": "B",
-              "text": "Read-access geo-zone-redundant storage (RA-GZRS)"
+              "text": "Store the lift ID and status as blob metadata."
             },
             {
               "id": "C",
-              "text": "Zone-redundant storage (ZRS)"
+              "text": "Index the storage account by using Azure AI Search."
             },
             {
               "id": "D",
-              "text": "Geo-zone-redundant storage (GZRS)"
+              "text": "Enable the hierarchical namespace and create a directory for each lift and status."
             }
           ],
           "answer": [
-            "B"
+            "A"
           ],
           "optionNotes": {
-            "A": "Wrong: GRS keeps three copies in one datacenter of the primary region (LRS), so a zone failure can make data unavailable. The secondary is readable only after a failover.",
-            "B": "Correct: RA-GZRS uses ZRS in the primary region, replicates to a secondary region, and lets you read from the secondary endpoint at any time.",
-            "C": "Wrong: ZRS protects against zone failure but does not copy data to a second region.",
-            "D": "Wrong: GZRS meets the zone and second-region requirements, but the secondary can be read only after a failover."
+            "A": "Correct: index tags are indexed by the service, can be queried across containers with Find Blobs by Tags, can be changed without rewriting the blob, and can be used as lifecycle management filters.",
+            "B": "Metadata isn't indexed. You would have to list and read every blob to find matches, and lifecycle rules can't filter on metadata.",
+            "C": "AI Search could query the documents, but it is an additional service with extra cost.",
+            "D": "Status changes would require moving documents between directories, and the layout supports only one way to group the data."
           },
-          "explanation": "Azure Storage redundancy options build on each other:\n\n| Option | Primary region | Secondary region | Read secondary without failover |\n|---|---|---|---|\n| LRS | 3 copies, 1 datacenter | – | – |\n| ZRS | 3 copies across zones | – | – |\n| GRS | LRS | LRS | No |\n| RA-GRS | LRS | LRS | **Yes** |\n| GZRS | ZRS | LRS | No |\n| RA-GZRS | ZRS | LRS | **Yes** |\n\nThe requirements are zone resilience (ZRS in the primary), a copy in another region (geo), and reads from the secondary during a regional outage **without** failover (read access). Only **RA-GZRS** meets all three. Applications read from the `-secondary` endpoint, for example `account-secondary.blob.core.windows.net`.\n\nReplication to the secondary is asynchronous, so the newest writes might not be there yet. Check the **Last Sync Time** property when that matters.",
+          "explanation": "**Blob index tags** are key-value attributes (up to 10 per blob) that Blob Storage **indexes automatically**:\n\n- **Find Blobs by Tags** queries the whole account or one container, for example `\"lift\" = 'L7' AND \"status\" = 'approved'`.\n- Tags can be updated at any time **without changing the blob content**, which suits a status that changes.\n- **Lifecycle management** rules can filter on index tags (`blobIndexMatch`), so retired documents can move to the cool tier automatically.\n- Tags are built into the storage service, so no extra service is needed.\n\nBlob metadata is stored with the blob but **isn't searchable**. You can read it only by fetching each blob's properties.\n\nKey concept: use blob index tags to find and manage blobs by attributes across containers.",
           "refs": [
             {
-              "title": "Azure Storage redundancy",
-              "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-redundancy"
+              "title": "Manage and find blob data with blob index tags",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/storage-manage-find-blobs"
             },
             {
-              "title": "Use geo-redundancy to design highly available applications",
-              "url": "https://learn.microsoft.com/en-us/azure/storage/common/geo-redundant-design"
+              "title": "Lifecycle management policy filters",
+              "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/lifecycle-management-overview"
             }
           ]
         },
@@ -1195,32 +1195,32 @@
           "domain": "continuity",
           "skill": "Design solutions for backup and disaster recovery",
           "difficulty": 2,
-          "stem": "Northwind Traders runs a three-tier application on Azure VMs in North Europe. You recommend Azure Site Recovery to provide disaster recovery to West Europe. The operations team must be able to prove that the multi-tier application starts in the correct order in West Europe without affecting production.\n\nWhich four actions should be performed in sequence? To answer, move the appropriate actions from the list of actions to the answer area and arrange them in the correct order.",
           "pick": 4,
+          "stem": "Northwind Traders backs up an Azure VM named **VM-Files01**, which runs Windows Server, to a Recovery Services vault every night by using Azure Backup. A user accidentally deleted a 300 MB folder on the VM yesterday afternoon.\n\nYou need to recover the folder to VM-Files01 from last night's recovery point. You must not restore or replace the whole VM or its disks.\n\nWhich four actions should you perform in sequence? To answer, move the appropriate actions from the list of actions to the answer area and arrange them in the correct order.",
           "items": [
             {
               "id": "a",
-              "text": "Create a Recovery Services vault in West Europe"
+              "text": "In the vault, open File Recovery for VM-Files01 and select last night's recovery point"
             },
             {
               "id": "b",
-              "text": "Enable replication for the VMs, selecting West Europe as the target region"
+              "text": "Download the executable and copy the password that is shown"
             },
             {
               "id": "c",
-              "text": "Create a recovery plan that groups the database, application and web VMs in boot order"
+              "text": "Run the executable as an administrator on VM-Files01 and enter the password to mount the recovery volumes"
             },
             {
               "id": "d",
-              "text": "Run a test failover of the recovery plan into an isolated virtual network"
+              "text": "Copy the folder to its original location, then select Unmount Disks"
             },
             {
               "id": "e",
-              "text": "Install the MARS agent on each VM"
+              "text": "Restore the VM by using the Replace existing disks option"
             },
             {
               "id": "f",
-              "text": "Create a Backup vault in North Europe and configure a VM backup policy"
+              "text": "Install the MARS agent on VM-Files01 and run the Recover Data wizard"
             }
           ],
           "answer": [
@@ -1229,15 +1229,15 @@
             "c",
             "d"
           ],
-          "explanation": "For Azure-to-Azure disaster recovery:\n\n1. **Create a Recovery Services vault in the target region (West Europe).** The vault must not be in the source region, because it has to be available when the source region fails.\n2. **Enable replication** for the VMs. Choose the target region, target resource group, VNet, cache storage and replication policy. Site Recovery installs the Mobility service extension automatically on Azure VMs.\n3. **Create a recovery plan** with groups for each tier (database, then app, then web), plus optional scripts or runbooks. Do this after replication is enabled, because only replicated items can be added to a plan.\n4. **Run a test failover** of the recovery plan into an **isolated VNet**. This proves the boot order and the RTO with no impact on production replication. Then clean up the test.\n\nThe **MARS agent** backs up files and folders. It plays no part in Site Recovery. A **Backup vault** supports newer Azure Backup workloads, not Site Recovery replication, and backup is a different capability from DR.",
+          "explanation": "Azure VM backup supports **file recovery** (item-level restore) without restoring the VM:\n\n1. **Select the recovery point.** In the VM's backup item, open **File Recovery** and choose the recovery point.\n2. **Download the executable** (Windows) or the Python script (Linux). The script is password-protected, so copy the password that is shown.\n3. **Run it** on a machine that meets the requirements, here the VM itself. It connects to the recovery point over iSCSI and **mounts the backed-up volumes** as local drives.\n4. **Copy the files**, then select **Unmount Disks** so the connection is removed. Otherwise it closes automatically after 12 hours.\n\nWrong choices:\n\n- **Replace existing disks** restores whole disks and overwrites current data. That isn't allowed here.\n- The **MARS agent** restores only data that the MARS agent backed up, not Azure VM backups.\n\nKey concept: to recover individual files from an Azure VM backup, use File Recovery: mount the recovery point, copy the files, then unmount.",
           "refs": [
             {
-              "title": "Tutorial: Set up disaster recovery for Azure VMs",
-              "url": "https://learn.microsoft.com/en-us/azure/site-recovery/azure-to-azure-tutorial-enable-replication"
+              "title": "Recover files from Azure virtual machine backup",
+              "url": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-restore-files-from-vm"
             },
             {
-              "title": "Create and customize recovery plans",
-              "url": "https://learn.microsoft.com/en-us/azure/site-recovery/site-recovery-create-recovery-plans"
+              "title": "Restore options for Azure VMs",
+              "url": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-arm-restore-vms"
             }
           ]
         },

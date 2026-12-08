@@ -1021,15 +1021,15 @@
           "domain": "compute",
           "skill": "Automate deployment of resources by using Azure Resource Manager (ARM) templates or Bicep files",
           "difficulty": 1,
-          "stem": "You maintain a Bicep file named **main.bicep** that deploys the networking resources of a resource group named **rg-net**. Before you deploy a change to production, you must see which resources would be created, modified or deleted, and which properties would change. Nothing must be deployed during this check.\n\nWhich command should you run?",
+          "stem": "You maintain a Bicep file named **main.bicep** that deploys a standard network baseline. Other teams must be able to deploy the baseline from the Azure portal. You must be able to publish new versions of it and use Azure RBAC to control who can use it. You don't want to store the file in a storage account.\n\nWhich command should you run?",
           "options": [
             {
               "id": "A",
-              "text": "az deployment group validate --resource-group rg-net --template-file main.bicep"
+              "text": "az ts create --name netBaseline --version 1.0 --resource-group rg-templates --location westeurope --template-file main.bicep"
             },
             {
               "id": "B",
-              "text": "az deployment group what-if --resource-group rg-net --template-file main.bicep"
+              "text": "az deployment group create --resource-group rg-templates --template-file main.bicep"
             },
             {
               "id": "C",
@@ -1037,23 +1037,27 @@
             },
             {
               "id": "D",
-              "text": "az deployment group create --resource-group rg-net --template-file main.bicep --mode Complete"
+              "text": "az group export --name rg-templates"
             }
           ],
           "answer": [
-            "B"
+            "A"
           ],
           "optionNotes": {
-            "A": "validate checks syntax and whether the template would be accepted, but it doesn't show the resource changes.",
-            "B": "Correct: what-if compares the template with the current state and lists the create, modify, delete and no-change results by property.",
-            "C": "bicep build only transpiles Bicep to an ARM JSON template.",
-            "D": "This deploys the template, and Complete mode can delete resources that aren't in the template."
+            "A": "Correct: az ts create stores the template as a versioned template spec resource that other teams can deploy, controlled by Azure RBAC.",
+            "B": "This deploys the baseline once to rg-templates. It doesn't share it as a reusable, versioned template.",
+            "C": "This only converts main.bicep to an ARM JSON file on your machine.",
+            "D": "This exports existing resources as a template. It doesn't publish anything for others to deploy."
           },
-          "explanation": "The **what-if** operation evaluates a deployment against the current state of the target scope without making changes. It returns a color-coded list of change types (**Create**, **Delete**, **Modify**, **NoChange**, **Ignore**, **Deploy**) and the property-level differences for modified resources.\n\nYou can also run `az deployment group create ... --confirm-with-what-if` (or `-c`) to preview changes and confirm before deployment proceeds.\n\n`validate` only checks whether the deployment would be accepted by Azure Resource Manager. `az bicep build` produces JSON. Running `create` deploys immediately, and **Complete** mode would delete resources in rg-net that aren't defined in the file.",
+          "explanation": "A **template spec** is an Azure resource (Microsoft.Resources/templateSpecs) that stores an ARM template or Bicep file:\n\n- It has **versions** (`--version 1.0`, `2.0` and so on).\n- Access is controlled with **Azure RBAC**. Users who need to deploy it need Reader access on the template spec.\n- Users can deploy it from the portal, the CLI (`az deployment group create --template-spec <id>`) or PowerShell, and Bicep modules can reference it.\n- It removes the need to host template files in a storage account with SAS tokens.\n\n`az ts create` accepts a Bicep file directly and converts it to JSON when it creates the spec.\n\nKey concept: share reusable, versioned templates inside your organization by using template specs.",
           "refs": [
             {
-              "title": "Bicep deployment what-if operation",
-              "url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/deploy-what-if"
+              "title": "Azure Resource Manager template specs in Bicep",
+              "url": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/template-specs"
+            },
+            {
+              "title": "az ts create",
+              "url": "https://learn.microsoft.com/en-us/cli/azure/ts#az-ts-create"
             }
           ]
         },
